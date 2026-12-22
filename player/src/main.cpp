@@ -468,7 +468,7 @@ int main(int argc, char *argv[])
     std::cout << "\nVibe Player - " << playlist.size() << " track(s)";
     if (interactive)
     {
-        std::cout << " - Press 'h' for help, 'p' to play\n"
+        std::cout << " - Press 'h' for help, 'q' to quit\n"
                   << std::endl;
     }
     else
