@@ -1261,44 +1261,40 @@ bool HandleCommand(char32_t ch,
     return running;
 }
 
-bool CheckAutoAdvance(AudioPlayer &player,
-                      Playlist &playlist,
-                      bool repeat,
-                      bool &was_playing)
+// Moves to the next track once the current one has played to its end (not when
+// it was stopped or paused). With repeat, the last track is followed by the first.
+// Unreadable tracks are skipped. Returns true when there is nothing left to play.
+bool CheckAutoAdvance(AudioPlayer &player, Playlist &playlist, bool repeat)
 {
-    if (was_playing && !player.isPlaying() && !player.isPaused())
+    if (!player.hasFinished())
     {
-        was_playing = false;
+        return false;
+    }
 
-        // Check if we've reached the end of the playlist
-        if (!playlist.hasNext() && !repeat)
-        {
-            // End of playlist reached, signal to exit
-            return true;
-        }
-
-        if (repeat && !playlist.hasNext())
-        {
-            playlist.reset();
-        }
-
+    // Try each track at most once, so a playlist of unreadable files can't loop forever
+    for (size_t attempts = 0; attempts < playlist.size(); ++attempts)
+    {
         if (playlist.hasNext())
         {
             playlist.advance();
-            player.cleanup();
-            if (player.loadFile(playlist.current().filepath))
-            {
-                player.play();
-                was_playing = true;
-                return false;
-            }
         }
+        else if (repeat)
+        {
+            playlist.reset();
+        }
+        else
+        {
+            return true; // End of playlist
+        }
+
+        if (player.loadFile(playlist.current().filepath))
+        {
+            player.play();
+            return false;
+        }
+        spdlog::warn("Skipping unreadable track: {}", playlist.current().filepath);
     }
-    else if (player.isPlaying())
-    {
-        was_playing = true;
-    }
-    return false;
+    return true;
 }
 
 std::string readStdin()
@@ -1630,7 +1626,6 @@ int main(int argc, char *argv[])
 
     // Main event loop
     bool running = true;
-    bool was_playing = false;
     bool show_help = false;
 
     // Playlist view state
@@ -1649,7 +1644,6 @@ int main(int argc, char *argv[])
 
     // Start playing automatically
     player.play();
-    was_playing = true;
 
     // Track terminal dimensions for resize detection
     unsigned int last_rows = 0, last_cols = 0;
@@ -1805,7 +1799,7 @@ int main(int argc, char *argv[])
         }
 
         // Check for auto-advance and playlist end
-        if (CheckAutoAdvance(player, playlist, repeat, was_playing))
+        if (CheckAutoAdvance(player, playlist, repeat))
         {
             // Playlist has ended, exit
             running = false;

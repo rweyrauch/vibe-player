@@ -45,6 +45,7 @@ void AudioPlayer::DataCallback(ma_device *pDevice, void *pOutput, const void *pI
     if (framesRead < frameCount)
     {
         pPlayer->playing_ = false;
+        pPlayer->finished_ = true;
     }
 
     (void)pInput; // Unused
@@ -64,6 +65,7 @@ AudioPlayer::~AudioPlayer()
 bool AudioPlayer::loadFile(const std::string &filename)
 {
     cleanup();
+    finished_ = false;
 
     // Initialize decoder
     ma_decoder_config decoderConfig = ma_decoder_config_init(ma_format_f32, 0, 0);
@@ -166,6 +168,7 @@ void AudioPlayer::stop()
         playing_ = false;
         paused_ = false;
     }
+    finished_ = false; // A stopped track has not finished
 }
 
 bool AudioPlayer::isPlaying() const
@@ -176,6 +179,11 @@ bool AudioPlayer::isPlaying() const
 bool AudioPlayer::isPaused() const
 {
     return paused_;
+}
+
+bool AudioPlayer::hasFinished() const
+{
+    return finished_;
 }
 
 void AudioPlayer::setVolume(float vol)
