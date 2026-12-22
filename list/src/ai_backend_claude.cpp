@@ -28,13 +28,13 @@ std::string ClaudeBackend::getModelId(ClaudeModel model)
     switch (model)
     {
     case ClaudeModel::FAST:
-        return "claude-3-5-haiku-20241022";
+        return "claude-haiku-5-5";
     case ClaudeModel::BALANCED:
-        return "claude-3-5-sonnet-20240620"; // Using June 2024 version for wider availability
+        return "claude-sonnet-5-5";
     case ClaudeModel::BEST:
-        return "claude-sonnet-4-5-20250929"; // Latest Claude Sonnet 4.5
+        return "claude-opus-5-5";
     default:
-        return "claude-3-5-haiku-20241022";
+        return "claude-haiku-5-5";
     }
 }
 
@@ -311,7 +311,7 @@ std::optional<std::vector<std::string>> ClaudeBackend::generate(
     // Create HTTPS client
     httplib::SSLClient client(API_ENDPOINT);
     client.set_connection_timeout(30, 0);
-    client.set_read_timeout(90, 0);  // Longer timeout for tool use
+    client.set_read_timeout(300, 0);  // Longer timeout for tool use + thinking
 
     // Set headers
     httplib::Headers headers = {
@@ -359,7 +359,7 @@ std::optional<std::vector<std::string>> ClaudeBackend::generate(
         // Build request with tools
         json request_body = {
             {"model", model_},
-            {"max_tokens", 4096},
+            {"max_tokens", 16000},  // Thinking tokens count against this limit
             {"messages", messages},
             {"tools", buildToolDefinitions()}
         };
@@ -479,6 +479,11 @@ std::optional<std::vector<std::string>> ClaudeBackend::generate(
             }
 
             std::cerr << "Error: Could not parse playlist from response" << std::endl;
+            return std::nullopt;
+
+        } else if (stop_reason == "refusal") {
+            spdlog::error("Claude declined the request (stop_reason: refusal)");
+            std::cerr << "Error: Claude declined to generate this playlist" << std::endl;
             return std::nullopt;
 
         } else {

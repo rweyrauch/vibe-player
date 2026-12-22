@@ -31,13 +31,13 @@ std::string ChatGPTBackend::getModelId(ChatGPTModel model)
     switch (model)
     {
     case ChatGPTModel::FAST:
-        return "gpt-4o-mini";
+        return "gpt-6.1-terra";
     case ChatGPTModel::BALANCED:
-        return "gpt-4o";
+        return "gpt-6.2-sol";
     case ChatGPTModel::BEST:
-        return "gpt-4";
+        return "gpt-6.3-astra";
     default:
-        return "gpt-4o-mini";
+        return "gpt-6.1-terra";
     }
 }
 
@@ -46,15 +46,15 @@ ChatGPTModel ChatGPTBackend::parseModelPreset(const std::string &preset)
     std::string lower = preset;
     std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
 
-    if (lower == "fast" || lower == "mini" || lower == "gpt-4o-mini")
+    if (lower == "fast" || lower == "mini" || lower == "terra")
     {
         return ChatGPTModel::FAST;
     }
-    else if (lower == "balanced" || lower == "gpt-4o")
+    else if (lower == "balanced" || lower == "sol")
     {
         return ChatGPTModel::BALANCED;
     }
-    else if (lower == "best" || lower == "gpt-4")
+    else if (lower == "best" || lower == "astra")
     {
         return ChatGPTModel::BEST;
     }
@@ -76,7 +76,7 @@ bool ChatGPTBackend::validate(std::string &error_message) const
 // clang-format off
 json ChatGPTBackend::buildToolDefinitions() const 
 {
-    return json::array({
+    json tools = json::array({
         {
             {"type", "function"},
             {"function", {
@@ -205,6 +205,17 @@ json ChatGPTBackend::buildToolDefinitions() const
             }}
         }
     });
+
+    // The Responses API expects function tools in flat form:
+    // {"type": "function", "name": ..., "description": ..., "parameters": ...}
+    json flat = json::array();
+    for (const auto &tool : tools)
+    {
+        json f = tool["function"];
+        f["type"] = "function";
+        flat.push_back(f);
+    }
+    return flat;
 }
 // clang-format on
 
@@ -332,7 +343,7 @@ std::optional<std::vector<std::string>> ChatGPTBackend::generate(
     // Create HTTPS client
     httplib::SSLClient client(API_ENDPOINT);
     client.set_connection_timeout(30, 0);
-    client.set_read_timeout(90, 0); // Longer timeout for function calling
+    client.set_read_timeout(300, 0); // Longer timeout for function calling + reasoning
 
     // Set headers
     httplib::Headers headers = {
@@ -360,12 +371,53 @@ std::optional<std::vector<std::string>> ChatGPTBackend::generate(
                    << "that create the best playlist experience.\n"
                    << "Example final response: [42, 156, 892, 1043, ...]";
 
-    // Initialize conversation
-    json::array_t messages;
-    messages.push_back({{"role", "user"},
-                        {"content", initial_prompt.str()}});
+    // Initialize conversation (Responses API input items)
+    json input_items = json::array();
+    input_items.push_back({{"role", "user"},
+                           {"content", initial_prompt.str()}});
 
     spdlog::debug("Generating AI playlist using function calling...");
+
+    // Parses the final text answer (a JSON array of track indices) into a playlist
+    auto parsePlaylist = [&](const std::string &content) -> std::optional<std::vector<std::string>>
+    {
+        try
+        {
+            size_t start = content.find('[');
+            size_t end = content.rfind(']');
+
+            if (start != std::string::npos && end != std::string::npos && start < end)
+            {
+                json indices_array = json::parse(content.substr(start, end - start + 1));
+
+                if (indices_array.is_array() && !indices_array.empty())
+                {
+                    std::vector<std::string> playlist;
+                    for (const auto &idx : indices_array)
+                    {
+                        if (idx.is_number_integer())
+                        {
+                            size_t track_idx = idx.get<size_t>();
+                            if (track_idx < library_metadata.size())
+                            {
+                                playlist.push_back(std::to_string(track_idx));
+                            }
+                        }
+                    }
+
+                    if (!playlist.empty())
+                    {
+                        return playlist;
+                    }
+                }
+            }
+        }
+        catch (const std::exception &e)
+        {
+            spdlog::error("Failed to parse playlist indices: {}", e.what());
+        }
+        return std::nullopt;
+    };
 
     // Function calling loop
     const int MAX_TURNS = 10;
@@ -376,12 +428,13 @@ std::optional<std::vector<std::string>> ChatGPTBackend::generate(
         // Build request with tools
         json request_body = {
             {"model", model_},
-            {"messages", messages},
+            {"input", input_items},
             {"tools", buildToolDefinitions()},
-            {"tool_choice", "auto"}};
+            {"tool_choice", "auto"},
+            {"max_output_tokens", 16000}};
 
-        spdlog::debug("Sending request to OpenAI API");
-        auto response = client.Post("/v1/chat/completions", headers,
+        spdlog::debug("Sending request to OpenAI Responses API");
+        auto response = client.Post("/v1/responses", headers,
                                     request_body.dump(), "application/json");
 
         if (!response || response->status != 200)
@@ -419,106 +472,84 @@ std::optional<std::vector<std::string>> ChatGPTBackend::generate(
 
         spdlog::debug("Response: {}", response_json.dump(2));
 
-        // Get the message from the response
-        if (!response_json.contains("choices") || response_json["choices"].empty())
+        if (!response_json.contains("output") || !response_json["output"].is_array())
         {
-            spdlog::error("No choices in API response");
+            spdlog::error("No output in API response");
             std::cerr << "Error: Invalid API response format" << std::endl;
             return std::nullopt;
         }
 
-        json message = response_json["choices"][0]["message"];
-
-        // Add assistant's message to conversation
-        messages.push_back(message);
-
-        // Check if there are tool calls
-        if (message.contains("tool_calls") && !message["tool_calls"].is_null())
+        std::string status = response_json.value("status", "");
+        if (status == "incomplete")
         {
-            spdlog::info("ChatGPT is using functions to search the library...");
+            spdlog::warn("Response incomplete: {}", response_json.value("incomplete_details", json::object()).dump());
+        }
 
-            // Process all function calls
-            for (const auto &tool_call : message["tool_calls"])
+        // Replay every output item (including reasoning items) on the next turn,
+        // as the Responses API requires when continuing after function calls.
+        json function_outputs = json::array();
+        std::string final_text;
+
+        for (const auto &item : response_json["output"])
+        {
+            input_items.push_back(item);
+
+            std::string type = item.value("type", "");
+            if (type == "function_call")
             {
-                std::string function_name = tool_call["function"]["name"];
-                std::string tool_call_id = tool_call["id"];
+                std::string function_name = item.value("name", "");
+                std::string call_id = item.value("call_id", "");
 
-                json arguments;
+                json result;
                 try
                 {
-                    arguments = json::parse(tool_call["function"]["arguments"].get<std::string>());
+                    json arguments = json::parse(item.value("arguments", "{}"));
+                    spdlog::info("Executing function: {}", function_name);
+                    result = executeToolCall(function_name, arguments, search_engine);
                 }
                 catch (const std::exception &e)
                 {
                     spdlog::error("Failed to parse function arguments: {}", e.what());
-                    continue;
+                    result = {{"error", std::string("Invalid function arguments: ") + e.what()}};
                 }
 
-                spdlog::info("Executing function: {}", function_name);
-
-                // Execute the function
-                json result = executeToolCall(function_name, arguments, search_engine);
-
-                // Add function result to conversation
-                messages.push_back({{"role", "tool"},
-                                    {"tool_call_id", tool_call_id},
-                                    {"content", result.dump()}});
+                function_outputs.push_back({{"type", "function_call_output"},
+                                            {"call_id", call_id},
+                                            {"output", result.dump()}});
             }
-
-            continue; // Continue the loop
-        }
-        else
-        {
-            // No tool calls - this should be the final answer
-            if (message.contains("content") && !message["content"].is_null())
+            else if (type == "message" && item.contains("content"))
             {
-                std::string content = message["content"];
-                spdlog::debug("Final response text: {}", content);
-
-                // Parse JSON array of indices
-                try
+                for (const auto &part : item["content"])
                 {
-                    size_t start = content.find('[');
-                    size_t end = content.rfind(']');
-
-                    if (start != std::string::npos && end != std::string::npos && start < end)
+                    if (part.value("type", "") == "output_text")
                     {
-                        std::string json_array_str = content.substr(start, end - start + 1);
-                        json indices_array = json::parse(json_array_str);
-
-                        if (indices_array.is_array() && !indices_array.empty())
-                        {
-                            std::vector<std::string> playlist;
-                            for (const auto &idx : indices_array)
-                            {
-                                if (idx.is_number_integer())
-                                {
-                                    size_t track_idx = idx.get<size_t>();
-                                    if (track_idx < library_metadata.size())
-                                    {
-                                        playlist.push_back(std::to_string(track_idx));
-                                    }
-                                }
-                            }
-
-                            if (!playlist.empty())
-                            {
-                                spdlog::info("Successfully generated playlist with {} tracks", playlist.size());
-                                return playlist;
-                            }
-                        }
+                        final_text += part.value("text", "");
                     }
                 }
-                catch (const std::exception &e)
-                {
-                    spdlog::error("Failed to parse playlist indices: {}", e.what());
-                }
             }
-
-            spdlog::error("Could not extract playlist from final response");
-            std::cerr << "Error: Could not parse playlist from response" << std::endl;
-            return std::nullopt;
         }
+
+        if (!function_outputs.empty())
+        {
+            spdlog::info("ChatGPT is using functions to search the library...");
+            for (auto &out : function_outputs)
+            {
+                input_items.push_back(std::move(out));
+            }
+            continue; // Continue the loop
+        }
+
+        // No function calls - this should be the final answer
+        spdlog::debug("Final response text: {}", final_text);
+        if (auto playlist = parsePlaylist(final_text))
+        {
+            spdlog::info("Successfully generated playlist with {} tracks", playlist->size());
+            return playlist;
+        }
+
+        spdlog::error("Could not extract playlist from final response");
+        std::cerr << "Error: Could not parse playlist from response" << std::endl;
+        return std::nullopt;
     }
 
     spdlog::error("Exceeded maximum turns in function calling loop");

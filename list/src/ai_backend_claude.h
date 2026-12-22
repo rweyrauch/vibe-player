@@ -9,9 +9,9 @@
 // Model presets for easy selection
 enum class ClaudeModel
 {
-    FAST,     // Claude 3.5 Haiku - Fastest and cheapest
-    BALANCED, // Claude 3.5 Sonnet - Good balance of speed and quality
-    BEST      // Claude Opus 4.5 - Highest quality
+    FAST,     // Claude Haiku 5.5 - Fastest and cheapest
+    BALANCED, // Claude Sonnet 5.5 - Good balance of speed and quality
+    BEST      // Claude Opus 5.5 - Highest quality
 };
 
 class ClaudeBackend : public AIBackend
