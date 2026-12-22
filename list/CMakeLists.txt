@@ -7,6 +7,7 @@ add_executable(vibe-playlist
     src/ai_backend_chatgpt.cpp
     src/ai_backend_keyword.cpp
     src/library_search.cpp
+    src/library_tools.cpp
 )
 
 target_link_libraries(vibe-playlist
