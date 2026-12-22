@@ -21,7 +21,7 @@ FetchContent_Declare(
 FetchContent_Declare(
     miniaudio
     GIT_REPOSITORY https://github.com/mackron/miniaudio.git
-    GIT_TAG master
+    GIT_TAG 0.11.26
     SOURCE_SUBDIR header-only-no-cmake
 )
 
@@ -29,7 +29,8 @@ FetchContent_Declare(
 FetchContent_Declare(
     colors
     GIT_REPOSITORY https://github.com/ShakaUVM/colors.git
-    GIT_TAG master
+    # No release tags upstream; pinned to a commit from 2026-10-10
+    GIT_TAG e49b8f50dcb61f463d9fa22122ce590bde855b03
 )
 
 # Fetch nlohmann/json library
