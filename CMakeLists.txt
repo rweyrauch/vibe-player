@@ -81,7 +81,8 @@ set(BUILD_BINDINGS OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
     llama
     GIT_REPOSITORY https://github.com/ggerganov/llama.cpp.git
-    GIT_TAG master
+    # Pinned: master breaks often (e.g. src/models/moshi.cpp fails to compile after b13468)
+    GIT_TAG b13468
 )
 
 # Configure llama.cpp build options
