@@ -161,20 +161,24 @@ tui-player looks best in a terminal of at least 80 × 24 with 256-color or true-
 
 ## Keyboard controls
 
-Single keys, no Enter needed. Same in both players.
+Single keys, no Enter needed. Letter keys work in upper or lower case.
 
-| Key | Action |
-| --- | ------ |
-| `p` | Play |
-| `s` | Stop |
-| `u` | Pause |
-| `Space` | Toggle play/pause |
-| `+` / `-` | Volume up / down (5%) |
-| `f` or `→` | Forward 10 seconds |
-| `b` or `←` | Back 10 seconds |
-| `n` | Next track |
-| `h` | Help (an overlay in tui-player, printed to stderr in vibe-player) |
-| `q` | Quit |
+| Key | Action | Player |
+| --- | ------ | ------ |
+| `Space` | Play / pause | Both |
+| `u` | Pause | Both |
+| `s` | Stop | Both |
+| `n` | Next track | Both |
+| `p` | Previous track | Both |
+| `f` or `→` | Forward 10 seconds | Both |
+| `b` or `←` | Back 10 seconds | Both |
+| `+` / `-` | Volume up / down (5%) | Both |
+| `↑` / `↓`, `=` / `_` | Volume up / down (5%) | tui-player |
+| `l` | Show / hide the playlist | tui-player |
+| `j` / `k` | Move the playlist selection down / up | tui-player |
+| `Enter` | Play the selected playlist track | tui-player |
+| `h` | Help: shown on screen in tui-player, printed to the terminal in vibe-player | Both |
+| `q` | Quit | Both |
 
 vibe-player's status line looks like this:
 
