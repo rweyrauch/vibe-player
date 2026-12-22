@@ -48,7 +48,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 
 ## Requirements
 
-- CMake 3.18 or later
+- CMake 3.21 or later
 - A C++20 compiler (g++ or clang++)
 - A Unix-like system (Linux, macOS, BSD)
 - FFmpeg development libraries (libavformat, libavcodec, libavutil), for album art in tui-player
