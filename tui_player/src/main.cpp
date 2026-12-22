@@ -425,10 +425,164 @@ void DrawStatusUpdate(struct ncplane* status_plane, AudioPlayer &player, const P
     ncplane_putstr_yx(status_plane, 6, info_x, info_buf);
 }
 
+// Keyboard controls shown in the help overlay. Keep in sync with HandleCommand().
+struct HelpEntry
+{
+    const char *keys;
+    const char *action;
+};
+
+static const HelpEntry HELP_ENTRIES[] = {
+    {"Space", "Play / pause"},
+    {"u", "Pause"},
+    {"s", "Stop"},
+    {"n / p", "Next / previous"},
+    {"f / Right", "Forward 10s"},
+    {"b / Left", "Back 10s"},
+    {"+ / Up", "Volume up"},
+    {"- / Down", "Volume down"},
+    {"l", "Show playlist"},
+    {"j / k", "Move selection"},
+    {"Enter", "Play selected"},
+    {"h / Esc", "Close help"},
+    {"q", "Quit"},
+};
+
+// Draws the help overlay: a bordered box centered on the screen, on top of the
+// album art and status. Uses two columns when the terminal is wide enough and
+// one column otherwise. Destroys any previous overlay; pass show=false to remove it.
+void DrawHelpOverlay(UIPlanes &planes, bool show)
+{
+    if (planes.help_plane)
+    {
+        ncplane_destroy(planes.help_plane);
+        planes.help_plane = nullptr;
+    }
+    if (!show)
+    {
+        return;
+    }
+
+    unsigned int rows, cols;
+    ncplane_dim_yx(planes.stdplane, &rows, &cols);
+
+    const int entry_count = static_cast<int>(sizeof(HELP_ENTRIES) / sizeof(HELP_ENTRIES[0]));
+    int key_width = 0, action_width = 0;
+    for (const auto &e : HELP_ENTRIES)
+    {
+        key_width = std::max(key_width, static_cast<int>(strlen(e.keys)));
+        action_width = std::max(action_width, static_cast<int>(strlen(e.action)));
+    }
+    const int entry_width = key_width + 2 + action_width; // key, gap, action
+    const int column_gap = 4;
+    int pad_x = 2;            // space between border and text
+    const int border = 1;
+    const std::string title = " Keyboard Controls ";
+
+    // Two columns if they fit, else one; at the minimum terminal width, narrow the padding
+    int columns = 2;
+    int box_cols = 2 * border + 2 * pad_x + 2 * entry_width + column_gap;
+    if (box_cols > static_cast<int>(cols))
+    {
+        columns = 1;
+        box_cols = 2 * border + 2 * pad_x + entry_width;
+        if (box_cols > static_cast<int>(cols))
+        {
+            pad_x = 1;
+            box_cols = 2 * border + 2 * pad_x + entry_width;
+        }
+    }
+    const int entry_rows = (entry_count + columns - 1) / columns;
+    int pad_y = 1; // blank row above and below the entries, dropped if the terminal is too short
+    int box_rows = 2 * border + 2 * pad_y + entry_rows;
+    if (box_rows > static_cast<int>(rows))
+    {
+        pad_y = 0;
+        box_rows = 2 * border + entry_rows;
+    }
+
+    // Shrink to the terminal if needed (only below the 30x15 minimum); rows that don't fit are skipped
+    box_cols = std::min(box_cols, static_cast<int>(cols));
+    box_rows = std::min(box_rows, static_cast<int>(rows));
+    if (box_cols < 10 || box_rows < 4)
+    {
+        return;
+    }
+
+    // Center in the area between the title row and the status block (the bottom 8
+    // rows) when it fits there; otherwise center on the whole screen
+    struct ncplane_options opts = {};
+    const int area_top = 1;
+    const int area_rows = static_cast<int>(rows) - 8 - area_top;
+    if (box_rows <= area_rows)
+    {
+        opts.y = area_top + (area_rows - box_rows) / 2;
+    }
+    else
+    {
+        opts.y = (static_cast<int>(rows) - box_rows) / 2;
+    }
+    opts.x = (static_cast<int>(cols) - box_cols) / 2;
+    opts.rows = box_rows;
+    opts.cols = box_cols;
+    planes.help_plane = ncplane_create(planes.stdplane, &opts);
+    if (!planes.help_plane)
+    {
+        spdlog::error("Failed to create help plane");
+        return;
+    }
+    struct ncplane *n = planes.help_plane;
+
+    // Opaque dark background so the art and status underneath don't show through
+    uint64_t base = 0;
+    ncchannels_set_fg_rgb8(&base, 0xD4, 0xC8, 0xA8);
+    ncchannels_set_bg_rgb8(&base, 0x1C, 0x1C, 0x24);
+    ncplane_set_base(n, " ", 0, base);
+    ncplane_set_bg_rgb8(n, 0x1C, 0x1C, 0x24);
+
+    // Border in soft sky blue, with the title on the top edge
+    uint64_t border_channels = 0;
+    ncchannels_set_fg_rgb8(&border_channels, 0x8F, 0xC8, 0xD8);
+    ncchannels_set_bg_rgb8(&border_channels, 0x1C, 0x1C, 0x24);
+    ncplane_perimeter_rounded(n, 0, border_channels, 0);
+    if (static_cast<int>(title.size()) + 4 <= box_cols)
+    {
+        ncplane_set_fg_rgb8(n, 0xF0, 0xF0, 0xE8); // Soft cream
+        ncplane_set_styles(n, NCSTYLE_BOLD);
+        ncplane_putstr_yx(n, 0, (box_cols - static_cast<int>(title.size())) / 2, title.c_str());
+        ncplane_set_styles(n, NCSTYLE_NONE);
+    }
+
+    // Entries fill the first column top to bottom, then the second
+    const int top = border + pad_y;
+    const int left = border + pad_x;
+    const int max_row = box_rows - border - pad_y; // exclusive: keep the bottom border and padding clear
+    for (int i = 0; i < entry_count; ++i)
+    {
+        int col = i / entry_rows;
+        int row = top + i % entry_rows;
+        if (row >= max_row)
+        {
+            continue;
+        }
+        int x = left + col * (entry_width + column_gap);
+
+        ncplane_set_fg_rgb8(n, 0x5F, 0xD4, 0xD4); // Turquoise
+        ncplane_set_styles(n, NCSTYLE_BOLD);
+        ncplane_putstr_yx(n, row, x, HELP_ENTRIES[i].keys);
+        ncplane_set_styles(n, NCSTYLE_NONE);
+
+        ncplane_set_fg_rgb8(n, 0xD4, 0xC8, 0xA8); // Warm beige
+        ncplane_putstr_yx(n, row, x + key_width + 2, HELP_ENTRIES[i].action);
+    }
+
+    ncplane_move_top(n);
+}
+
 void DrawUI(UIPlanes& planes, AudioPlayer &player, const Playlist &playlist, bool show_help, ncblitter_e blitter)
 {
     // If planes are null (terminal too small), skip drawing
-    if (!planes.status_plane || !planes.help_plane || !planes.art_plane)
+    if (!planes.status_plane || !planes.art_plane)
     {
         return;
     }
@@ -436,7 +590,6 @@ void DrawUI(UIPlanes& planes, AudioPlayer &player, const Playlist &playlist, boo
     // Clear planes
     ncplane_erase(planes.stdplane);
     ncplane_erase(planes.status_plane);
-    ncplane_erase(planes.help_plane);
     ncplane_erase(planes.art_plane);
 
     // Get dimensions
@@ -552,34 +705,18 @@ void DrawUI(UIPlanes& planes, AudioPlayer &player, const Playlist &playlist, boo
     // Lines 4-6: Dynamic status (state, progress, volume) - drawn by DrawStatusUpdate
     DrawStatusUpdate(planes.status_plane, player, playlist);
 
-    // Help text
-    if (show_help)
+    // Hint on the bottom row, below the status block
+    if (!show_help)
     {
-        ncplane_set_fg_rgb8(planes.help_plane, 0xF0, 0xF0, 0xE8); // Soft cream
-        ncplane_set_styles(planes.help_plane, NCSTYLE_BOLD);
-        ncplane_putstr_yx(planes.help_plane, 0, 2, "Keyboard Controls:");
-        ncplane_set_styles(planes.help_plane, NCSTYLE_NONE);
-
-        ncplane_set_fg_rgb8(planes.help_plane, 0xD4, 0xC8, 0xA8); // Warm beige
-        const char* help_lines[] = {
-            "  Space   - Play/Pause         f/Right - Forward 10s",
-            "  s       - Stop               b/Left  - Back 10s",
-            "  u       - Pause              n       - Next track",
-            "  +/=/Up  - Volume up          p       - Previous track",
-            "  -/Down  - Volume down        h       - Toggle help",
-            "  q       - Quit"
-        };
-
-        for (size_t i = 0; i < sizeof(help_lines) / sizeof(help_lines[0]); ++i)
+        const std::string hint = "Press 'h' for help, 'q' to quit";
+        if (cols >= hint.size())
         {
-            ncplane_putstr_yx(planes.help_plane, i + 2, 2, help_lines[i]);
+            ncplane_set_fg_rgb8(planes.stdplane, 0xA0, 0xA0, 0x98); // Warm gray
+            ncplane_putstr_yx(planes.stdplane, rows - 1, (cols - hint.size()) / 2, hint.c_str());
         }
     }
-    else
-    {
-        ncplane_set_fg_rgb8(planes.help_plane, 0xA0, 0xA0, 0x98); // Warm gray
-        ncplane_putstr_yx(planes.help_plane, 0, 2, "Press 'h' for help, 'q' to quit");
-    }
+
+    DrawHelpOverlay(planes, show_help);
 }
 
 void DrawPlaylistView(struct ncplane* playlist_plane,
@@ -797,6 +934,17 @@ bool HandleCommand(char32_t ch,
     case 'h':
     case 'H':
         show_help = !show_help;
+        break;
+    case NCKEY_ESC:
+        // Close the topmost overlay: help, then the playlist
+        if (show_help)
+        {
+            show_help = false;
+        }
+        else
+        {
+            show_playlist = false;
+        }
         break;
     case 's':
     case 'S':
@@ -1229,35 +1377,6 @@ int main(int argc, char *argv[])
             return;
         }
 
-        // Help plane (positioned to the right of album art, or below if narrow terminal)
-        struct ncplane_options help_opts = {};
-        int art_right_edge = art_opts.x + art_cols;
-        int space_on_right = static_cast<int>(cols) - art_right_edge;
-
-        if (space_on_right > 35)
-        {
-            // Enough space on the right - position help text there
-            help_opts.y = 2;
-            help_opts.x = art_right_edge + 2;
-            help_opts.rows = art_rows;
-            help_opts.cols = std::max(10, space_on_right - 2);
-        }
-        else
-        {
-            // Not enough space on right - position below album art
-            help_opts.y = art_opts.y + art_rows + 1;
-            help_opts.x = std::min(2u, cols > 4 ? 2u : 0u);
-            int help_rows = static_cast<int>(rows) - help_opts.y - 9;
-            help_opts.rows = std::max(3, help_rows);
-            help_opts.cols = std::max(10, static_cast<int>(cols) - 4);
-        }
-        planes.help_plane = ncplane_create(planes.stdplane, &help_opts);
-        if (!planes.help_plane)
-        {
-            spdlog::error("Failed to create help plane");
-            return;
-        }
-
         // Playlist plane - overlay on album art, leave status bar visible
         struct ncplane_options playlist_opts = {};
         int playlist_height = art_rows;  // Use same height as album art
@@ -1384,6 +1503,12 @@ int main(int argc, char *argv[])
                 ncplane_erase(planes.playlist_plane);
             }
 
+            // Help stays above the playlist when both are open
+            if (planes.help_plane)
+            {
+                ncplane_move_top(planes.help_plane);
+            }
+
             notcurses_render(nc);
 
             needs_full_redraw = false;
@@ -1403,8 +1528,9 @@ int main(int argc, char *argv[])
 
         if (ch != (char32_t)-1)
         {
-            // Store previous help state to detect toggle
+            // Store previous overlay state to detect toggles
             bool prev_show_help = show_help;
+            bool prev_show_playlist = show_playlist;
 
             HandleCommand(ch, player, playlist, running, show_help, show_playlist, playlist_cursor);
 
@@ -1420,8 +1546,8 @@ int main(int argc, char *argv[])
 
             // Full redraw needed if help toggled, playlist toggled, or track changed
             // For other commands (volume, seek, play/pause), status update is sufficient
-            if (show_help != prev_show_help || ch == 'n' || ch == 'N' || ch == 'p' || ch == 'P' ||
-                ch == 'l' || ch == 'L')
+            if (show_help != prev_show_help || show_playlist != prev_show_playlist ||
+                ch == 'n' || ch == 'N' || ch == 'p' || ch == 'P' || ch == 'l' || ch == 'L')
             {
                 needs_full_redraw = true;
             }
@@ -1454,7 +1580,7 @@ int main(int argc, char *argv[])
         ncvisual_destroy(planes.album_art_visual);
     }
     ncplane_destroy(planes.art_plane);
-    ncplane_destroy(planes.help_plane);
+    if (planes.help_plane) ncplane_destroy(planes.help_plane);
     ncplane_destroy(planes.status_plane);
     if (planes.playlist_plane)
     {
