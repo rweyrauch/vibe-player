@@ -43,6 +43,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 - Same options and controls as vibe-player
 - Full-screen UI built on notcurses
 - Shows album art embedded in MP3, FLAC and M4A files
+- Shows lyrics in time with the song, from `.lrc` files or the file's tags (see [Lyrics](#lyrics))
 - Shows title, artist, album, playback state, a progress bar, volume and track number
 - Adapts to terminal resizing; needs at least 30 × 15 characters
 
@@ -156,6 +157,7 @@ Both players take the same options.
 | `--file <path>` | Play a single audio file |
 | `--repeat` | Restart the playlist when it ends |
 | `--no-interactive` | Play without keyboard controls (tui-player shows a minimal UI) |
+| `--lyrics` | Show the lyrics panel at startup (tui-player only) |
 
 tui-player looks best in a terminal of at least 80 × 24 with 256-color or true-color and good Unicode support.
 
@@ -177,6 +179,8 @@ Single keys, no Enter needed. Letter keys work in upper or lower case.
 | `l` | Show / hide the playlist | tui-player |
 | `j` / `k` | Move the playlist selection down / up | tui-player |
 | `Enter` | Play the selected playlist track | tui-player |
+| `y` | Show / hide the lyrics | tui-player |
+| `Esc` | Close help, then the playlist or lyrics | tui-player |
 | `h` | Help: shown on screen in tui-player, printed to the terminal in vibe-player | Both |
 | `q` | Quit | Both |
 
@@ -187,6 +191,16 @@ vibe-player's status line looks like this:
 ```
 
 In tui-player, the playback state is color-coded: green for playing, amber for paused, coral for stopped.
+
+## Lyrics
+
+tui-player shows lyrics in a panel over the album art (`y`, or `--lyrics` at startup). It looks for them in this order:
+
+1. A `.lrc` file with the same name as the track, in the same folder (`Song.mp3` → `Song.lrc`)
+2. A synchronized lyrics (SYLT) frame in an MP3's ID3v2 tag, if its timestamps are in milliseconds
+3. The track's lyrics tag: USLT in MP3, `LYRICS` in FLAC and Ogg, `©lyr` in M4A
+
+Lyrics with LRC timestamps (`[01:23.45]`) follow the song: the current line is highlighted in the middle of the panel. Lyrics without timestamps scroll down at the pace of the song, and the panel says "not synced". Lyrics are not downloaded.
 
 ## Playlist formats
 
