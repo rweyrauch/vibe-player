@@ -1,6 +1,7 @@
 # Player executable
 add_executable(tui-player
     src/main.cpp
+    src/lyrics.cpp
 )
 
 target_link_libraries(tui-player

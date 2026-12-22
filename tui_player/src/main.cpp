@@ -6,6 +6,7 @@
 #include "player.h"
 #include "metadata.h"
 #include "playlist.h"
+#include "lyrics.h"
 
 #include <csignal>
 #include <cstring>
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <climits>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -45,6 +47,7 @@ struct UIPlanes {
     struct ncplane* art_plane = nullptr;
     struct ncvisual* album_art_visual = nullptr;
     struct ncplane* playlist_plane = nullptr;
+    struct ncplane* lyrics_plane = nullptr;
 };
 
 // Parse blitter name from command-line string
@@ -434,14 +437,14 @@ struct HelpEntry
 
 static const HelpEntry HELP_ENTRIES[] = {
     {"Space", "Play / pause"},
-    {"u", "Pause"},
-    {"s", "Stop"},
+    {"u / s", "Pause / stop"},
     {"n / p", "Next / previous"},
     {"f / Right", "Forward 10s"},
     {"b / Left", "Back 10s"},
     {"+ / Up", "Volume up"},
     {"- / Down", "Volume down"},
     {"l", "Show playlist"},
+    {"y", "Show lyrics"},
     {"j / k", "Move selection"},
     {"Enter", "Play selected"},
     {"h / Esc", "Close help"},
@@ -917,12 +920,198 @@ void UpdatePlaylistScroll(size_t cursor_position,
     }
 }
 
+// Shortens a UTF-8 string to at most max_cols terminal columns, ending it with
+// an ellipsis when something was cut.
+static std::string FitToWidth(const std::string &s, int max_cols)
+{
+    if (max_cols <= 0)
+        return "";
+    int width = ncstrwidth(s.c_str(), nullptr, nullptr);
+    if (width >= 0 && width <= max_cols)
+        return s;
+
+    // Keep whole code points while there is room for them plus the ellipsis
+    std::string out;
+    size_t i = 0;
+    while (i < s.size())
+    {
+        unsigned char c = static_cast<unsigned char>(s[i]);
+        size_t len = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : (c >> 3) == 0x1E ? 4 : 1;
+        std::string next = out + s.substr(i, len);
+        int w = ncstrwidth(next.c_str(), nullptr, nullptr);
+        if (w < 0 || w > max_cols - 1)
+            break;
+        out = std::move(next);
+        i += len;
+    }
+    return out + "…";
+}
+
+// Rows available for lyric lines in the lyrics panel (inside the border).
+// The panel covers the same rows as the album art.
+static int LyricsContentRows(const UIPlanes &planes)
+{
+    if (!planes.art_plane)
+        return 0;
+    unsigned int rows, cols;
+    ncplane_dim_yx(planes.art_plane, &rows, &cols);
+    return std::max(0, static_cast<int>(rows) - 2);
+}
+
+// What the lyrics panel is showing, so it is only redrawn when this changes:
+// the current line for synced lyrics, or the first visible line for unsynced
+// lyrics (which scroll with the song's progress, as there are no timings).
+static int LyricsAnchor(const std::optional<Lyrics> &lyrics, int64_t position_ms,
+                        int64_t duration_ms, int content_rows)
+{
+    if (!lyrics)
+        return 0;
+    if (lyrics->synced)
+        return CurrentLyricLine(*lyrics, position_ms);
+    const int64_t hidden = static_cast<int64_t>(lyrics->lines.size()) - content_rows;
+    if (hidden <= 0 || duration_ms <= 0)
+        return 0;
+    const int64_t pos = std::clamp<int64_t>(position_ms, 0, duration_ms);
+    return static_cast<int>(hidden * pos / duration_ms);
+}
+
+// Draws the lyrics panel over the album art, or removes it when show is false.
+// For synced lyrics the current line is kept in the middle row, highlighted,
+// with the lines before and after it fading out.
+void DrawLyricsView(UIPlanes &planes, bool show, const std::optional<Lyrics> &lyrics, int anchor)
+{
+    if (!show || !planes.art_plane)
+    {
+        if (planes.lyrics_plane)
+        {
+            ncplane_destroy(planes.lyrics_plane);
+            planes.lyrics_plane = nullptr;
+        }
+        return;
+    }
+
+    if (!planes.lyrics_plane)
+    {
+        unsigned int screen_rows, screen_cols, art_rows, art_cols;
+        int art_y, art_x;
+        ncplane_dim_yx(planes.stdplane, &screen_rows, &screen_cols);
+        ncplane_dim_yx(planes.art_plane, &art_rows, &art_cols);
+        ncplane_yx(planes.art_plane, &art_y, &art_x);
+
+        struct ncplane_options opts = {};
+        opts.cols = std::min(72, static_cast<int>(screen_cols) - 4);
+        opts.rows = art_rows;
+        opts.y = art_y;
+        opts.x = (static_cast<int>(screen_cols) - static_cast<int>(opts.cols)) / 2;
+        planes.lyrics_plane = ncplane_create(planes.stdplane, &opts);
+        if (!planes.lyrics_plane)
+        {
+            spdlog::error("Failed to create lyrics plane");
+            return;
+        }
+
+        // Opaque dark background, as the help overlay uses
+        uint64_t base = 0;
+        ncchannels_set_fg_rgb8(&base, 0xD4, 0xC8, 0xA8);
+        ncchannels_set_bg_rgb8(&base, 0x1C, 0x1C, 0x24);
+        ncplane_set_base(planes.lyrics_plane, " ", 0, base);
+    }
+
+    struct ncplane *n = planes.lyrics_plane;
+    ncplane_erase(n);
+    ncplane_move_top(n);
+    ncplane_set_bg_rgb8(n, 0x1C, 0x1C, 0x24);
+
+    unsigned int rows, cols;
+    ncplane_dim_yx(n, &rows, &cols);
+    const int inner = static_cast<int>(cols) - 4; // border and one space each side
+    const int content_rows = static_cast<int>(rows) - 2;
+
+    // Border in soft lavender, title on the top edge
+    uint64_t border_channels = 0;
+    ncchannels_set_fg_rgb8(&border_channels, 0xB8, 0xA8, 0xE0);
+    ncchannels_set_bg_rgb8(&border_channels, 0x1C, 0x1C, 0x24);
+    ncplane_perimeter_rounded(n, 0, border_channels, 0);
+
+    auto put_centered = [&](int row, const std::string &text)
+    {
+        std::string fitted = FitToWidth(text, inner);
+        int width = std::max(0, ncstrwidth(fitted.c_str(), nullptr, nullptr));
+        ncplane_putstr_yx(n, row, (static_cast<int>(cols) - width) / 2, fitted.c_str());
+    };
+
+    ncplane_set_fg_rgb8(n, 0xF0, 0xF0, 0xE8);
+    ncplane_set_styles(n, NCSTYLE_BOLD);
+    put_centered(0, " Lyrics ");
+    ncplane_set_styles(n, NCSTYLE_NONE);
+
+    if (content_rows <= 0)
+        return;
+
+    if (!lyrics)
+    {
+        ncplane_set_fg_rgb8(n, 0xA0, 0xA0, 0x98);
+        put_centered(1 + (content_rows - 1) / 2, "No lyrics found");
+    }
+    else if (lyrics->synced)
+    {
+        const int mid = 1 + (content_rows - 1) / 2;
+        const int count = static_cast<int>(lyrics->lines.size());
+        for (int row = 1; row <= content_rows; ++row)
+        {
+            const int i = anchor + (row - mid);
+            if (i < 0 || i >= count)
+                continue;
+            const int distance = std::abs(i - anchor);
+            const std::string &text = lyrics->lines[i].text;
+            if (distance == 0)
+            {
+                ncplane_set_fg_rgb8(n, 0xFF, 0xF4, 0xD6); // Cream
+                ncplane_set_styles(n, NCSTYLE_BOLD);
+            }
+            else if (distance <= 2)
+            {
+                ncplane_set_fg_rgb8(n, 0xA8, 0xA2, 0x96);
+            }
+            else
+            {
+                ncplane_set_fg_rgb8(n, 0x6A, 0x66, 0x60);
+            }
+            put_centered(row, text.empty() ? "♪" : text);
+            ncplane_set_styles(n, NCSTYLE_NONE);
+        }
+    }
+    else
+    {
+        ncplane_set_fg_rgb8(n, 0xC8, 0xC0, 0xB0);
+        const int count = static_cast<int>(lyrics->lines.size());
+        for (int row = 1; row <= content_rows; ++row)
+        {
+            const int i = anchor + row - 1;
+            if (i >= count)
+                break;
+            put_centered(row, lyrics->lines[i].text);
+        }
+    }
+
+    // Footer: where the lyrics came from, and whether they follow the song
+    std::string footer;
+    if (lyrics)
+        footer = " " + lyrics->source + (lyrics->synced ? " " : " · not synced ");
+    else
+        footer = " y: close ";
+    ncplane_set_fg_rgb8(n, 0x80, 0x80, 0x78);
+    if (static_cast<int>(footer.size()) <= inner)
+        put_centered(static_cast<int>(rows) - 1, footer);
+}
+
 bool HandleCommand(char32_t ch,
                    AudioPlayer &player,
                    Playlist &playlist,
                    bool &running,
                    bool &show_help,
                    bool &show_playlist,
+                   bool &show_lyrics,
                    size_t &playlist_cursor)
 {
     switch (ch)
@@ -936,14 +1125,18 @@ bool HandleCommand(char32_t ch,
         show_help = !show_help;
         break;
     case NCKEY_ESC:
-        // Close the topmost overlay: help, then the playlist
+        // Close the topmost overlay: help, then the playlist or lyrics
         if (show_help)
         {
             show_help = false;
         }
-        else
+        else if (show_playlist)
         {
             show_playlist = false;
+        }
+        else
+        {
+            show_lyrics = false;
         }
         break;
     case 's':
@@ -1012,6 +1205,16 @@ bool HandleCommand(char32_t ch,
         {
             // Initialize cursor to current playing track
             playlist_cursor = playlist.currentIndex();
+            show_lyrics = false; // The two panels share the art area
+        }
+        break;
+    case 'y':
+    case 'Y':
+        // Toggle lyrics view
+        show_lyrics = !show_lyrics;
+        if (show_lyrics)
+        {
+            show_playlist = false;
         }
         break;
     case 'j':
@@ -1117,6 +1320,7 @@ int main(int argc, char *argv[])
         ("f,file", "Play a single audio file", cxxopts::value<std::string>())
         ("stdin", "Read playlist from stdin")
         ("r,repeat", "Repeat playlist")
+        ("lyrics", "Show the lyrics panel at startup")
         ("b,blitter", "Image blitter for album art (default|ascii|half|quad|sextant|braille|pixel)",
          cxxopts::value<std::string>()->default_value("default"))
         ("verbose", "Display status and debug information")
@@ -1148,6 +1352,7 @@ int main(int argc, char *argv[])
     const bool stdin_mode = result.count("stdin") > 0;
     const bool file_mode = result.count("file") > 0;
     const bool verbose = result.count("verbose") > 0;
+    const bool lyrics_at_start = result.count("lyrics") > 0;
 
     // Parse blitter selection
     std::string blitter_str = result["blitter"].as<std::string>();
@@ -1275,12 +1480,14 @@ int main(int argc, char *argv[])
         if (planes.help_plane) ncplane_destroy(planes.help_plane);
         if (planes.art_plane) ncplane_destroy(planes.art_plane);
         if (planes.playlist_plane) ncplane_destroy(planes.playlist_plane);
+        if (planes.lyrics_plane) ncplane_destroy(planes.lyrics_plane);
 
         // Reset to nullptr to avoid using stale pointers
         planes.status_plane = nullptr;
         planes.help_plane = nullptr;
         planes.art_plane = nullptr;
         planes.playlist_plane = nullptr;
+        planes.lyrics_plane = nullptr; // Recreated at the new size when next drawn
 
         // Get current dimensions
         unsigned int rows, cols;
@@ -1414,6 +1621,10 @@ int main(int argc, char *argv[])
         }
     }
 
+    // Lyrics for the current track, from a .lrc file or the file's tags
+    std::optional<Lyrics> lyrics = LoadLyrics(playlist.current().filepath);
+    spdlog::info("Lyrics: {}", lyrics ? lyrics->source : "none");
+
     // Create initial planes (after loading album art)
     createPlanes();
 
@@ -1426,6 +1637,15 @@ int main(int argc, char *argv[])
     bool show_playlist = false;           // Is playlist view visible
     size_t playlist_cursor = 0;           // Currently selected song in playlist view
     size_t playlist_scroll_offset = 0;    // Top visible line for scrolling
+
+    // Lyrics view state
+    bool show_lyrics = lyrics_at_start;
+    int lyrics_anchor = INT_MIN;          // What the lyrics panel last showed (see LyricsAnchor)
+    auto drawLyrics = [&]() {
+        lyrics_anchor = LyricsAnchor(lyrics, player.getPosition(), player.getDuration(),
+                                     LyricsContentRows(planes));
+        DrawLyricsView(planes, show_lyrics, lyrics, lyrics_anchor);
+    };
 
     // Start playing automatically
     player.play();
@@ -1480,6 +1700,9 @@ int main(int argc, char *argv[])
                     spdlog::warn("Failed to load album art from: {}", art_path);
                 }
             }
+
+            lyrics = LoadLyrics(playlist.current().filepath);
+            spdlog::info("Lyrics: {}", lyrics ? lyrics->source : "none");
             needs_full_redraw = true;
         }
 
@@ -1503,7 +1726,9 @@ int main(int argc, char *argv[])
                 ncplane_erase(planes.playlist_plane);
             }
 
-            // Help stays above the playlist when both are open
+            drawLyrics();
+
+            // Help stays above the playlist and lyrics when open
             if (planes.help_plane)
             {
                 ncplane_move_top(planes.help_plane);
@@ -1517,6 +1742,19 @@ int main(int argc, char *argv[])
         else if (needs_status_update)
         {
             DrawStatusUpdate(planes.status_plane, player, playlist);
+
+            // Move the lyrics on when the song reaches the next line
+            if (show_lyrics &&
+                LyricsAnchor(lyrics, player.getPosition(), player.getDuration(),
+                             LyricsContentRows(planes)) != lyrics_anchor)
+            {
+                drawLyrics();
+                if (planes.help_plane)
+                {
+                    ncplane_move_top(planes.help_plane);
+                }
+            }
+
             notcurses_render(nc);
             needs_status_update = false;
         }
@@ -1531,8 +1769,10 @@ int main(int argc, char *argv[])
             // Store previous overlay state to detect toggles
             bool prev_show_help = show_help;
             bool prev_show_playlist = show_playlist;
+            bool prev_show_lyrics = show_lyrics;
 
-            HandleCommand(ch, player, playlist, running, show_help, show_playlist, playlist_cursor);
+            HandleCommand(ch, player, playlist, running, show_help, show_playlist, show_lyrics,
+                          playlist_cursor);
 
             // Update playlist scroll if playlist is visible
             if (show_playlist && planes.playlist_plane)
@@ -1547,6 +1787,7 @@ int main(int argc, char *argv[])
             // Full redraw needed if help toggled, playlist toggled, or track changed
             // For other commands (volume, seek, play/pause), status update is sufficient
             if (show_help != prev_show_help || show_playlist != prev_show_playlist ||
+                show_lyrics != prev_show_lyrics ||
                 ch == 'n' || ch == 'N' || ch == 'p' || ch == 'P' || ch == 'l' || ch == 'L')
             {
                 needs_full_redraw = true;
@@ -1585,6 +1826,10 @@ int main(int argc, char *argv[])
     if (planes.playlist_plane)
     {
         ncplane_destroy(planes.playlist_plane);
+    }
+    if (planes.lyrics_plane)
+    {
+        ncplane_destroy(planes.lyrics_plane);
     }
 
     // Clear the screen before stopping
