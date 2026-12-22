@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cctype>
 #include <set>
+#include <functional>
 
 LibrarySearch::LibrarySearch(const std::vector<TrackMetadata> &library)
     : library_(library)
@@ -24,155 +25,61 @@ bool LibrarySearch::containsIgnoreCase(const std::string &haystack, const std::s
     return hay_lower.find(needle_lower) != std::string::npos;
 }
 
-SearchResult LibrarySearch::searchByArtist(const std::string &artist_query, size_t max_results) const
+SearchResult LibrarySearch::searchWhere(const std::function<bool(const TrackMetadata &)> &matches,
+                                        size_t max_results) const
 {
     SearchResult result;
     result.total_matches = 0;
 
-    for (size_t i = 0; i < library_.size() && result.track_indices.size() < max_results; i++)
+    for (size_t i = 0; i < library_.size(); i++)
     {
-        const auto &track = library_[i];
-        if (track.artist && containsIgnoreCase(*track.artist, artist_query))
+        if (matches(library_[i]))
         {
-            result.track_indices.push_back(i);
             result.total_matches++;
-        }
-    }
-
-    // Count remaining matches if we hit the limit
-    if (result.track_indices.size() >= max_results)
-    {
-        for (size_t i = result.track_indices.size(); i < library_.size(); i++)
-        {
-            const auto &track = library_[i];
-            if (track.artist && containsIgnoreCase(*track.artist, artist_query))
+            if (result.track_indices.size() < max_results)
             {
-                result.total_matches++;
+                result.track_indices.push_back(i);
             }
         }
     }
 
     return result;
+}
+
+SearchResult LibrarySearch::searchByArtist(const std::string &artist_query, size_t max_results) const
+{
+    return searchWhere([&](const TrackMetadata &t)
+                       { return t.artist && containsIgnoreCase(*t.artist, artist_query); },
+                       max_results);
 }
 
 SearchResult LibrarySearch::searchByGenre(const std::string &genre_query, size_t max_results) const
 {
-    SearchResult result;
-    result.total_matches = 0;
-
-    for (size_t i = 0; i < library_.size() && result.track_indices.size() < max_results; i++)
-    {
-        const auto &track = library_[i];
-        if (track.genre && containsIgnoreCase(*track.genre, genre_query))
-        {
-            result.track_indices.push_back(i);
-            result.total_matches++;
-        }
-    }
-
-    if (result.track_indices.size() >= max_results)
-    {
-        for (size_t i = result.track_indices.size(); i < library_.size(); i++)
-        {
-            const auto &track = library_[i];
-            if (track.genre && containsIgnoreCase(*track.genre, genre_query))
-            {
-                result.total_matches++;
-            }
-        }
-    }
-
-    return result;
+    return searchWhere([&](const TrackMetadata &t)
+                       { return t.genre && containsIgnoreCase(*t.genre, genre_query); },
+                       max_results);
 }
 
 SearchResult LibrarySearch::searchByAlbum(const std::string &album_query, size_t max_results) const
 {
-    SearchResult result;
-    result.total_matches = 0;
-
-    for (size_t i = 0; i < library_.size() && result.track_indices.size() < max_results; i++)
-    {
-        const auto &track = library_[i];
-        if (track.album && containsIgnoreCase(*track.album, album_query))
-        {
-            result.track_indices.push_back(i);
-            result.total_matches++;
-        }
-    }
-
-    if (result.track_indices.size() >= max_results)
-    {
-        for (size_t i = result.track_indices.size(); i < library_.size(); i++)
-        {
-            const auto &track = library_[i];
-            if (track.album && containsIgnoreCase(*track.album, album_query))
-            {
-                result.total_matches++;
-            }
-        }
-    }
-
-    return result;
+    return searchWhere([&](const TrackMetadata &t)
+                       { return t.album && containsIgnoreCase(*t.album, album_query); },
+                       max_results);
 }
 
 SearchResult LibrarySearch::searchByTitle(const std::string &title_query, size_t max_results) const
 {
-    SearchResult result;
-    result.total_matches = 0;
-
-    for (size_t i = 0; i < library_.size() && result.track_indices.size() < max_results; i++)
-    {
-        const auto &track = library_[i];
-        if (track.title && containsIgnoreCase(*track.title, title_query))
-        {
-            result.track_indices.push_back(i);
-            result.total_matches++;
-        }
-    }
-
-    if (result.track_indices.size() >= max_results)
-    {
-        for (size_t i = result.track_indices.size(); i < library_.size(); i++)
-        {
-            const auto &track = library_[i];
-            if (track.title && containsIgnoreCase(*track.title, title_query))
-            {
-                result.total_matches++;
-            }
-        }
-    }
-
-    return result;
+    // Fall back to the filename for untagged tracks
+    return searchWhere([&](const TrackMetadata &t)
+                       { return containsIgnoreCase(t.title ? *t.title : t.filename, title_query); },
+                       max_results);
 }
 
 SearchResult LibrarySearch::searchByYearRange(int start_year, int end_year, size_t max_results) const
 {
-    SearchResult result;
-    result.total_matches = 0;
-
-    for (size_t i = 0; i < library_.size() && result.track_indices.size() < max_results; i++)
-    {
-        const auto &track = library_[i];
-        if (track.year && *track.year >= start_year && *track.year <= end_year)
-        {
-            result.track_indices.push_back(i);
-            result.total_matches++;
-        }
-    }
-
-    if (result.track_indices.size() >= max_results)
-    {
-        for (size_t i = result.track_indices.size(); i < library_.size(); i++)
-        {
-            const auto &track = library_[i];
-            if (track.year && *track.year >= start_year && *track.year <= end_year)
-            {
-                result.total_matches++;
-            }
-        }
-    }
-
-    return result;
+    return searchWhere([&](const TrackMetadata &t)
+                       { return t.year && *t.year >= start_year && *t.year <= end_year; },
+                       max_results);
 }
 
 std::vector<std::string> LibrarySearch::getUniqueArtists() const

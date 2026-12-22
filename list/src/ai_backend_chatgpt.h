@@ -44,11 +44,6 @@ private:
     // Tool definitions for function calling
     nlohmann::json buildToolDefinitions() const;
 
-    // Execute a tool call
-    nlohmann::json executeToolCall(
-        const std::string &function_name,
-        const nlohmann::json &arguments,
-        const LibrarySearch &search_engine) const;
 
     std::string api_key_;
     std::string model_;

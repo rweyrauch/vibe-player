@@ -4,6 +4,7 @@
 #include "metadata.h"
 #include <string>
 #include <vector>
+#include <nlohmann/json.hpp>
 
 struct PromptConfig
 {
@@ -17,6 +18,25 @@ struct PromptConfig
 class AIPromptBuilder
 {
 public:
+    // --- Tool-search backends (Claude, ChatGPT) ---
+
+    // Stable instructions for the system prompt (Claude "system", OpenAI "instructions").
+    // Contains no per-request data, so it can be cached across requests.
+    static std::string toolSearchInstructions();
+
+    // First user message: the library size and the user's request.
+    static std::string toolSearchUserMessage(const std::string &user_request, size_t library_size);
+
+    // JSON Schema for the final answer: {"tracks": [library indices in play order]}
+    static nlohmann::json playlistSchema();
+
+    // Parses the final answer into 0-based library indices, as strings.
+    // Accepts {"tracks": [...]} or a bare JSON array anywhere in the text.
+    // Drops out-of-range and duplicate indices, keeping the first occurrence.
+    static std::vector<std::string> parsePlaylistIndices(const std::string &response_text, size_t library_size);
+
+    // --- Prompt-only backends (llama.cpp) ---
+
     // Build prompt and return sampled indices
     // For large libraries, randomly samples up to max_tracks_in_prompt tracks
     // sampled_indices_out will contain the indices of tracks included in the prompt

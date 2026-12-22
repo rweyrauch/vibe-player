@@ -6,8 +6,105 @@
 #include <iostream>
 #include <nlohmann/json.hpp>
 #include <random>
+#include <unordered_set>
 
 using json = nlohmann::json;
+
+std::string AIPromptBuilder::toolSearchInstructions()
+{
+    return
+        "You build playlists from the user's own music library. You can only see the library through "
+        "the search tools. Each search result lists tracks with their library index, and the playlist "
+        "you return is a list of those indices.\n\n"
+        "A good playlist feels curated rather than like a dump of search results. It matches the mood "
+        "and intent of the request, not just its literal words: \"chill\" describes a mood, not a genre. "
+        "It spreads across artists and albums, so the same artist rarely plays more than three or four "
+        "times in a row, unless the user asked for one artist. It has some flow in energy and era, and it "
+        "is ordered the way it should play. Broad requests such as \"rock\" should range across subgenres "
+        "and decades; narrow ones such as \"Beatles\" can go deep into one catalog, including less obvious "
+        "tracks. If the user names a length or track count, follow it; otherwise aim for 15 to 40 tracks, "
+        "fewer for narrow requests and more for broad ones.\n\n"
+        "Tags in personal libraries are often missing or inconsistent, so a single genre or year search "
+        "can miss tracks that fit. Use what you know about artists and music to search from several "
+        "angles, such as related artists, alternate genre names, and title keywords. Only include indices "
+        "that appeared in your search results. If the library has little that fits, return the best "
+        "matches you found, even if the list is short.\n\n"
+        "When you are done searching, reply with the playlist as a JSON object of the form "
+        "{\"tracks\": [index, index, ...]}, with the indices in play order.";
+}
+
+std::string AIPromptBuilder::toolSearchUserMessage(const std::string &user_request, size_t library_size)
+{
+    std::ostringstream msg;
+    msg << "My library has " << library_size << " tracks. Make me a playlist for this request:\n\n"
+        << "<request>\n"
+        << user_request << "\n"
+        << "</request>";
+    return msg.str();
+}
+
+json AIPromptBuilder::playlistSchema()
+{
+    return {
+        {"type", "object"},
+        {"properties", {
+            {"tracks", {
+                {"type", "array"},
+                {"description", "Library indices of the chosen tracks, in play order"},
+                {"items", {{"type", "integer"}}}}}}},
+        {"required", json::array({"tracks"})},
+        {"additionalProperties", false}};
+}
+
+std::vector<std::string> AIPromptBuilder::parsePlaylistIndices(const std::string &response_text, size_t library_size)
+{
+    json indices;
+
+    // Preferred form: the whole reply is {"tracks": [...]} (structured output)
+    try
+    {
+        json parsed = json::parse(response_text);
+        if (parsed.is_object() && parsed.contains("tracks"))
+            indices = parsed["tracks"];
+        else if (parsed.is_array())
+            indices = parsed;
+    }
+    catch (const std::exception &)
+    {
+    }
+
+    // Fallback: the first [ ... last ] span, for replies with text around the JSON
+    if (!indices.is_array())
+    {
+        size_t start = response_text.find('[');
+        size_t end = response_text.rfind(']');
+        if (start == std::string::npos || end == std::string::npos || start >= end)
+            return {};
+        try
+        {
+            indices = json::parse(response_text.substr(start, end - start + 1));
+        }
+        catch (const std::exception &)
+        {
+            return {};
+        }
+        if (!indices.is_array())
+            return {};
+    }
+
+    std::vector<std::string> playlist;
+    std::unordered_set<long long> seen;
+    for (const auto &idx : indices)
+    {
+        if (!idx.is_number_integer())
+            continue;
+        long long i = idx.get<long long>();
+        if (i < 0 || static_cast<size_t>(i) >= library_size || !seen.insert(i).second)
+            continue;
+        playlist.push_back(std::to_string(i));
+    }
+    return playlist;
+}
 
 std::string AIPromptBuilder::buildPrompt(
     const std::string &user_request,
@@ -28,7 +125,8 @@ std::string AIPromptBuilder::buildPrompt(
            << "- Consider flow and pacing: vary energy levels, mix eras and styles thoughtfully\n"
            << "- For broad requests (e.g., 'rock'), sample across subgenres and decades\n"
            << "- For specific requests (e.g., 'Beatles'), include variety from their catalog\n"
-           << "- Aim for 15-30 tracks depending on request specificity (narrow=fewer, broad=more)\n\n";
+           << "- If the user asks for a specific number of tracks, follow it; otherwise aim for 15-30 "
+           << "(fewer for narrow requests, more for broad ones)\n\n";
 
     // Sample tracks if library is too large
     sampled_indices_out.clear();
@@ -97,9 +195,8 @@ std::string AIPromptBuilder::buildPrompt(
         prompt << "\n";
     }
 
-    prompt << "\nCarefully curate your selections following the principles above. "
-           << "Respond with ONLY a JSON array of song numbers (from the numbered list) "
-           << "that create the best playlist experience for this request.\n"
+    prompt << "\nReply with just a JSON array of song numbers from the list above, "
+           << "in the order they should play, and no other text.\n"
            << "Example response: [1, 5, 12, 23, 45]\n";
 
     return prompt.str();

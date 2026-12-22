@@ -43,10 +43,6 @@ private:
 
     // Tool use support
     nlohmann::json buildToolDefinitions() const;
-    nlohmann::json executeToolCall(
-        const std::string &tool_name,
-        const nlohmann::json &tool_input,
-        const LibrarySearch &search_engine) const;
 };
 
 #endif // AI_BACKEND_CLAUDE_H
