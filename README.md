@@ -25,7 +25,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 
 - Builds playlists from a directory, a single file, or a text prompt
 - AI backends: Claude, ChatGPT, llama.cpp (local), or plain keyword matching
-- The Claude and ChatGPT backends search the whole library using tool calls; llama.cpp works from a sample of up to 1000 tracks
+- The Claude and ChatGPT backends search the whole library using tool calls; llama.cpp is shown 50 tracks, chosen to match words in the prompt
 - Extracts and caches track metadata
 - Optional shuffle
 - Writes to stdout or to a JSON, M3U or text file
@@ -131,7 +131,7 @@ Options:
 | `--chatgpt-model <model>` | `fast`, `balanced`, `best` or a full model ID (default: `fast`) |
 | `--ai-model <path>` | GGUF model file (required for `llamacpp`) |
 | `--ai-threads <n>` | CPU threads for llama.cpp (default: 4) |
-| `--ai-context-size <n>` | Context size for llama.cpp (default: 2048) |
+| `--ai-context-size <n>` | Context size for llama.cpp (default: 4096) |
 | `--shuffle` | Shuffle the playlist |
 | `--save <file>` | Save to a file instead of stdout |
 | `--force-scan` | Rescan metadata, ignoring the cache |
@@ -178,7 +178,7 @@ Single keys, no Enter needed. Same in both players.
 
 vibe-player's status line looks like this:
 
-```
+```text
 [Playing] Artist - Album - Song Title | 01:23 / 03:45 | Vol: 70% | Track 3/12
 ```
 
@@ -225,7 +225,7 @@ The default output format, with full track metadata.
 
 Extended M3U with duration and display name.
 
-```
+```text
 #EXTM3U
 #EXTINF:245,Artist Name - Song Title
 /absolute/path/to/song.mp3
@@ -241,7 +241,7 @@ Extended M3U with duration and display name.
 
 One path per line, absolute or relative. Lines starting with `#` are comments.
 
-```
+```text
 # Rock
 /home/user/Music/Rock/song1.mp3
 /home/user/Music/Rock/song2.mp3
@@ -259,7 +259,7 @@ The Claude and ChatGPT backends give the model search tools (by artist, genre, a
 | - | ------ | ------- | --------- | ------- |
 | Setup | `ANTHROPIC_API_KEY` | `OPENAI_API_KEY` | A GGUF model file (1-5 GB) | None |
 | Runs offline | No | No | Yes | Yes |
-| Library coverage | Whole library | Whole library | Sample of up to 1000 tracks | Whole library |
+| Library coverage | Whole library | Whole library | 50 tracks per request | Whole library |
 | Cost | API usage | API usage | Free | Free |
 
 The `keyword` backend matches words in the prompt against track metadata, without any model.
@@ -279,7 +279,7 @@ export ANTHROPIC_API_KEY="sk-ant-your-key-here"
 
 Example output:
 
-```
+```text
 $ ./vibe-playlist --library ~/Music --prompt "upbeat workout songs" --claude-model balanced
 Using cached metadata (7299 tracks)
 Generating AI playlist using tool search...
@@ -305,6 +305,8 @@ export OPENAI_API_KEY="your-openai-api-key"
 ### llama.cpp
 
 Runs a local model. No API key; nothing leaves your machine.
+
+The model can't search, so it chooses from a list of 50 tracks. Tracks whose artist, album, title or genre contain words from your prompt are listed first, and a random sample fills the rest. Prompts that name an artist, album or genre work best.
 
 | Model | Size | Quality | Speed |
 | ----- | ---- | ------- | ----- |
@@ -378,7 +380,7 @@ They include AI prompts and responses, tool calls, metadata extraction, cache op
 
 ## Architecture
 
-```
+```text
   directory / file / prompt
              │
              ▼
@@ -397,7 +399,7 @@ They include AI prompts and responses, tool calls, metadata extraction, cache op
 
 AI backends:
 
-```
+```text
 AIBackend (interface)
     ├── ClaudeBackend     tool use, multi-turn (Messages API)
     ├── ChatGPTBackend    function calling, multi-turn (Responses API)
@@ -415,7 +417,7 @@ LibrarySearch (search tools for the Claude and ChatGPT backends)
 
 ### Project structure
 
-```
+```text
 vibe-player/
 ├── common/                 # Shared library
 │   ├── include/            # metadata, metadata_cache, player, playlist

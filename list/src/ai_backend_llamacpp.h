@@ -11,7 +11,7 @@ struct llama_sampler;
 
 struct LlamaConfig
 {
-    int context_size = 2048;
+    int context_size = 4096;
     int threads = 4;
     float temperature = 0.7f;
     int max_tokens = 1024;

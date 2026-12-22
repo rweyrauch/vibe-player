@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 #include <random>
 #include <unordered_set>
+#include <cctype>
 
 using json = nlohmann::json;
 
@@ -106,6 +107,70 @@ std::vector<std::string> AIPromptBuilder::parsePlaylistIndices(const std::string
     return playlist;
 }
 
+namespace
+{
+    // Lowercase words from the request worth matching against tags: three or more
+    // characters, not a number, not a common filler word
+    std::vector<std::string> requestKeywords(const std::string &request)
+    {
+        static const std::unordered_set<std::string> stopwords = {
+            "the", "and", "for", "with", "from", "that", "this", "some", "songs", "song",
+            "music", "tracks", "track", "playlist", "play", "like", "by", "of", "me", "my",
+            "make", "give", "want", "good", "best", "great", "really", "very", "more", "less",
+            "about", "into", "while", "when", "lots", "any", "all", "just", "only", "please"};
+
+        std::vector<std::string> words;
+        std::string word;
+        auto flush = [&]()
+        {
+            bool numeric = !word.empty() &&
+                           std::all_of(word.begin(), word.end(), [](unsigned char c)
+                                       { return std::isdigit(c); });
+            if (word.size() >= 3 && !numeric && !stopwords.count(word) &&
+                std::find(words.begin(), words.end(), word) == words.end())
+            {
+                words.push_back(word);
+            }
+            word.clear();
+        };
+        for (unsigned char c : request)
+        {
+            if (std::isalnum(c) || c >= 0x80) // keep non-ASCII (UTF-8) letters
+                word += static_cast<char>(std::tolower(c));
+            else
+                flush();
+        }
+        flush();
+        return words;
+    }
+
+    std::string lower(const std::string &s)
+    {
+        std::string out = s;
+        std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c)
+                       { return std::tolower(c); });
+        return out;
+    }
+
+    // Number of keywords found (as substrings) in the track's artist, album, title or genre
+    size_t keywordScore(const TrackMetadata &track, const std::vector<std::string> &keywords)
+    {
+        if (keywords.empty())
+            return 0;
+        std::string tags = lower((track.artist ? *track.artist : "") + "\n" +
+                                 (track.album ? *track.album : "") + "\n" +
+                                 (track.title ? *track.title : track.filename) + "\n" +
+                                 (track.genre ? *track.genre : ""));
+        size_t score = 0;
+        for (const auto &k : keywords)
+        {
+            if (tags.find(k) != std::string::npos)
+                score++;
+        }
+        return score;
+    }
+}
+
 std::string AIPromptBuilder::buildPrompt(
     const std::string &user_request,
     const std::vector<TrackMetadata> &library_metadata,
@@ -128,12 +193,13 @@ std::string AIPromptBuilder::buildPrompt(
            << "- If the user asks for a specific number of tracks, follow it; otherwise aim for 15-30 "
            << "(fewer for narrow requests, more for broad ones)\n\n";
 
-    // Sample tracks if library is too large
+    // Choose which tracks to show. Small libraries are shown whole. For large ones,
+    // tracks whose tags match words in the request come first, then a random
+    // sample fills the remaining slots.
     sampled_indices_out.clear();
 
     if (library_metadata.size() <= config.max_tracks_in_prompt)
     {
-        // Use all tracks if library is small enough
         for (size_t i = 0; i < library_metadata.size(); i++)
         {
             sampled_indices_out.push_back(i);
@@ -141,18 +207,46 @@ std::string AIPromptBuilder::buildPrompt(
     }
     else
     {
-        // Randomly sample tracks if library is too large
         std::vector<size_t> all_indices(library_metadata.size());
         std::iota(all_indices.begin(), all_indices.end(), 0);
         std::random_device rd;
         std::mt19937 g(rd());
         std::shuffle(all_indices.begin(), all_indices.end(), g);
-        sampled_indices_out.assign(all_indices.begin(),
-                                   all_indices.begin() + config.max_tracks_in_prompt);
+
+        // Score by how many request keywords appear in the track's tags; the
+        // shuffle above breaks ties randomly
+        const auto keywords = requestKeywords(user_request);
+        std::vector<std::pair<size_t, size_t>> scored; // (score, index)
+        scored.reserve(all_indices.size());
+        for (size_t idx : all_indices)
+        {
+            scored.emplace_back(keywordScore(library_metadata[idx], keywords), idx);
+        }
+        std::stable_sort(scored.begin(), scored.end(),
+                         [](const auto &a, const auto &b)
+                         { return a.first > b.first; });
+
+        size_t matched = 0;
+        for (size_t i = 0; i < config.max_tracks_in_prompt; i++)
+        {
+            if (scored[i].first > 0)
+                matched++;
+            sampled_indices_out.push_back(scored[i].second);
+        }
+        // Library order keeps albums together in the list
         std::sort(sampled_indices_out.begin(), sampled_indices_out.end());
 
-        prompt << "Note: Your library has " << library_metadata.size()
-               << " tracks. Showing a random sample of " << config.max_tracks_in_prompt << ".\n\n";
+        prompt << "Note: the library has " << library_metadata.size() << " tracks. The list below shows "
+               << config.max_tracks_in_prompt << " of them";
+        if (matched > 0)
+        {
+            prompt << ": " << matched << " whose tags match words in the request, plus a random sample";
+        }
+        else
+        {
+            prompt << ", chosen at random";
+        }
+        prompt << ".\n\n";
     }
 
     prompt << "Available songs in library:\n";
