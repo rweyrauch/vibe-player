@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.12)
+cmake_minimum_required(VERSION 3.18)
 project(vibe-player VERSION 1.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -14,11 +14,15 @@ FetchContent_Declare(
     GIT_TAG v3.2.1
 )
 
-# Fetch miniaudio library
+# Fetch miniaudio library (header only: common/src/player.cpp compiles the
+# implementation). SOURCE_SUBDIR points at a directory with no CMakeLists.txt so
+# FetchContent only downloads it and does not add miniaudio's own "miniaudio"
+# target, which would clash with the one llama.cpp defines in vendor/miniaudio.
 FetchContent_Declare(
     miniaudio
     GIT_REPOSITORY https://github.com/mackron/miniaudio.git
     GIT_TAG master
+    SOURCE_SUBDIR header-only-no-cmake
 )
 
 # Fetch colors library
