@@ -6,6 +6,7 @@
 #include <vector>
 #include <optional>
 #include <set>
+#include <functional>
 
 // Result of a search operation
 struct SearchResult
@@ -18,6 +19,10 @@ class LibrarySearch
 {
 public:
     explicit LibrarySearch(const std::vector<TrackMetadata> &library);
+
+    // Read access to the library being searched
+    size_t size() const { return library_.size(); }
+    const TrackMetadata &track(size_t index) const { return library_[index]; }
 
     // Search by artist name (case-insensitive partial match)
     SearchResult searchByArtist(const std::string &artist_query, size_t max_results = 100) const;
@@ -51,6 +56,10 @@ public:
 
 private:
     const std::vector<TrackMetadata> &library_;
+
+    // Collects up to max_results matching indices and counts every match
+    SearchResult searchWhere(const std::function<bool(const TrackMetadata &)> &matches,
+                             size_t max_results) const;
 
     // Helper to convert string to lowercase
     static std::string toLower(const std::string &str);

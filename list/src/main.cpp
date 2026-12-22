@@ -104,9 +104,9 @@ int main(int argc, char *argv[])
         ("p,prompt", "Generate AI playlist from description", cxxopts::value<std::string>())
         ("ai-backend", "AI backend: 'claude', 'chatgpt', 'llamacpp', or 'keyword' (default: claude)", cxxopts::value<std::string>()->default_value("claude"))
         ("claude-model", "Claude model preset: 'fast' (Haiku), 'balanced' (Sonnet), 'best' (Opus) or full model ID (default: fast)", cxxopts::value<std::string>()->default_value("fast"))
-        ("chatgpt-model", "ChatGPT model preset: 'fast' (GPT-4o Mini), 'balanced' (GPT-4o), 'best' (GPT-4) or full model ID (default: fast)", cxxopts::value<std::string>()->default_value("fast"))
+        ("chatgpt-model", "ChatGPT model preset: 'fast' (GPT-6.1 Terra), 'balanced' (GPT-6.2 Sol), 'best' (GPT-6.3 Astra) or full model ID (default: fast)", cxxopts::value<std::string>()->default_value("fast"))
         ("ai-model", "Path to GGUF model file (required for llamacpp backend)", cxxopts::value<std::string>())
-        ("ai-context-size", "Context size for llama.cpp (default: 2048)", cxxopts::value<int>()->default_value("2048"))
+        ("ai-context-size", "Context size for llama.cpp (default: 4096)", cxxopts::value<int>()->default_value("4096"))
         ("ai-threads", "Number of threads for llama.cpp (default: 4)", cxxopts::value<int>()->default_value("4"))
         ("force-scan", "Force rescan library metadata (ignore cache)")
         ("verbose", "Display AI prompts and debug information")
@@ -252,7 +252,8 @@ int main(int argc, char *argv[])
             // Check if it's a preset or a full model ID
             if (model_selection == "fast" || model_selection == "balanced" ||
                 model_selection == "best" || model_selection == "mini" ||
-                model_selection == "gpt-4o" || model_selection == "gpt-4")
+                model_selection == "terra" || model_selection == "sol" ||
+                model_selection == "astra")
             {
                 ChatGPTModel model = ChatGPTBackend::parseModelPreset(model_selection);
                 backend = std::make_unique<ChatGPTBackend>(api_key, model);
