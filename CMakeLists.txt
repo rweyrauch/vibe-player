@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.12)
+cmake_minimum_required(VERSION 3.18)
 project(vibe-player VERSION 1.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -14,18 +14,23 @@ FetchContent_Declare(
     GIT_TAG v3.2.1
 )
 
-# Fetch miniaudio library
+# Fetch miniaudio library (header only: common/src/player.cpp compiles the
+# implementation). SOURCE_SUBDIR points at a directory with no CMakeLists.txt so
+# FetchContent only downloads it and does not add miniaudio's own "miniaudio"
+# target, which would clash with the one llama.cpp defines in vendor/miniaudio.
 FetchContent_Declare(
     miniaudio
     GIT_REPOSITORY https://github.com/mackron/miniaudio.git
-    GIT_TAG master
+    GIT_TAG 0.11.26
+    SOURCE_SUBDIR header-only-no-cmake
 )
 
 # Fetch colors library
 FetchContent_Declare(
     colors
     GIT_REPOSITORY https://github.com/ShakaUVM/colors.git
-    GIT_TAG master
+    # No release tags upstream; pinned to a commit from 2026-10-10
+    GIT_TAG e49b8f50dcb61f463d9fa22122ce590bde855b03
 )
 
 # Fetch nlohmann/json library
@@ -77,7 +82,8 @@ set(BUILD_BINDINGS OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
     llama
     GIT_REPOSITORY https://github.com/ggerganov/llama.cpp.git
-    GIT_TAG master
+    # Pinned: master breaks often (e.g. src/models/moshi.cpp fails to compile after b13468)
+    GIT_TAG b13468
 )
 
 # Configure llama.cpp build options

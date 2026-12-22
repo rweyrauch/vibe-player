@@ -5,6 +5,7 @@
 
 #include "ai_backend_chatgpt.h"
 #include "ai_prompt_builder.h"
+#include "library_tools.h"
 #include "library_search.h"
 
 #include <httplib.h>
@@ -31,13 +32,13 @@ std::string ChatGPTBackend::getModelId(ChatGPTModel model)
     switch (model)
     {
     case ChatGPTModel::FAST:
-        return "gpt-4o-mini";
+        return "gpt-6.1-terra";
     case ChatGPTModel::BALANCED:
-        return "gpt-4o";
+        return "gpt-6.2-sol";
     case ChatGPTModel::BEST:
-        return "gpt-4";
+        return "gpt-6.3-astra";
     default:
-        return "gpt-4o-mini";
+        return "gpt-6.1-terra";
     }
 }
 
@@ -46,15 +47,15 @@ ChatGPTModel ChatGPTBackend::parseModelPreset(const std::string &preset)
     std::string lower = preset;
     std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
 
-    if (lower == "fast" || lower == "mini" || lower == "gpt-4o-mini")
+    if (lower == "fast" || lower == "mini" || lower == "terra")
     {
         return ChatGPTModel::FAST;
     }
-    else if (lower == "balanced" || lower == "gpt-4o")
+    else if (lower == "balanced" || lower == "sol")
     {
         return ChatGPTModel::BALANCED;
     }
-    else if (lower == "best" || lower == "gpt-4")
+    else if (lower == "best" || lower == "astra")
     {
         return ChatGPTModel::BEST;
     }
@@ -73,240 +74,19 @@ bool ChatGPTBackend::validate(std::string &error_message) const
     return true;
 }
 
-// clang-format off
-json ChatGPTBackend::buildToolDefinitions() const 
+json ChatGPTBackend::buildToolDefinitions() const
 {
-    return json::array({
-        {
-            {"type", "function"},
-            {"function", {
-                {"name", "search_by_artist"},
-                {"description", "Search the music library for tracks by a specific artist. Use this to find all songs by an artist or band."},
-                {"parameters", {
-                    {"type", "object"},
-                    {"properties", {
-                        {"artist_name", {
-                            {"type", "string"},
-                            {"description", "The name of the artist or band to search for (partial matches supported)"}
-                        }},
-                        {"max_results", {
-                            {"type", "integer"},
-                            {"description", "Maximum number of results to return"},
-                            {"default", 100}
-                        }}
-                    }},
-                    {"required", json::array({"artist_name"})}
-                }}
-            }}
-        },
-        {
-            {"type", "function"},
-            {"function", {
-                {"name", "search_by_genre"},
-                {"description", "Search the music library for tracks in a specific genre. Use this to find songs by musical style."},
-                {"parameters", {
-                    {"type", "object"},
-                    {"properties", {
-                        {"genre", {
-                            {"type", "string"},
-                            {"description", "The genre to search for (e.g., 'rock', 'jazz', 'classical')"}
-                        }},
-                        {"max_results", {
-                            {"type", "integer"},
-                            {"description", "Maximum number of results to return"},
-                            {"default", 100}
-                        }}
-                    }},
-                    {"required", json::array({"genre"})}
-                }}
-            }}
-        },
-        {
-            {"type", "function"},
-            {"function", {
-                {"name", "search_by_album"},
-                {"description", "Search the music library for tracks from a specific album."},
-                {"parameters", {
-                    {"type", "object"},
-                    {"properties", {
-                        {"album_name", {
-                            {"type", "string"},
-                            {"description", "The name of the album to search for (partial matches supported)"}
-                        }},
-                        {"max_results", {
-                            {"type", "integer"},
-                            {"description", "Maximum number of results to return"},
-                            {"default", 100}
-                        }}
-                    }},
-                    {"required", json::array({"album_name"})}
-                }}
-            }}
-        },
-        {
-            {"type", "function"},
-            {"function", {
-                {"name", "search_by_title"},
-                {"description", "Search the music library for tracks by song title or keywords in the title."},
-                {"parameters", {
-                    {"type", "object"},
-                    {"properties", {
-                        {"title", {
-                            {"type", "string"},
-                            {"description", "The song title or keywords to search for (partial matches supported)"}
-                        }},
-                        {"max_results", {
-                            {"type", "integer"},
-                            {"description", "Maximum number of results to return"},
-                            {"default", 100}
-                        }}
-                    }},
-                    {"required", json::array({"title"})}
-                }}
-            }}
-        },
-        {
-            {"type", "function"},
-            {"function", {
-                {"name", "search_by_year_range"},
-                {"description", "Search the music library for tracks released within a specific year range."},
-                {"parameters", {
-                    {"type", "object"},
-                    {"properties", {
-                        {"start_year", {
-                            {"type", "integer"},
-                            {"description", "The starting year (inclusive)"}
-                        }},
-                        {"end_year", {
-                            {"type", "integer"},
-                            {"description", "The ending year (inclusive)"}
-                        }},
-                        {"max_results", {
-                            {"type", "integer"},
-                            {"description", "Maximum number of results to return"},
-                            {"default", 100}
-                        }}
-                    }},
-                    {"required", json::array({"start_year", "end_year"})}
-                }}
-            }}
-        },
-        {
-            {"type", "function"},
-            {"function", {
-                {"name", "get_library_overview"},
-                {"description", "Get an overview of the music library including total tracks, unique artists, genres, and albums. Use this first to understand what's available."},
-                {"parameters", {
-                    {"type", "object"},
-                    {"properties", json::object()},
-                    {"required", json::array()},
-                    {"additionalProperties", false}
-                }}
-            }}
-        }
-    });
-}
-// clang-format on
-
-json ChatGPTBackend::executeToolCall(
-    const std::string &function_name,
-    const json &arguments,
-    const LibrarySearch &search_engine) const
-{
-
-    spdlog::debug("Executing function: {} with arguments: {}", function_name, arguments.dump());
-
-    if (function_name == "search_by_artist")
+    // The Responses API expects function tools in flat form:
+    // {"type": "function", "name": ..., "description": ..., "parameters": ...}
+    json tools = json::array();
+    for (const auto &spec : LibraryTools::toolSpecs())
     {
-        std::string artist = arguments["artist_name"];
-        int max_results = arguments.value("max_results", 100);
-
-        auto result = search_engine.searchByArtist(artist, max_results);
-
-        return {
-            {"found", result.track_indices.size()},
-            {"total_matches", result.total_matches},
-            {"indices", result.track_indices}};
+        tools.push_back({{"type", "function"},
+                         {"name", spec["name"]},
+                         {"description", spec["description"]},
+                         {"parameters", spec["input_schema"]}});
     }
-    else if (function_name == "search_by_genre")
-    {
-        std::string genre = arguments["genre"];
-        int max_results = arguments.value("max_results", 100);
-
-        auto result = search_engine.searchByGenre(genre, max_results);
-
-        return {
-            {"found", result.track_indices.size()},
-            {"total_matches", result.total_matches},
-            {"indices", result.track_indices}};
-    }
-    else if (function_name == "search_by_album")
-    {
-        std::string album = arguments["album_name"];
-        int max_results = arguments.value("max_results", 100);
-
-        auto result = search_engine.searchByAlbum(album, max_results);
-
-        return {
-            {"found", result.track_indices.size()},
-            {"total_matches", result.total_matches},
-            {"indices", result.track_indices}};
-    }
-    else if (function_name == "search_by_title")
-    {
-        std::string title = arguments["title"];
-        int max_results = arguments.value("max_results", 100);
-
-        auto result = search_engine.searchByTitle(title, max_results);
-
-        return {
-            {"found", result.track_indices.size()},
-            {"total_matches", result.total_matches},
-            {"indices", result.track_indices}};
-    }
-    else if (function_name == "search_by_year_range")
-    {
-        int start_year = arguments["start_year"];
-        int end_year = arguments["end_year"];
-        int max_results = arguments.value("max_results", 100);
-
-        auto result = search_engine.searchByYearRange(start_year, end_year, max_results);
-
-        return {
-            {"found", result.track_indices.size()},
-            {"total_matches", result.total_matches},
-            {"indices", result.track_indices}};
-    }
-    else if (function_name == "get_library_overview")
-    {
-        auto artists = search_engine.getUniqueArtists();
-        auto genres = search_engine.getUniqueGenres();
-        auto albums = search_engine.getUniqueAlbums();
-
-        json sample_artists = json::array();
-        for (size_t i = 0; i < std::min(size_t(20), artists.size()); i++)
-        {
-            sample_artists.push_back(artists[i]);
-        }
-
-        json sample_genres = json::array();
-        for (size_t i = 0; i < std::min(size_t(20), genres.size()); i++)
-        {
-            sample_genres.push_back(genres[i]);
-        }
-
-        json result;
-        result["total_tracks"] = search_engine.searchByYearRange(1900, 2100, 999999).total_matches;
-        result["unique_artists"] = artists.size();
-        result["unique_genres"] = genres.size();
-        result["unique_albums"] = albums.size();
-        result["sample_artists"] = sample_artists;
-        result["sample_genres"] = sample_genres;
-
-        return result;
-    }
-
-    return {{"error", "Unknown function: " + function_name}};
+    return tools;
 }
 
 std::optional<std::vector<std::string>> ChatGPTBackend::generate(
@@ -332,38 +112,20 @@ std::optional<std::vector<std::string>> ChatGPTBackend::generate(
     // Create HTTPS client
     httplib::SSLClient client(API_ENDPOINT);
     client.set_connection_timeout(30, 0);
-    client.set_read_timeout(90, 0); // Longer timeout for function calling
+    client.set_read_timeout(300, 0); // Longer timeout for function calling + reasoning
 
     // Set headers
     httplib::Headers headers = {
         {"Authorization", "Bearer " + api_key_}};
 
-    // Build initial prompt
-    std::ostringstream initial_prompt;
-    initial_prompt << "You are an expert music playlist curator with access to search functions for a music library of "
-                   << library_metadata.size() << " tracks.\n\n"
-                   << "User's request: \"" << user_prompt << "\"\n\n"
-                   << "SEARCH STRATEGY:\n"
-                   << "1. Start with get_library_overview to understand available artists, genres, and overall collection\n"
-                   << "2. Use targeted searches (by artist, genre, album, title, year) to find matching tracks\n"
-                   << "3. Cast a wide net initially - search for related artists, subgenres, and thematic connections\n\n"
-                   << "PLAYLIST CURATION PRINCIPLES:\n"
-                   << "- Create a cohesive listening experience, not just a search results dump\n"
-                   << "- Balance literal matches with thematic/vibe matches (e.g., 'chill' means mood, not just genre)\n"
-                   << "- Ensure diversity: avoid more than 3-4 consecutive tracks from the same artist or album\n"
-                   << "- Consider flow and pacing: vary energy levels, mix eras thoughtfully\n"
-                   << "- For broad requests (e.g., 'rock'), sample across subgenres and decades\n"
-                   << "- For specific requests (e.g., 'Beatles'), include deep cuts alongside hits\n"
-                   << "- Aim for 15-40 tracks depending on request specificity (narrow=fewer, broad=more)\n\n"
-                   << "FINAL RESPONSE:\n"
-                   << "Once you've curated suitable tracks, respond with a JSON array of track indices (0-based) "
-                   << "that create the best playlist experience.\n"
-                   << "Example final response: [42, 156, 892, 1043, ...]";
+    // Initialize conversation (Responses API input items)
+    json input_items = json::array();
+    input_items.push_back({{"role", "user"},
+                           {"content", AIPromptBuilder::toolSearchUserMessage(user_prompt, library_metadata.size())}});
 
-    // Initialize conversation
-    json::array_t messages;
-    messages.push_back({{"role", "user"},
-                        {"content", initial_prompt.str()}});
+    // Built once: the instructions and tools stay identical on every turn
+    const std::string instructions = AIPromptBuilder::toolSearchInstructions();
+    const json tools = buildToolDefinitions();
 
     spdlog::debug("Generating AI playlist using function calling...");
 
@@ -376,12 +138,14 @@ std::optional<std::vector<std::string>> ChatGPTBackend::generate(
         // Build request with tools
         json request_body = {
             {"model", model_},
-            {"messages", messages},
-            {"tools", buildToolDefinitions()},
-            {"tool_choice", "auto"}};
+            {"instructions", instructions},
+            {"input", input_items},
+            {"tools", tools},
+            {"tool_choice", "auto"},
+            {"max_output_tokens", 16000}};
 
-        spdlog::debug("Sending request to OpenAI API");
-        auto response = client.Post("/v1/chat/completions", headers,
+        spdlog::debug("Sending request to OpenAI Responses API");
+        auto response = client.Post("/v1/responses", headers,
                                     request_body.dump(), "application/json");
 
         if (!response || response->status != 200)
@@ -419,106 +183,85 @@ std::optional<std::vector<std::string>> ChatGPTBackend::generate(
 
         spdlog::debug("Response: {}", response_json.dump(2));
 
-        // Get the message from the response
-        if (!response_json.contains("choices") || response_json["choices"].empty())
+        if (!response_json.contains("output") || !response_json["output"].is_array())
         {
-            spdlog::error("No choices in API response");
+            spdlog::error("No output in API response");
             std::cerr << "Error: Invalid API response format" << std::endl;
             return std::nullopt;
         }
 
-        json message = response_json["choices"][0]["message"];
-
-        // Add assistant's message to conversation
-        messages.push_back(message);
-
-        // Check if there are tool calls
-        if (message.contains("tool_calls") && !message["tool_calls"].is_null())
+        std::string status = response_json.value("status", "");
+        if (status == "incomplete")
         {
-            spdlog::info("ChatGPT is using functions to search the library...");
+            spdlog::warn("Response incomplete: {}", response_json.value("incomplete_details", json::object()).dump());
+        }
 
-            // Process all function calls
-            for (const auto &tool_call : message["tool_calls"])
+        // Replay every output item (including reasoning items) on the next turn,
+        // as the Responses API requires when continuing after function calls.
+        json function_outputs = json::array();
+        std::string final_text;
+
+        for (const auto &item : response_json["output"])
+        {
+            input_items.push_back(item);
+
+            std::string type = item.value("type", "");
+            if (type == "function_call")
             {
-                std::string function_name = tool_call["function"]["name"];
-                std::string tool_call_id = tool_call["id"];
+                std::string function_name = item.value("name", "");
+                std::string call_id = item.value("call_id", "");
 
-                json arguments;
+                json result;
                 try
                 {
-                    arguments = json::parse(tool_call["function"]["arguments"].get<std::string>());
+                    json arguments = json::parse(item.value("arguments", "{}"));
+                    spdlog::info("Executing function: {}", function_name);
+                    result = LibraryTools::execute(function_name, arguments, search_engine);
                 }
                 catch (const std::exception &e)
                 {
                     spdlog::error("Failed to parse function arguments: {}", e.what());
-                    continue;
+                    result = {{"error", std::string("Invalid function arguments: ") + e.what()}};
                 }
 
-                spdlog::info("Executing function: {}", function_name);
-
-                // Execute the function
-                json result = executeToolCall(function_name, arguments, search_engine);
-
-                // Add function result to conversation
-                messages.push_back({{"role", "tool"},
-                                    {"tool_call_id", tool_call_id},
-                                    {"content", result.dump()}});
+                function_outputs.push_back({{"type", "function_call_output"},
+                                            {"call_id", call_id},
+                                            {"output", result.dump()}});
             }
-
-            continue; // Continue the loop
-        }
-        else
-        {
-            // No tool calls - this should be the final answer
-            if (message.contains("content") && !message["content"].is_null())
+            else if (type == "message" && item.contains("content"))
             {
-                std::string content = message["content"];
-                spdlog::debug("Final response text: {}", content);
-
-                // Parse JSON array of indices
-                try
+                for (const auto &part : item["content"])
                 {
-                    size_t start = content.find('[');
-                    size_t end = content.rfind(']');
-
-                    if (start != std::string::npos && end != std::string::npos && start < end)
+                    if (part.value("type", "") == "output_text")
                     {
-                        std::string json_array_str = content.substr(start, end - start + 1);
-                        json indices_array = json::parse(json_array_str);
-
-                        if (indices_array.is_array() && !indices_array.empty())
-                        {
-                            std::vector<std::string> playlist;
-                            for (const auto &idx : indices_array)
-                            {
-                                if (idx.is_number_integer())
-                                {
-                                    size_t track_idx = idx.get<size_t>();
-                                    if (track_idx < library_metadata.size())
-                                    {
-                                        playlist.push_back(std::to_string(track_idx));
-                                    }
-                                }
-                            }
-
-                            if (!playlist.empty())
-                            {
-                                spdlog::info("Successfully generated playlist with {} tracks", playlist.size());
-                                return playlist;
-                            }
-                        }
+                        final_text += part.value("text", "");
                     }
                 }
-                catch (const std::exception &e)
-                {
-                    spdlog::error("Failed to parse playlist indices: {}", e.what());
-                }
             }
-
-            spdlog::error("Could not extract playlist from final response");
-            std::cerr << "Error: Could not parse playlist from response" << std::endl;
-            return std::nullopt;
         }
+
+        if (!function_outputs.empty())
+        {
+            spdlog::info("ChatGPT is using functions to search the library...");
+            for (auto &out : function_outputs)
+            {
+                input_items.push_back(std::move(out));
+            }
+            continue; // Continue the loop
+        }
+
+        // No function calls - this should be the final answer
+        spdlog::debug("Final response text: {}", final_text);
+        auto playlist = AIPromptBuilder::parsePlaylistIndices(final_text, library_metadata.size());
+        if (!playlist.empty())
+        {
+            spdlog::info("Successfully generated playlist with {} tracks", playlist.size());
+            return playlist;
+        }
+
+        spdlog::error("Could not extract playlist from final response");
+        std::cerr << "Error: Could not parse playlist from response" << std::endl;
+        return std::nullopt;
     }
 
     spdlog::error("Exceeded maximum turns in function calling loop");

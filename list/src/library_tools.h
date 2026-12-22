@@ -1,0 +1,29 @@
+/*
+ * vibe-player
+ * library_tools.h
+ *
+ * Library search tools shared by the tool-using AI backends (Claude, ChatGPT).
+ * Definitions are provider-neutral; each backend wraps them in its API's format.
+ */
+
+#ifndef LIBRARY_TOOLS_H
+#define LIBRARY_TOOLS_H
+
+#include "library_search.h"
+#include <nlohmann/json.hpp>
+#include <string>
+
+namespace LibraryTools
+{
+    // Returns an array of {"name", "description", "input_schema"} objects,
+    // where input_schema is a JSON Schema for the tool's arguments.
+    nlohmann::json toolSpecs();
+
+    // Runs a tool and returns its JSON result. Invalid arguments or an unknown
+    // tool name produce {"error": "..."} instead of throwing.
+    nlohmann::json execute(const std::string &tool_name,
+                           const nlohmann::json &input,
+                           const LibrarySearch &search);
+}
+
+#endif // LIBRARY_TOOLS_H

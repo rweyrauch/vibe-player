@@ -14,9 +14,9 @@
 // Model presets for easy selection
 enum class ChatGPTModel
 {
-    FAST,     // GPT-4o Mini - Fastest and cheapest
-    BALANCED, // GPT-4o - Good balance of speed and quality
-    BEST      // GPT-4 - Highest quality
+    FAST,     // GPT-6.1 Terra - Fastest and cheapest
+    BALANCED, // GPT-6.2 Sol - Good balance of speed and quality
+    BEST      // GPT-6.3 Astra - Highest quality
 };
 
 class ChatGPTBackend : public AIBackend
@@ -44,11 +44,6 @@ private:
     // Tool definitions for function calling
     nlohmann::json buildToolDefinitions() const;
 
-    // Execute a tool call
-    nlohmann::json executeToolCall(
-        const std::string &function_name,
-        const nlohmann::json &arguments,
-        const LibrarySearch &search_engine) const;
 
     std::string api_key_;
     std::string model_;
