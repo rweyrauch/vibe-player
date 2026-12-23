@@ -477,7 +477,20 @@ This is not a library manager, a full media player like VLC, or a streaming clie
 
 ## License
 
-Provided as-is for educational and personal use.
+vibe-player's source code is released under the [MIT License](LICENSE).
+
+The programs are built with the libraries listed under [Libraries](#libraries), each under its own license:
+
+| Library | License |
+| ------- | ------- |
+| miniaudio | Public domain (Unlicense) or MIT No Attribution |
+| TagLib | LGPL 2.1 or MPL 1.1 |
+| nlohmann/json, cpp-httplib, spdlog, llama.cpp, cxxopts | MIT |
+| notcurses | Apache 2.0 |
+| colors | GPL 3.0 |
+| FFmpeg | LGPL 2.1 or later (GPL in some builds); linked as a shared library |
+
+colors is compiled into vibe-player, so a vibe-player binary you distribute falls under the GPL 3.0 as a whole. tui-player and vibe-playlist don't use it.
 
 ## Contributing
 
