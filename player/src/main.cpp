@@ -209,12 +209,13 @@ void PrintStatus(AudioPlayer &player, const Playlist &playlist)
     std::cout << "     " << std::flush;
 }
 
-bool HandleCommand(char ch,
+bool HandleCommand(int ch,
                    AudioPlayer &player,
                    Playlist &playlist,
                    bool &running)
 {
-    const auto cmd = std::tolower(ch);
+    // Arrow keys arrive as codes above 127 (see quick_read), so only fold ASCII letters
+    const int cmd = (ch >= 0 && ch < 128) ? std::tolower(ch) : ch;
     switch (cmd)
     {
     case 'q':
@@ -277,45 +278,41 @@ bool HandleCommand(char ch,
     return running;
 }
 
-bool CheckAutoAdvance(AudioPlayer &player,
-                      Playlist &playlist,
-                      bool repeat,
-                      bool &was_playing)
+// Moves to the next track once the current one has played to its end (not when
+// it was stopped or paused). With repeat, the last track is followed by the first.
+// Unreadable tracks are skipped. Returns true when there is nothing left to play.
+bool CheckAutoAdvance(AudioPlayer &player, Playlist &playlist, bool repeat)
 {
-    if (was_playing && !player.isPlaying() && !player.isPaused())
+    if (!player.hasFinished())
     {
-        was_playing = false;
+        return false;
+    }
 
-        // Check if we've reached the end of the playlist
-        if (!playlist.hasNext() && !repeat)
-        {
-            // End of playlist reached, signal to exit
-            return true;
-        }
-
-        if (repeat && !playlist.hasNext())
-        {
-            playlist.reset();
-        }
-
+    // Try each track at most once, so a playlist of unreadable files can't loop forever
+    for (size_t attempts = 0; attempts < playlist.size(); ++attempts)
+    {
         if (playlist.hasNext())
         {
             playlist.advance();
-            player.cleanup();
-            if (player.loadFile(playlist.current().filepath))
-            {
-                player.play();
-                was_playing = true;
-                std::cout << "\n";
-                return false;
-            }
         }
+        else if (repeat)
+        {
+            playlist.reset();
+        }
+        else
+        {
+            return true; // End of playlist
+        }
+
+        if (player.loadFile(playlist.current().filepath))
+        {
+            player.play();
+            std::cout << "\n";
+            return false;
+        }
+        spdlog::warn("Skipping unreadable track: {}", playlist.current().filepath);
     }
-    else if (player.isPlaying())
-    {
-        was_playing = true;
-    }
-    return false;
+    return true;
 }
 
 std::string readStdin()
@@ -479,7 +476,6 @@ int main(int argc, char *argv[])
 
     // Main event loop
     bool running = true;
-    bool was_playing = false;
 
     if (interactive)
     {
@@ -488,7 +484,6 @@ int main(int argc, char *argv[])
 
     // Start playing automatically
     player.play();
-    was_playing = true;
 
     while (running && !signal_received)
     {
@@ -498,7 +493,7 @@ int main(int argc, char *argv[])
         // Check for input (only in interactive mode)
         if (interactive)
         {
-            char ch;
+            int ch;
             if ((ch = quick_read()) != ERR)
             {
                 HandleCommand(ch, player, playlist, running);
@@ -506,7 +501,7 @@ int main(int argc, char *argv[])
         }
 
         // Check for auto-advance and playlist end
-        if (CheckAutoAdvance(player, playlist, repeat, was_playing))
+        if (CheckAutoAdvance(player, playlist, repeat))
         {
             // Playlist has ended, exit
             running = false;

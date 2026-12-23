@@ -9,6 +9,10 @@
 
 using json = nlohmann::json;
 
+// Bump when cached data changes meaning, so old caches are rebuilt.
+// 2: tags are stored as UTF-8 (version 1 dropped non-ASCII characters).
+static constexpr int CACHE_VERSION = 2;
+
 MetadataCache::MetadataCache(const std::string &cache_dir)
     : cache_dir_(cache_dir.empty() ? std::string(getenv("HOME")) + "/.cache/vibe-player" : cache_dir)
 {
@@ -69,7 +73,7 @@ std::optional<std::vector<TrackMetadata>> MetadataCache::load(const std::string 
         file >> cache_json;
 
         // Validate version
-        if (!cache_json.contains("version") || cache_json["version"] != 1)
+        if (!cache_json.contains("version") || cache_json["version"] != CACHE_VERSION)
         {
             std::cerr << "Warning: Cache version mismatch, ignoring cache" << std::endl;
             return std::nullopt;
@@ -114,7 +118,7 @@ bool MetadataCache::save(const std::string &library_path, const std::vector<Trac
     try
     {
         json cache_json;
-        cache_json["version"] = 1;
+        cache_json["version"] = CACHE_VERSION;
         cache_json["library_path"] = fs::absolute(library_path).string();
         cache_json["last_scan"] = std::time(nullptr);
 

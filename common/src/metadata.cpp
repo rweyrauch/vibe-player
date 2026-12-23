@@ -253,28 +253,28 @@ std::optional<TrackMetadata> MetadataExtractor::extract(const std::string &filep
 
         spdlog::info("Extracting metadata for file: {}", clean_filepath);
 
-        auto titleStr = tag->title().to8Bit();
+        auto titleStr = tag->title().to8Bit(true);
         if (!titleStr.empty())
         {
             spdlog::info("Title: {}", titleStr);
             metadata.title = sanitizeUtf8(titleStr);
         }
 
-        auto artistStr = tag->artist().to8Bit();
+        auto artistStr = tag->artist().to8Bit(true);
         if (!artistStr.empty())
         {
             spdlog::info("Artist: {}", artistStr);
             metadata.artist = sanitizeUtf8(artistStr);
         }
 
-        auto albumStr = tag->album().to8Bit();
+        auto albumStr = tag->album().to8Bit(true);
         if (!albumStr.empty())
         {
             spdlog::info("Album: {}", albumStr);
             metadata.album = sanitizeUtf8(albumStr);
         }
 
-        auto genreStr = tag->genre().to8Bit();
+        auto genreStr = tag->genre().to8Bit(true);
         if (!genreStr.empty())
         {
             metadata.genre = sanitizeUtf8(genreStr);
