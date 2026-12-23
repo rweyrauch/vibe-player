@@ -11,7 +11,8 @@
 
 #include <string>
 
-// Returns input with invalid UTF-8 sequences and overlong encodings removed.
+// Returns input with invalid UTF-8 sequences, overlong encodings and UTF-16
+// surrogates removed: the result is always valid UTF-8.
 std::string SanitizeUtf8(const std::string &input);
 
 // Makes text from an untrusted source (tags, file names, lyrics) safe to show

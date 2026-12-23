@@ -1,0 +1,241 @@
+#!/usr/bin/env bash
+# vibe-player
+# tests/scripts/test_vibe-player.sh
+#
+# Command-line tests for vibe-player. They play short silent WAV files, so an
+# audio device is used if there is one (miniaudio's null device otherwise).
+# The keyboard tests need `script` (util-linux) for a terminal, and are
+# skipped without it.
+#
+# Copyright (c) 2026 Rick Weyrauch
+# SPDX-License-Identifier: MIT
+
+source "$(dirname "$0")/lib.sh"
+
+# Two short tracks and a playlist of them
+make_tracks() {
+    wav m/one.wav 600 TITLE=One ARTIST=Tester
+    wav m/two.wav 600 TITLE=Two ARTIST=Tester
+    printf '%s\n' "$PWD/m/one.wav" "$PWD/m/two.wav" >list.txt
+}
+
+# Runs vibe-player on a terminal, typing keystrokes, each sent whole (so an
+# escape sequence arrives at once), 0.4 s apart; "pause" waits 1 s:
+#   on_terminal KEY... -- args...
+# sets OUT and RC like run, and saves the terminal settings after exit in STTY_AFTER
+on_terminal() {
+    local keys=()
+    while [[ $# -gt 0 && "$1" != "--" ]]; do
+        keys+=("$1")
+        shift
+    done
+    shift
+    local cmd
+    cmd=$(printf '%q ' "$VIBE_PLAYER" "$@")
+    {
+        sleep 1
+        local key
+        for key in "${keys[@]}"; do
+            if [[ "$key" == "pause" ]]; then sleep 1; else printf '%s' "$key"; sleep 0.4; fi
+        done
+        sleep 2
+    } | timeout --kill-after=5 30 script -qefc "$cmd; stty -a > '$WORK/stty_after'" /dev/null >"$WORK/.out" 2>&1
+    RC=$?
+    OUT="$(cat "$WORK/.out")"
+    ERR=""
+    STTY_AFTER="$(cat "$WORK/stty_after" 2>/dev/null)"
+}
+
+have_script() {
+    command -v script >/dev/null 2>&1
+}
+
+test_help_lists_every_option() {
+    run "$VIBE_PLAYER" --help
+    expect_rc 0
+    for option in --file --stdin --repeat --no-interactive --verbose --help; do
+        expect_out_has "$option"
+    done
+}
+
+test_plays_a_playlist_to_the_end() {
+    make_tracks
+    run --timeout 15 "$VIBE_PLAYER" --no-interactive list.txt
+    expect_rc 0
+    local text
+    text="$(plain "$OUT")"
+    [[ "$text" == *"2 track(s)"* ]] || fail "track count missing"
+    [[ "$text" == *"Track  1/2"* && "$text" == *"Track  2/2"* ]] || fail "did not play both tracks"
+    [[ "$text" == *"Tester"*"One"* ]] || fail "tags not shown"
+}
+
+test_plays_from_stdin_resolving_relative_paths_from_here() {
+    make_tracks
+    printf 'm/one.wav\n' >rel.txt
+    run --timeout 15 --stdin rel.txt "$VIBE_PLAYER" --stdin --no-interactive
+    expect_rc 0
+    [[ "$(plain "$OUT")" == *"One"* ]] || fail "did not play"
+}
+
+test_relative_paths_in_a_playlist_file_are_relative_to_it() {
+    make_tracks
+    mkdir -p lists
+    printf '../m/two.wav\n' >lists/rel.m3u
+    (cd / && timeout 15 "$VIBE_PLAYER" --no-interactive "$WORK/lists/rel.m3u" </dev/null >"$WORK/.out" 2>&1)
+    RC=$?
+    OUT="$(cat "$WORK/.out")"
+    expect_rc 0
+    [[ "$(plain "$OUT")" == *"Two"* ]] || fail "did not play"
+}
+
+test_plays_an_m3u_playlist() {
+    make_tracks
+    printf '#EXTM3U\n#EXTINF:1,Tester - One\n%s\n' "$PWD/m/one.wav" >list.m3u
+    run --timeout 15 "$VIBE_PLAYER" --no-interactive list.m3u
+    expect_rc 0
+    [[ "$(plain "$OUT")" == *"1 track(s)"* ]] || fail "#EXTINF line read as a track"
+}
+
+test_plays_a_single_file() {
+    make_tracks
+    run --timeout 15 "$VIBE_PLAYER" --no-interactive --file m/two.wav
+    expect_rc 0
+    [[ "$(plain "$OUT")" == *"Two"* ]] || fail "did not play"
+}
+
+test_skips_unreadable_tracks() {
+    make_tracks
+    echo "not audio" >m/broken.mp3
+    printf '%s\n' "$PWD/m/missing.wav" "$PWD/m/broken.mp3" "$PWD/m/two.wav" >mixed.txt
+    run --timeout 15 "$VIBE_PLAYER" --no-interactive mixed.txt
+    expect_rc 0
+    [[ "$(plain "$OUT")" == *"Two"* ]] || fail "did not reach the playable track"
+    [[ "$(plain "$OUT")" == *"Skipped 2 unreadable tracks"* ]] || fail "skipped tracks not reported"
+}
+
+test_fails_when_no_track_can_be_played() {
+    echo "not audio" >broken.mp3
+    printf '%s\n' "$PWD/broken.mp3" "$PWD/missing.wav" >bad.txt
+    run "$VIBE_PLAYER" --no-interactive bad.txt
+    expect_rc 1
+    expect_err_has "None of the tracks could be loaded"
+}
+
+test_repeat_keeps_playing() {
+    make_tracks
+    run --timeout 3 "$VIBE_PLAYER" --no-interactive --repeat --file m/one.wav
+    expect_rc 124 # still playing when the time ran out
+}
+
+test_rejects_bad_playlists() {
+    make_tracks
+    run "$VIBE_PLAYER" missing.m3u
+    expect_rc 1
+    expect_err_has "Could not open playlist file"
+
+    run "$VIBE_PLAYER" m/one.wav
+    expect_rc 1
+    expect_err_has "binary data"
+
+    run "$VIBE_PLAYER" m
+    expect_rc 1
+    expect_err_has "is a folder, not a playlist file"
+
+    printf '# only a comment\n\n' >empty.txt
+    run "$VIBE_PLAYER" empty.txt
+    expect_rc 1
+    expect_err_has "no valid paths"
+
+    run "$VIBE_PLAYER" --stdin --no-interactive
+    expect_rc 1
+    expect_err_has "Failed to parse playlist from stdin"
+}
+
+test_rejects_conflicting_sources() {
+    make_tracks
+    run "$VIBE_PLAYER" --file m/one.wav list.txt
+    expect_rc 1
+    expect_err_has "Give only one of"
+    run "$VIBE_PLAYER" --stdin list.txt
+    expect_rc 1
+    run "$VIBE_PLAYER" --stdin --file m/one.wav
+    expect_rc 1
+}
+
+test_needs_something_to_play() {
+    run "$VIBE_PLAYER"
+    expect_rc 1
+    expect_err_has "Please specify a playlist file, --stdin, or --file"
+}
+
+test_unreadable_single_file_is_an_error() {
+    echo "not audio" >fake.mp3
+    run "$VIBE_PLAYER" --file fake.mp3
+    expect_rc 1
+}
+
+test_tags_with_control_characters_are_shown_safely() {
+    wav evil.wav 600 TITLE=$'\e[2JCleared\e]0;title\a' ARTIST=Tester
+    run --timeout 15 "$VIBE_PLAYER" --no-interactive --file evil.wav
+    expect_rc 0
+    # The player's own colours use ESC [ ... m; nothing else may get through
+    local others
+    others=$(printf '%s' "$OUT" | sed -E 's/\x1B\[[0-9;]*m//g' | grep -c $'\e' || true)
+    expect_true "no terminal control sequences from tags" test "$others" -eq 0
+    [[ "$(plain "$OUT")" == *"[2JCleared]0;title"* ]] || fail "title not shown"
+}
+
+test_keys_next_and_quit() {
+    have_script || { echo "    (skipped: no script command)"; return; }
+    make_tracks
+    wav m/long.wav 20000 TITLE=Long
+    printf '%s\n' "$PWD/m/long.wav" "$PWD/m/two.wav" "$PWD/m/long.wav" >keys.txt
+    on_terminal n q -- keys.txt
+    expect_rc 0
+    [[ "$(plain "$OUT")" == *"Track  2/3"* ]] || fail "n did not move to the next track"
+}
+
+test_keys_pause_volume_and_seek() {
+    have_script || { echo "    (skipped: no script command)"; return; }
+    wav m/long.wav 30000 TITLE=Long
+    on_terminal " " pause + pause f pause q -- --file m/long.wav
+    expect_rc 0
+    local text
+    text="$(plain "$OUT")"
+    [[ "$text" == *"[Paused ]"* ]] || fail "space did not pause"
+    [[ "$text" == *"Vol: 30%"* ]] || fail "+ did not raise the volume"
+    [[ "$text" == *"00:1"[0-9]"/00:30"* ]] || fail "f did not seek forward 10 s"
+}
+
+test_arrow_keys_and_function_keys() {
+    have_script || { echo "    (skipped: no script command)"; return; }
+    wav m/long.wav 30000 TITLE=Long
+    # Right arrow seeks; F5 (ESC [ 1 5 ~) must be ignored, not read as Esc + keys
+    on_terminal $'\e[C' pause $'\e[15~' pause q -- --file m/long.wav
+    expect_rc 0
+    [[ "$(plain "$OUT")" == *"00:1"[0-9]"/00:30"* ]] || fail "right arrow did not seek"
+}
+
+test_terminal_is_restored_after_quitting() {
+    have_script || { echo "    (skipped: no script command)"; return; }
+    wav m/long.wav 20000 TITLE=Long
+    on_terminal q -- --file m/long.wav
+    expect_rc 0
+    [[ "$STTY_AFTER" == *" icanon"* && "$STTY_AFTER" == *" echo"* ]] || fail "terminal left in raw mode"
+}
+
+test_ctrl_c_quits_and_restores_the_terminal() {
+    have_script || { echo "    (skipped: no script command)"; return; }
+    wav m/long.wav 20000 TITLE=Long
+    on_terminal $'\x03' -- --file m/long.wav
+    [[ "$STTY_AFTER" == *" icanon"* && "$STTY_AFTER" == *" echo"* ]] || fail "terminal left in raw mode"
+}
+
+test_logs_go_to_the_cache_folder() {
+    make_tracks
+    run --timeout 15 "$VIBE_PLAYER" --no-interactive --verbose --file m/one.wav
+    expect_rc 0
+    expect_true "log file" test -s "$HOME/.cache/vibe-player/vibe-player.log"
+}
+
+run_tests "$@"

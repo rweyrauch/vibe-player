@@ -89,6 +89,35 @@ To build a Debian package, run `cpack -G DEB` in the build folder. The package i
 
 Changes in each version are listed in [CHANGELOG.md](CHANGELOG.md).
 
+## Testing
+
+The build includes the tests. To build without them, configure with `-DVIBE_PLAYER_BUILD_TESTS=OFF`. Run them from the build folder:
+
+```bash
+ctest              # everything
+ctest -L unit      # unit tests of the shared code (GoogleTest)
+ctest -L cli       # command-line tests of the three programs
+```
+
+The unit tests cover playlists, metadata, the metadata cache, text cleanup, lyrics parsing, the AI reply parser, library search and the keyword backend. The command-line tests are bash scripts in `tests/scripts`. They make their own silent test tracks, run each program in a temporary folder with its own `HOME`, and need no network or API key. To run one script by itself, give it the build folder, and optionally part of a test name:
+
+```bash
+BUILD_DIR=build bash tests/scripts/test_vibe-playlist.sh
+BUILD_DIR=build bash tests/scripts/test_vibe-player.sh keys
+```
+
+The keyboard tests for vibe-player use `script` from util-linux. Without it, they are skipped.
+
+To check for memory errors and undefined behavior, build with AddressSanitizer and UBSan in a separate folder and run the tests there:
+
+```bash
+cmake -S . -B build-san -DCMAKE_BUILD_TYPE=RelWithDebInfo -DVIBE_PLAYER_SANITIZE=ON
+cmake --build build-san
+cd build-san && ctest
+```
+
+To run tui-player from that build, set `ASAN_OPTIONS=use_sigaltstack=0`, since notcurses sets up its own signal stack.
+
 ## Quick start
 
 AI playlist with Claude (get an API key at [console.anthropic.com](https://console.anthropic.com)):
@@ -430,7 +459,11 @@ vibe-player/
 ├── player/                 # vibe-player
 │   └── src/                # main.cpp, terminal (raw keys, colors)
 ├── tui_player/             # tui-player
-│   └── src/main.cpp
+│   └── src/                # main.cpp, lyrics
+├── tests/
+│   ├── unit/               # GoogleTest unit tests
+│   ├── scripts/            # command-line tests (bash)
+│   └── tools/              # make-test-media: writes tagged test tracks
 ├── man/                    # man pages
 ├── packaging/              # Debian changelog
 ├── CHANGELOG.md

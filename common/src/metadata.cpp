@@ -155,23 +155,26 @@ std::optional<TrackMetadata> TrackMetadata::fromJson(const nlohmann::json &j)
         // Cleaned again on load: caches written by older versions kept control characters
         metadata.filename = SafeText(j.at("filename").get<std::string>());
 
-        if (!j["title"].is_null())
+        // Optional tags may be null or missing altogether (operator[] on a
+        // const json with a missing key is undefined behaviour, so look first)
+        auto present = [&j](const char *key) { return j.contains(key) && !j[key].is_null(); };
+        if (present("title"))
         {
             metadata.title = SafeText(j["title"].get<std::string>());
         }
-        if (!j["artist"].is_null())
+        if (present("artist"))
         {
             metadata.artist = SafeText(j["artist"].get<std::string>());
         }
-        if (!j["album"].is_null())
+        if (present("album"))
         {
             metadata.album = SafeText(j["album"].get<std::string>());
         }
-        if (!j["genre"].is_null())
+        if (present("genre"))
         {
             metadata.genre = SafeText(j["genre"].get<std::string>());
         }
-        if (!j["year"].is_null())
+        if (present("year"))
         {
             metadata.year = j["year"].get<int>();
         }
@@ -263,14 +266,14 @@ std::optional<TrackMetadata> MetadataExtractor::extract(const std::string &filep
         metadata.title = SafeText(fs::path(clean_filepath).stem().string());
     }
 
-    // Get duration from audio properties
-    if (file.audioProperties())
+    // Get duration from audio properties. TagLib opens some files that hold no
+    // audio at all (any data named .mp3, for instance) and finds no length:
+    // those are not tracks.
+    metadata.duration_ms = file.audioProperties() ? file.audioProperties()->lengthInMilliseconds() : 0;
+    if (metadata.duration_ms <= 0)
     {
-        metadata.duration_ms = file.audioProperties()->lengthInMilliseconds();
-    }
-    else
-    {
-        metadata.duration_ms = 0;
+        spdlog::warn("No audio found in {}", SafeText(clean_filepath));
+        return std::nullopt;
     }
 
     return metadata;
@@ -306,7 +309,7 @@ std::vector<TrackMetadata> MetadataExtractor::extractFromDirectory(
     std::error_code ec;
     if (!fs::is_directory(directory_path, ec))
     {
-        std::cerr << "Error: Directory does not exist: " << directory_path << std::endl;
+        std::cerr << "Error: Directory does not exist: " << SafeText(directory_path) << std::endl;
         return results;
     }
 
@@ -315,7 +318,7 @@ std::vector<TrackMetadata> MetadataExtractor::extractFromDirectory(
     fs::directory_iterator probe(directory_path, ec);
     if (ec)
     {
-        std::cerr << "Error: Cannot read directory " << directory_path << ": " << ec.message() << std::endl;
+        std::cerr << "Error: Cannot read directory " << SafeText(directory_path) << ": " << ec.message() << std::endl;
         return results;
     }
 
@@ -388,7 +391,7 @@ std::vector<TrackMetadata> MetadataExtractor::extractFromDirectory(
 
     if (ec)
     {
-        std::cerr << "Warning: Scan of " << directory_path << " stopped early: " << ec.message() << std::endl;
+        std::cerr << "Warning: Scan of " << SafeText(directory_path) << " stopped early: " << ec.message() << std::endl;
         spdlog::warn("Scan of {} stopped early: {}", directory_path, ec.message());
     }
 

@@ -1,0 +1,304 @@
+#!/usr/bin/env bash
+# vibe-player
+# tests/scripts/test_vibe-playlist.sh
+#
+# Command-line tests for vibe-playlist. Run by ctest, or by hand from the
+# project folder:  bash tests/scripts/test_vibe-playlist.sh [name filter]
+#
+# Copyright (c) 2026 Rick Weyrauch
+# SPDX-License-Identifier: MIT
+
+source "$(dirname "$0")/lib.sh"
+
+# A small tagged library under ./lib
+make_library() {
+    wav lib/jazz/so_what.wav 300 TITLE="So What" ARTIST="Miles Davis" ALBUM="Kind of Blue" GENRE=Jazz DATE=1959
+    wav lib/jazz/take_five.wav 300 TITLE="Take Five" ARTIST="Dave Brubeck" GENRE=Jazz DATE=1959
+    wav lib/rock/wild_side.wav 300 TITLE="Walk on the Wild Side" ARTIST="Lou Reed" GENRE=Rock DATE=1972
+    wav lib/rock/romeo.wav 300 TITLE="Romeo Had Juliette" ARTIST="Lou Reed" GENRE=Rock DATE=1989
+    wav lib/pop/bad_guy.wav 300 TITLE="Bad Guy" ARTIST="Billie Eilish" GENRE=Pop DATE=2019
+    echo "not audio" >lib/notes.txt
+    echo "not audio" >lib/rock/cover.jpg
+}
+
+test_help_lists_every_option() {
+    run "$VIBE_PLAYLIST" --help
+    expect_rc 0
+    for option in --directory --file --library --prompt --ai-backend --claude-model --chatgpt-model \
+        --ai-model --ai-context-size --ai-threads --force-scan --verbose --shuffle --save --help; do
+        expect_out_has "$option"
+    done
+    expect_out_lacks "(default: claude) (default: claude)"
+}
+
+test_no_arguments_is_an_error() {
+    run "$VIBE_PLAYLIST"
+    expect_rc 1
+    expect_err_has "Please specify --directory, --file, or --prompt with --library"
+}
+
+test_unknown_option_is_an_error() {
+    run "$VIBE_PLAYLIST" --no-such-option
+    expect_rc 1
+    expect_err_has "Error parsing options"
+}
+
+test_directory_lists_audio_files_with_absolute_paths() {
+    make_library
+    run "$VIBE_PLAYLIST" --directory lib
+    expect_rc 0
+    expect_out_eq "$PWD/lib/jazz/so_what.wav
+$PWD/lib/jazz/take_five.wav
+$PWD/lib/pop/bad_guy.wav
+$PWD/lib/rock/romeo.wav
+$PWD/lib/rock/wild_side.wav"
+    # Exactly one newline at the end, no blank line
+    expect_true "output should end with a single newline" \
+        bash -c '[[ "$(tail -c 1 "$1" | od -An -c | tr -d " ")" == "\\n" && "$(tail -c 2 "$1" | od -An -c | tr -d " ")" != "\\n\\n" ]]' _ "$WORK/.out"
+}
+
+test_relative_and_dotted_directories_give_the_same_paths() {
+    make_library
+    run "$VIBE_PLAYLIST" --directory "$PWD/lib"
+    local absolute="$OUT"
+    (cd lib/jazz && "$VIBE_PLAYLIST" --directory ../ >"$WORK/rel.txt" 2>/dev/null)
+    expect_true "relative folder gives absolute paths" diff -q <(printf '%s\n' "$absolute") "$WORK/rel.txt"
+}
+
+test_missing_directory_is_an_error() {
+    run "$VIBE_PLAYLIST" --directory nowhere
+    expect_rc 1
+    expect_err_has "Directory does not exist"
+}
+
+test_directory_without_audio_is_an_error() {
+    mkdir empty
+    echo text >empty/readme.txt
+    run "$VIBE_PLAYLIST" --directory empty
+    expect_rc 1
+    expect_err_has "No audio files found"
+}
+
+test_single_file_positional_and_option() {
+    wav one/song.wav 300 TITLE=Song
+    run "$VIBE_PLAYLIST" one/song.wav
+    expect_rc 0
+    expect_out_eq "$PWD/one/song.wav"
+    run "$VIBE_PLAYLIST" --file ./one/../one/song.wav
+    expect_rc 0
+    expect_out_eq "$PWD/one/song.wav"
+}
+
+test_unreadable_single_file_is_an_error() {
+    echo "not audio" >fake.mp3
+    run "$VIBE_PLAYLIST" fake.mp3
+    expect_rc 1
+    expect_err_has "Failed to extract metadata"
+    run "$VIBE_PLAYLIST" --file missing.wav
+    expect_rc 1
+}
+
+test_save_m3u_has_durations_and_names() {
+    make_library
+    run "$VIBE_PLAYLIST" --directory lib/jazz --save out.m3u
+    expect_rc 0
+    expect_out_eq ""
+    expect_true "out.m3u written" test -f out.m3u
+    expect_true "M3U header" bash -c 'head -1 out.m3u | grep -qx "#EXTM3U"'
+    expect_file_has out.m3u "#EXTINF:0,Miles Davis - So What"
+    expect_file_has out.m3u "$PWD/lib/jazz/take_five.wav"
+}
+
+test_save_other_names_writes_plain_text() {
+    make_library
+    run "$VIBE_PLAYLIST" --directory lib/pop --save out.json
+    expect_rc 0
+    expect_true "plain text" bash -c "[[ \"\$(cat out.json)\" == \"$PWD/lib/pop/bad_guy.wav\" ]]"
+}
+
+test_save_errors_are_reported() {
+    make_library
+    run "$VIBE_PLAYLIST" --directory lib --save no/such/folder/out.m3u
+    expect_rc 1
+    expect_err_has "Could not open file for writing"
+    if [[ -w /dev/full ]]; then
+        run "$VIBE_PLAYLIST" --directory lib --save /dev/full
+        expect_rc 1
+        expect_err_has "Could not write"
+    fi
+}
+
+test_shuffle_keeps_the_same_tracks() {
+    make_library
+    run "$VIBE_PLAYLIST" --directory lib
+    local sorted="$OUT"
+    run "$VIBE_PLAYLIST" --directory lib --shuffle
+    expect_rc 0
+    expect_true "same tracks after shuffling" \
+        diff -q <(printf '%s\n' "$sorted" | sort) <(printf '%s\n' "$OUT" | sort)
+}
+
+test_keyword_backend_picks_matching_tracks() {
+    make_library
+    run "$VIBE_PLAYLIST" --library lib --prompt "lou reed" --ai-backend keyword
+    expect_rc 0
+    expect_out_eq "$PWD/lib/rock/romeo.wav
+$PWD/lib/rock/wild_side.wav"
+    run "$VIBE_PLAYLIST" --library lib --prompt "some jazz from the 50s" --ai-backend keyword
+    expect_rc 0
+    expect_out_has "so_what.wav"
+    expect_out_has "take_five.wav"
+    expect_out_lacks "bad_guy.wav"
+}
+
+test_keyword_backend_without_matches_is_an_error() {
+    make_library
+    run "$VIBE_PLAYLIST" --library lib --prompt "polka" --ai-backend keyword
+    expect_rc 1
+    expect_err_has "No tracks matched"
+    run "$VIBE_PLAYLIST" --library lib --prompt "the of a" --ai-backend keyword
+    expect_rc 1
+    expect_err_has "No keywords found"
+}
+
+test_library_cache_is_created_once_and_refreshed() {
+    make_library
+    run "$VIBE_PLAYLIST" --library lib --prompt "pop" --ai-backend keyword
+    expect_rc 0
+    local caches=("$HOME"/.cache/vibe-player/metadata_*.json)
+    expect_true "one cache file" test "${#caches[@]}" -eq 1 -a -f "${caches[0]}"
+    # Other spellings of the same folder use the same cache
+    run "$VIBE_PLAYLIST" --library "$PWD/lib/" --prompt "pop" --ai-backend keyword
+    run "$VIBE_PLAYLIST" --library ./lib/../lib --prompt "pop" --ai-backend keyword
+    caches=("$HOME"/.cache/vibe-player/metadata_*.json)
+    expect_true "still one cache file" test "${#caches[@]}" -eq 1
+    # A new track is found on the next run
+    sleep 0.05
+    wav lib/pop/new_song.wav 300 TITLE="Fresh" ARTIST="New Artist" GENRE=Pop DATE=2024
+    run "$VIBE_PLAYLIST" --library lib --prompt "pop" --ai-backend keyword
+    expect_rc 0
+    expect_out_has "new_song.wav"
+    # And a changed tag is read again
+    sleep 0.05
+    wav lib/pop/new_song.wav 300 TITLE="Fresh" ARTIST="New Artist" GENRE=Polka DATE=2024
+    run "$VIBE_PLAYLIST" --library lib --prompt "pop" --ai-backend keyword
+    expect_out_lacks "new_song.wav"
+}
+
+test_damaged_cache_is_rebuilt() {
+    make_library
+    run "$VIBE_PLAYLIST" --library lib --prompt "pop" --ai-backend keyword
+    local cache=("$HOME"/.cache/vibe-player/metadata_*.json)
+    printf '{ "version": 3, "library_path": "%s", "tracks": [{"filename": "x"}, 42, "y"] ' "$PWD/lib" >"${cache[0]}"
+    run "$VIBE_PLAYLIST" --library lib --prompt "pop" --ai-backend keyword
+    expect_rc 0
+    expect_out_has "bad_guy.wav"
+}
+
+test_force_scan_ignores_the_cache() {
+    make_library
+    run "$VIBE_PLAYLIST" --library lib --prompt "pop" --ai-backend keyword
+    run "$VIBE_PLAYLIST" --library lib --prompt "pop" --ai-backend keyword --force-scan
+    expect_rc 0
+    expect_out_has "bad_guy.wav"
+}
+
+test_prompt_needs_a_library() {
+    run "$VIBE_PLAYLIST" --prompt "jazz" --ai-backend keyword
+    expect_rc 1
+    expect_err_has "--library required with --prompt"
+}
+
+test_missing_library_is_an_error() {
+    run "$VIBE_PLAYLIST" --library nowhere --prompt "jazz" --ai-backend keyword
+    expect_rc 1
+    expect_err_has "Directory does not exist"
+}
+
+test_unknown_backend_is_an_error() {
+    make_library
+    run "$VIBE_PLAYLIST" --library lib --prompt "jazz" --ai-backend magic
+    expect_rc 1
+    expect_err_has "Invalid AI backend 'magic'"
+}
+
+test_cloud_backends_need_api_keys() {
+    make_library
+    run "$VIBE_PLAYLIST" --library lib --prompt "jazz"
+    expect_rc 1
+    expect_err_has "ANTHROPIC_API_KEY"
+    run "$VIBE_PLAYLIST" --library lib --prompt "jazz" --ai-backend chatgpt
+    expect_rc 1
+    expect_err_has "OPENAI_API_KEY"
+    ANTHROPIC_API_KEY="" run "$VIBE_PLAYLIST" --library lib --prompt "jazz"
+    expect_rc 1
+}
+
+test_llamacpp_options_are_checked() {
+    make_library
+    run "$VIBE_PLAYLIST" --library lib --prompt "jazz" --ai-backend llamacpp
+    expect_rc 1
+    expect_err_has "--ai-model required"
+    run "$VIBE_PLAYLIST" --library lib --prompt "jazz" --ai-backend llamacpp --ai-model missing.gguf
+    expect_rc 1
+    expect_err_has "Model file not found"
+    echo "not a model" >fake.gguf
+    for bad in "--ai-threads 0" "--ai-threads -2" "--ai-context-size 0" "--ai-context-size -1"; do
+        # shellcheck disable=SC2086
+        run "$VIBE_PLAYLIST" --library lib --prompt "jazz" --ai-backend llamacpp --ai-model fake.gguf $bad
+        expect_rc 1
+        expect_err_has "must be a positive number"
+    done
+    run "$VIBE_PLAYLIST" --library lib --prompt "jazz" --ai-backend llamacpp --ai-model fake.gguf
+    expect_rc 1
+    expect_err_has "Failed to load model"
+    # llama.cpp's own loading chatter stays out of the terminal
+    local lines
+    lines=$(printf '%s\n' "$ERR" | wc -l)
+    expect_true "few stderr lines (got $lines)" test "$lines" -lt 12
+}
+
+test_non_numeric_option_values_are_errors() {
+    run "$VIBE_PLAYLIST" --directory . --ai-threads lots
+    expect_rc 1
+    expect_err_has "Error parsing options"
+}
+
+test_tags_with_control_characters_are_cleaned() {
+    wav evil/track.wav 300 TITLE=$'Bad\e]0;owned\aTitle' ARTIST=$'Line\nBreak'
+    run "$VIBE_PLAYLIST" --directory evil --save out.m3u
+    expect_rc 0
+    expect_true "no escape character in the playlist" bash -c '! grep -q $'"'"'\e'"'"' out.m3u'
+    expect_file_has out.m3u "#EXTINF:0,Line Break - Bad]0;ownedTitle"
+}
+
+test_non_utf8_file_names_keep_their_bytes() {
+    mkdir names
+    wav "names/caf$(printf '\xe9').wav" 300
+    run "$VIBE_PLAYLIST" --directory names
+    expect_rc 0
+    expect_true "raw bytes preserved" bash -c "printf '%s' \"\$1\" | grep -q \$'caf\\xe9.wav'" _ "$OUT"
+    # And the library cache can be written with such a name in it
+    run "$VIBE_PLAYLIST" --library names --prompt "caf" --ai-backend keyword
+    local caches=("$HOME"/.cache/vibe-player/metadata_*.json)
+    expect_true "cache written" test -f "${caches[0]}"
+}
+
+test_file_names_with_line_breaks_are_left_out() {
+    mkdir odd
+    wav odd/normal.wav 300
+    wav "odd/two"$'\n'"lines.wav" 300
+    run "$VIBE_PLAYLIST" --directory odd
+    expect_rc 0
+    expect_out_eq "$PWD/odd/normal.wav"
+    expect_err_has "line break"
+}
+
+test_logs_go_to_the_cache_folder() {
+    make_library
+    run "$VIBE_PLAYLIST" --directory lib --verbose
+    expect_rc 0
+    expect_true "log file" test -s "$HOME/.cache/vibe-playlist/vibe-playlist.log"
+}
+
+run_tests "$@"

@@ -1,6 +1,5 @@
-# Playlist generator executable
-add_executable(vibe-playlist
-    src/main.cpp
+# Everything but main(), as a library so the unit tests can link it
+add_library(vibe-playlist-core STATIC
     src/ai_prompt_builder.cpp
     src/ai_backend_claude.cpp
     src/ai_backend_llamacpp.cpp
@@ -10,9 +9,10 @@ add_executable(vibe-playlist
     src/library_tools.cpp
 )
 
-target_link_libraries(vibe-playlist
+target_include_directories(vibe-playlist-core PUBLIC src)
+
+target_link_libraries(vibe-playlist-core PUBLIC
     vibe-player-common
-    cxxopts::cxxopts
     nlohmann_json::nlohmann_json
     httplib::httplib
     spdlog::spdlog
@@ -23,6 +23,16 @@ target_link_libraries(vibe-playlist
     dl
     ssl
     crypto
+)
+
+# Playlist generator executable
+add_executable(vibe-playlist
+    src/main.cpp
+)
+
+target_link_libraries(vibe-playlist
+    vibe-playlist-core
+    cxxopts::cxxopts
 )
 
 # Installation

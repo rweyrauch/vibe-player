@@ -49,10 +49,16 @@ std::string SanitizeUtf8(const std::string &input)
                 (bytes[i + 2] & 0xC0) == 0x80)
             {
 
-                // Check for overlong encodings
+                // Check for overlong encodings and UTF-16 surrogates
                 if (c == 0xE0 && bytes[i + 1] < 0xA0)
                 {
                     // Overlong encoding, skip
+                    i++;
+                }
+                else if (c == 0xED && bytes[i + 1] > 0x9F)
+                {
+                    // U+D800 to U+DFFF (surrogates) are not characters, and strict
+                    // decoders such as nlohmann::json reject them; skip
                     i++;
                 }
                 else

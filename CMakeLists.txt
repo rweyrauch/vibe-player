@@ -70,6 +70,15 @@ set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
 set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(BUILD_BINDINGS OFF CACHE BOOL "" FORCE)
 
+# Fetch GoogleTest, for the unit tests
+FetchContent_Declare(
+    googletest
+    GIT_REPOSITORY https://github.com/google/googletest.git
+    GIT_TAG v1.18.0
+)
+set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
+
 # Fetch llama.cpp library
 FetchContent_Declare(
     llama
@@ -194,7 +203,22 @@ set(CPACK_INSTALL_CMAKE_PROJECTS "${CMAKE_BINARY_DIR};${PROJECT_NAME};vibe-playe
 
 include(CPack)
 
+# Optional AddressSanitizer and UndefinedBehaviorSanitizer build of this
+# project's code (not the fetched libraries), for running the tests under
+option(VIBE_PLAYER_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+if(VIBE_PLAYER_SANITIZE)
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
+    add_link_options(-fsanitize=address,undefined)
+endif()
+
 add_subdirectory(common)
 add_subdirectory(player)
 add_subdirectory(list)
 add_subdirectory(tui_player)
+
+# Unit tests (GoogleTest) and command-line tests (bash), run with ctest
+option(VIBE_PLAYER_BUILD_TESTS "Build the tests" ON)
+if(VIBE_PLAYER_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

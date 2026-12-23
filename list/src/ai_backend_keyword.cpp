@@ -29,11 +29,18 @@ std::string KeywordBackend::normalizeText(const std::string &text) const
     std::string result;
     result.reserve(text.length());
 
-    for (char c : text)
+    for (char ch : text)
     {
-        if (std::isalnum(c) || std::isspace(c))
+        // Bytes of multi-byte UTF-8 characters (0x80 and up) are kept, so names
+        // like "Björk" stay one word. <cctype> needs the value as unsigned char.
+        const unsigned char c = static_cast<unsigned char>(ch);
+        if (c >= 0x80)
         {
-            result += std::tolower(c);
+            result += ch;
+        }
+        else if (std::isalnum(c) || std::isspace(c))
+        {
+            result += static_cast<char>(std::tolower(c));
         }
         else
         {
@@ -239,7 +246,8 @@ std::optional<std::vector<std::string>> KeywordBackend::generate(
     }
 
     // Sort by score (descending)
-    std::sort(scored_tracks.begin(), scored_tracks.end(),
+    // Stable, so tracks with equal scores keep their library order
+    std::stable_sort(scored_tracks.begin(), scored_tracks.end(),
               [](const TrackScore &a, const TrackScore &b)
               {
                   return a.score > b.score;

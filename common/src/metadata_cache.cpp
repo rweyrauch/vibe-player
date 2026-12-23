@@ -7,6 +7,7 @@
  */
 
 #include "metadata_cache.h"
+#include "text_util.h"
 
 #include <cstdlib>
 #include <fstream>
@@ -166,13 +167,13 @@ bool MetadataCache::save(const std::string &library_path, const std::vector<Trac
             std::ofstream file(temp_path);
             if (!file.is_open())
             {
-                std::cerr << "Error: Could not write cache file: " << temp_path << std::endl;
+                std::cerr << "Error: Could not write cache file: " << SafeText(temp_path) << std::endl;
                 return false;
             }
             file << cache_json.dump(2);
             if (!file.flush())
             {
-                std::cerr << "Error: Could not write cache file: " << temp_path << std::endl;
+                std::cerr << "Error: Could not write cache file: " << SafeText(temp_path) << std::endl;
                 file.close();
                 fs::remove(temp_path);
                 return false;

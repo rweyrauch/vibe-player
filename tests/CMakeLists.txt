@@ -1,0 +1,50 @@
+# Tests: GoogleTest unit tests for the shared code, and bash scripts that run
+# the three programs. Run them all from the build folder with:  ctest
+# (ctest -L unit or ctest -L cli runs just one kind)
+
+FetchContent_MakeAvailable(googletest)
+include(GoogleTest)
+
+# Writes short silent WAV files with tags, for the tests to play and scan
+add_executable(make-test-media tools/make_test_media.cpp)
+target_link_libraries(make-test-media tag)
+# TagLib's WAV headers include their neighbours by bare name
+set(TAGLIB_RIFF_INCLUDES ${taglib_SOURCE_DIR}/taglib/riff ${taglib_SOURCE_DIR}/taglib/riff/wav)
+target_include_directories(make-test-media PRIVATE ${TAGLIB_RIFF_INCLUDES})
+
+add_executable(vibe-player-tests
+    unit/test_text_util.cpp
+    unit/test_playlist.cpp
+    unit/test_metadata.cpp
+    unit/test_metadata_cache.cpp
+    unit/test_lyrics.cpp
+    unit/test_prompt_builder.cpp
+    unit/test_library_search.cpp
+    unit/test_keyword_backend.cpp
+    unit/test_playback.cpp
+    unit/test_support.cpp
+)
+target_link_libraries(vibe-player-tests
+    vibe-playlist-core
+    tui-player-lyrics
+    vibe-player-common
+    GTest::gtest_main
+)
+# The unit tests make media files with the same code as make-test-media
+target_include_directories(vibe-player-tests PRIVATE tools unit ${TAGLIB_RIFF_INCLUDES})
+target_compile_definitions(vibe-player-tests PRIVATE MAKE_TEST_MEDIA_NO_MAIN)
+target_sources(vibe-player-tests PRIVATE tools/make_test_media.cpp)
+gtest_discover_tests(vibe-player-tests
+    PROPERTIES LABELS unit
+    DISCOVERY_TIMEOUT 60)
+
+# Command-line tests, one script per program
+find_program(BASH_EXECUTABLE bash REQUIRED)
+foreach(prog vibe-playlist vibe-player tui-player)
+    add_test(NAME cli.${prog}
+        COMMAND ${BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_${prog}.sh)
+    set_tests_properties(cli.${prog} PROPERTIES
+        LABELS cli
+        TIMEOUT 300
+        ENVIRONMENT "VIBE_PLAYLIST=$<TARGET_FILE:vibe-playlist>;VIBE_PLAYER=$<TARGET_FILE:vibe-player>;TUI_PLAYER=$<TARGET_FILE:tui-player>;MAKE_TEST_MEDIA=$<TARGET_FILE:make-test-media>")
+endforeach()

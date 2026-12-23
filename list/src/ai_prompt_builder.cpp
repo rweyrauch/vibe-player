@@ -406,14 +406,21 @@ std::vector<std::string> AIPromptBuilder::parseJsonResponse(
         }
 
         std::vector<std::string> playlist;
+        std::unordered_set<size_t> seen;
         for (const auto &idx : song_indices)
         {
-            // Convert 1-based index to 0-based index into sampled list
-            const int64_t sampled_idx = idx.get<int64_t>() - 1;
-            if (sampled_idx >= 0 && sampled_idx < static_cast<int64_t>(sampled_indices.size()))
+            // Song numbers are 1-based; anything outside 1..size is dropped.
+            // Compare before subtracting, so the smallest int64 can't overflow.
+            const int64_t number = idx.get<int64_t>();
+            if (number < 1 || number > static_cast<int64_t>(sampled_indices.size()))
             {
-                // Map back to original library index
-                size_t original_idx = sampled_indices[static_cast<size_t>(sampled_idx)];
+                continue;
+            }
+            // Map back to the original library index; models often repeat a
+            // song, so keep only its first appearance
+            const size_t original_idx = sampled_indices[static_cast<size_t>(number - 1)];
+            if (seen.insert(original_idx).second)
+            {
                 playlist.push_back(std::to_string(original_idx));
             }
         }
