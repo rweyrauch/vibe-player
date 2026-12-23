@@ -58,7 +58,7 @@ FetchContent_Declare(
 FetchContent_Declare(
     notcurses
     GIT_REPOSITORY https://github.com/dankamongmen/notcurses.git
-    GIT_TAG v3.0.17
+    GIT_TAG v3.0.18
 )
 set(USE_QRCODEGEN OFF CACHE BOOL "" FORCE)
 set(USE_PANDOC OFF CACHE BOOL "" FORCE)
@@ -71,7 +71,7 @@ set(USE_DEFLATE OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
     taglib
     GIT_REPOSITORY https://github.com/taglib/taglib.git
-    GIT_TAG v2.0.2
+    GIT_TAG v2.3.2
 )
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
