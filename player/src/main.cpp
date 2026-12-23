@@ -6,6 +6,7 @@
 #include "player.h"
 #include "metadata.h"
 #include "playlist.h"
+#include "playback.h"
 
 #include <csignal>
 #include <cstring>
@@ -209,6 +210,16 @@ void PrintStatus(AudioPlayer &player, const Playlist &playlist)
     std::cout << "     " << std::flush;
 }
 
+// Tells the user that unreadable tracks were passed over; details are in the log
+void ReportSkipped(size_t skipped)
+{
+    if (skipped > 0)
+    {
+        std::cout << "\nSkipped " << skipped << " unreadable track" << (skipped == 1 ? "" : "s")
+                  << " (details in ~/.cache/vibe-player/vibe-player.log)" << std::endl;
+    }
+}
+
 bool HandleCommand(int ch,
                    AudioPlayer &player,
                    Playlist &playlist,
@@ -257,19 +268,17 @@ bool HandleCommand(int ch,
     case 'n':
         if (playlist.hasNext())
         {
-            playlist.advance();
-            player.cleanup();
-            player.loadFile(playlist.current().filepath);
-            player.play();
+            size_t skipped = 0;
+            JumpToTrack(player, playlist, playlist.currentIndex() + 1, +1, &skipped);
+            ReportSkipped(skipped);
         }
         break;
     case 'p':
         if (playlist.hasPrevious())
         {
-            playlist.previous();
-            player.cleanup();
-            player.loadFile(playlist.current().filepath);
-            player.play();
+            size_t skipped = 0;
+            JumpToTrack(player, playlist, playlist.currentIndex() - 1, -1, &skipped);
+            ReportSkipped(skipped);
         }
         break;
     default:
@@ -278,41 +287,22 @@ bool HandleCommand(int ch,
     return running;
 }
 
-// Moves to the next track once the current one has played to its end (not when
-// it was stopped or paused). With repeat, the last track is followed by the first.
-// Unreadable tracks are skipped. Returns true when there is nothing left to play.
+// Starts the next track once the current one has played to its end.
+// Returns true when there is nothing left to play.
 bool CheckAutoAdvance(AudioPlayer &player, Playlist &playlist, bool repeat)
 {
     if (!player.hasFinished())
     {
         return false;
     }
-
-    // Try each track at most once, so a playlist of unreadable files can't loop forever
-    for (size_t attempts = 0; attempts < playlist.size(); ++attempts)
+    size_t skipped = 0;
+    const bool done = AdvanceIfFinished(player, playlist, repeat, &skipped);
+    ReportSkipped(skipped);
+    if (!done)
     {
-        if (playlist.hasNext())
-        {
-            playlist.advance();
-        }
-        else if (repeat)
-        {
-            playlist.reset();
-        }
-        else
-        {
-            return true; // End of playlist
-        }
-
-        if (player.loadFile(playlist.current().filepath))
-        {
-            player.play();
-            std::cout << "\n";
-            return false;
-        }
-        spdlog::warn("Skipping unreadable track: {}", playlist.current().filepath);
+        std::cout << "\n";
     }
-    return true;
+    return done;
 }
 
 std::string readStdin()
@@ -456,11 +446,15 @@ int main(int argc, char *argv[])
     signal(SIGINT, SignalHandler);
     signal(SIGTERM, SignalHandler);
 
-    // Load first track
-    if (!player.loadFile(playlist.current().filepath))
+    // Load the first track that can be played
+    size_t skipped_at_start = 0;
+    if (!LoadFirstPlayable(player, playlist, false, &skipped_at_start))
     {
+        std::cerr << "Error: None of the tracks could be loaded (details in ~/.cache/vibe-player/vibe-player.log)"
+                  << std::endl;
         return EXIT_FAILURE;
     }
+    ReportSkipped(skipped_at_start);
 
     std::cout << "\nVibe Player - " << playlist.size() << " track(s)";
     if (interactive)
