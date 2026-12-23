@@ -7,6 +7,7 @@
 #include "metadata.h"
 #include "playlist.h"
 #include "playback.h"
+#include "terminal.h"
 #include "text_util.h"
 
 #include <csignal>
@@ -21,7 +22,6 @@
 #include <thread>
 
 #include <cxxopts.hpp>
-#include <colors.h>
 #include <spdlog/spdlog.h>
 #include <spdlog/sinks/basic_file_sink.h>
 
@@ -34,8 +34,7 @@ void SignalHandler(int signum)
 
 void Cleanup()
 {
-    set_mouse_mode(false);
-    set_raw_mode(false);
+    SetRawMode(false);
 }
 
 void PrintHelp()
@@ -152,64 +151,64 @@ void PrintStatus(AudioPlayer &player, const Playlist &playlist)
     if (player.isPlaying())
     {
         state = "Playing";
-        state_color = BOLDGREEN;
+        state_color = ansi::BoldGreen;
     }
     else if (player.isPaused())
     {
         state = "Paused ";
-        state_color = BOLDYELLOW;
+        state_color = ansi::BoldYellow;
     }
     else
     {
         state = "Stopped";
-        state_color = BOLDRED;
+        state_color = ansi::BoldRed;
     }
 
     const TrackMetadata &track = playlist.current();
 
     // Print state with color
-    std::cout << "\r[" << state_color << state << RESET << "] ";
+    std::cout << "\r[" << state_color << state << ansi::Reset << "] ";
 
     // Print artist in  bold cyan
     if (track.artist)
     {
-        std::cout << BOLDCYAN << FixFieldString(*track.artist, 15) << RESET << " - ";
+        std::cout << ansi::BoldCyan << FixFieldString(*track.artist, 15) << ansi::Reset << " - ";
     }
 
     // Print album in cyan
     if (track.album)
     {
-        std::cout << CYAN << FixFieldString(*track.album, 15) << RESET << " - ";
+        std::cout << ansi::Cyan << FixFieldString(*track.album, 15) << ansi::Reset << " - ";
     }
 
     // Print title/filename in bold white
     if (track.title)
     {
-        std::cout << BOLDWHITE << FixFieldString(*track.title, 30) << RESET;
+        std::cout << ansi::BoldWhite << FixFieldString(*track.title, 30) << ansi::Reset;
     }
     else
     {
-        std::cout << BOLDWHITE << FixFieldString(track.filename, 30) << RESET;
+        std::cout << ansi::BoldWhite << FixFieldString(track.filename, 30) << ansi::Reset;
     }
 
     // Print time in green
-    std::cout << "|" << GREEN
+    std::cout << "|" << ansi::Green
               << std::setfill('0') << std::setw(2) << (pos / 60000) << ":"
-              << std::setw(2) << ((pos / 1000) % 60) << RESET
-              << "/" << GREEN
+              << std::setw(2) << ((pos / 1000) % 60) << ansi::Reset
+              << "/" << ansi::Green
               << std::setw(2) << ((dur / 1000) / 60) << ":"
-              << std::setw(2) << ((dur / 1000) % 60) << RESET;
+              << std::setw(2) << ((dur / 1000) % 60) << ansi::Reset;
 
     // Print volume in magenta
-    std::cout << "|Vol:" << MAGENTA << std::setfill(' ') << std::setw(3)
-              << (int)(vol * 100) << "%" << RESET;
+    std::cout << "|Vol:" << ansi::Magenta << std::setfill(' ') << std::setw(3)
+              << (int)(vol * 100) << "%" << ansi::Reset;
 
     // Print track number in yellow
     if (playlist.size() > 1)
     {
-        std::cout << "|Track " << YELLOW << std::setfill(' ') << std::setw(2)
-                  << (playlist.currentIndex() + 1) << RESET << "/" << YELLOW
-                  << playlist.size() << RESET;
+        std::cout << "|Track " << ansi::Yellow << std::setfill(' ') << std::setw(2)
+                  << (playlist.currentIndex() + 1) << ansi::Reset << "/" << ansi::Yellow
+                  << playlist.size() << ansi::Reset;
     }
 
     std::cout << "     " << std::flush;
@@ -230,7 +229,7 @@ bool HandleCommand(int ch,
                    Playlist &playlist,
                    bool &running)
 {
-    // Arrow keys arrive as codes above 127 (see quick_read), so only fold ASCII letters
+    // Arrow keys arrive as codes above 255 (see ReadKey), so only fold ASCII letters
     const int cmd = (ch >= 0 && ch < 128) ? std::tolower(ch) : ch;
     switch (cmd)
     {
@@ -263,11 +262,11 @@ bool HandleCommand(int ch,
         player.setVolume(std::max(0.0f, player.getVolume() - 0.05f));
         break;
     case 'f':
-    case RIGHT_ARROW:
+    case kKeyRight:
         player.seek(player.getPosition() + 10 * 1000);
         break;
     case 'b':
-    case LEFT_ARROW:
+    case kKeyLeft:
         player.seek(std::max(0LL, player.getPosition() - 10 * 1000LL));
         break;
     case 'n':
@@ -464,7 +463,7 @@ int main(int argc, char *argv[])
 
     if (interactive)
     {
-        set_raw_mode(true);
+        SetRawMode(true);
     }
 
     // Start playing automatically
@@ -479,7 +478,7 @@ int main(int argc, char *argv[])
         if (interactive)
         {
             int ch;
-            if ((ch = quick_read()) != ERR)
+            if ((ch = ReadKey()) != kNoKey)
             {
                 HandleCommand(ch, player, playlist, running);
             }
@@ -500,7 +499,7 @@ int main(int argc, char *argv[])
     // Restore stdin to blocking mode
     if (interactive)
     {
-        set_raw_mode(false);
+        SetRawMode(false);
     }
 
     player.cleanup();

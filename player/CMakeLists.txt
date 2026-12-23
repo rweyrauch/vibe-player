@@ -1,6 +1,7 @@
 # Player executable
 add_executable(vibe-player
     src/main.cpp
+    src/terminal.cpp
 )
 
 target_link_libraries(vibe-player
