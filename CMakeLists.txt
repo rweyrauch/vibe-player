@@ -11,7 +11,7 @@ include(FetchContent)
 FetchContent_Declare(
     cxxopts
     GIT_REPOSITORY https://github.com/jarro2783/cxxopts.git
-    GIT_TAG v3.2.1
+    GIT_TAG v3.3.1
 )
 
 # Fetch miniaudio library (header only: common/src/player.cpp compiles the
@@ -37,21 +37,21 @@ FetchContent_Declare(
 FetchContent_Declare(
     json
     GIT_REPOSITORY https://github.com/nlohmann/json.git
-    GIT_TAG v3.11.3
+    GIT_TAG v3.12.0
 )
 
 # Fetch cpp-httplib library
 FetchContent_Declare(
     httplib
     GIT_REPOSITORY https://github.com/yhirose/cpp-httplib.git
-    GIT_TAG v0.15.3
+    GIT_TAG v0.72.0
 )
 
 # Fetch spdlog library
 FetchContent_Declare(
     spdlog
     GIT_REPOSITORY https://github.com/gabime/spdlog.git
-    GIT_TAG v1.13.0
+    GIT_TAG v1.17.0
 )
 
 # Fetch notcurses library
