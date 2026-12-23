@@ -330,8 +330,10 @@ static int Run(int argc, char *argv[])
     }
     else if (result.count("directory"))
     {
-        // Directory mode
-        std::string dir_path = result["directory"].as<std::string>();
+        // Directory mode. Make the path absolute so the playlist's paths are
+        // too: the players resolve relative paths against the playlist's
+        // folder (or their own, for --stdin), not the folder this ran in
+        std::string dir_path = MetadataCache::normalizeLibraryPath(result["directory"].as<std::string>());
 
         spdlog::info("Scanning directory and extracting metadata...");
         playlist_tracks = MetadataExtractor::extractFromDirectory(dir_path, true, verbose);
@@ -347,7 +349,9 @@ static int Run(int argc, char *argv[])
     else if (result.count("file") || result.count("input"))
     {
         // Single file mode: --file, or a file named without an option
-        std::string file_path = result[result.count("file") ? "file" : "input"].as<std::string>();
+        // (made absolute, as in directory mode)
+        std::string file_path = MetadataCache::normalizeLibraryPath(
+            result[result.count("file") ? "file" : "input"].as<std::string>());
 
         // Extract metadata for the single file
         auto metadata = MetadataExtractor::extract(file_path, verbose);
@@ -404,8 +408,9 @@ static int Run(int argc, char *argv[])
     }
     else
     {
-        // Output to stdout as text (just paths)
-        std::cout << playlist.toText() << std::endl;
+        // Output to stdout as text (just paths). Each path already ends in a
+        // newline, so don't add another one after the last
+        std::cout << playlist.toText() << std::flush;
     }
 
     return EXIT_SUCCESS;
