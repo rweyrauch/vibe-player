@@ -8,6 +8,7 @@
 #include <random>
 #include <unordered_set>
 #include <cctype>
+#include <cstdint>
 
 using json = nlohmann::json;
 
@@ -296,6 +297,65 @@ std::string AIPromptBuilder::buildPrompt(
     return prompt.str();
 }
 
+namespace
+{
+// Returns the index of the ']' that closes the '[' at `open`, or npos.
+// Brackets inside JSON strings are ignored.
+size_t FindMatchingBracket(const std::string &text, size_t open)
+{
+    int depth = 0;
+    bool in_string = false;
+    for (size_t i = open; i < text.size(); ++i)
+    {
+        const char c = text[i];
+        if (in_string)
+        {
+            if (c == '\\')
+                ++i; // skip the escaped character
+            else if (c == '"')
+                in_string = false;
+            continue;
+        }
+        if (c == '"')
+            in_string = true;
+        else if (c == '[')
+            ++depth;
+        else if (c == ']' && --depth == 0)
+            return i;
+    }
+    return std::string::npos;
+}
+
+bool IsIntegerArray(const json &value)
+{
+    return value.is_array() && !value.empty() &&
+           std::all_of(value.begin(), value.end(),
+                       [](const json &v) { return v.is_number_integer(); });
+}
+
+// Finds the first bracketed span in the text that parses as a non-empty JSON
+// array of integers. Models often wrap the answer in prose, code fences or
+// notes that contain brackets of their own, so the span from the first '['
+// to the last ']' is not reliable.
+bool ExtractIndexArray(const std::string &text, json &out)
+{
+    for (size_t open = text.find('['); open != std::string::npos; open = text.find('[', open + 1))
+    {
+        const size_t close = FindMatchingBracket(text, open);
+        if (close == std::string::npos)
+            continue;
+        json candidate = json::parse(text.begin() + open, text.begin() + close + 1,
+                                     nullptr, /*allow_exceptions=*/false);
+        if (IsIntegerArray(candidate))
+        {
+            out = std::move(candidate);
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
 std::vector<std::string> AIPromptBuilder::parseJsonResponse(
     const std::string &response_text,
     const std::vector<size_t> &sampled_indices)
@@ -303,41 +363,24 @@ std::vector<std::string> AIPromptBuilder::parseJsonResponse(
 
     try
     {
-        // Find JSON array in the response (it might have other text around it)
-        size_t start = response_text.find('[');
-        size_t end = response_text.rfind(']');
-
-        if (start == std::string::npos || end == std::string::npos || start >= end)
+        json song_indices;
+        if (!ExtractIndexArray(response_text, song_indices))
         {
-            std::cerr << "Error: Could not find JSON array in response" << std::endl;
+            std::cerr << "Error: Could not find a JSON array of song numbers in response" << std::endl;
             std::cerr << "Response: " << response_text << std::endl;
-            return {};
-        }
-
-        std::string json_array_str = response_text.substr(start, end - start + 1);
-
-        // Parse the JSON array of song indices
-        json song_indices = json::parse(json_array_str);
-
-        if (!song_indices.is_array())
-        {
-            std::cerr << "Error: Response is not a JSON array" << std::endl;
             return {};
         }
 
         std::vector<std::string> playlist;
         for (const auto &idx : song_indices)
         {
-            if (idx.is_number_integer())
+            // Convert 1-based index to 0-based index into sampled list
+            const int64_t sampled_idx = idx.get<int64_t>() - 1;
+            if (sampled_idx >= 0 && sampled_idx < static_cast<int64_t>(sampled_indices.size()))
             {
-                // Convert 1-based index to 0-based index into sampled list
-                int sampled_idx = idx.get<int>() - 1;
-                if (sampled_idx >= 0 && sampled_idx < static_cast<int>(sampled_indices.size()))
-                {
-                    // Map back to original library index
-                    size_t original_idx = sampled_indices[sampled_idx];
-                    playlist.push_back(std::to_string(original_idx));
-                }
+                // Map back to original library index
+                size_t original_idx = sampled_indices[static_cast<size_t>(sampled_idx)];
+                playlist.push_back(std::to_string(original_idx));
             }
         }
 
