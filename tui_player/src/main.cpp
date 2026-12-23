@@ -1083,21 +1083,11 @@ static int LyricsContentRows(const LyricsGeometry &g)
     return g.style == LyricsStyle::Overlay ? std::min(kLyricsOverlayLines, inside) : inside;
 }
 
-// What the lyrics view is showing, so it is only redrawn when this changes:
-// the current line for synced lyrics, or the first visible line for unsynced
-// lyrics (which scroll with the song's progress, as there are no timings).
-static int LyricsAnchor(const std::optional<Lyrics> &lyrics, int64_t position_ms,
-                        int64_t duration_ms, int content_rows)
+// Columns available for lyric text: inside the border and padding for the
+// panel, or inside the box margins for the overlay
+static int LyricsTextWidth(const LyricsGeometry &g)
 {
-    if (!lyrics)
-        return 0;
-    if (lyrics->synced)
-        return CurrentLyricLine(*lyrics, position_ms);
-    const int64_t hidden = static_cast<int64_t>(lyrics->lines.size()) - content_rows;
-    if (hidden <= 0 || duration_ms <= 0)
-        return 0;
-    const int64_t pos = std::clamp<int64_t>(position_ms, 0, duration_ms);
-    return static_cast<int>(hidden * pos / duration_ms);
+    return std::max(0, g.cols - 4);
 }
 
 // Splits text into lines at most width columns wide, breaking at spaces. A
@@ -1153,17 +1143,25 @@ static std::vector<LyricRow> VisibleLyricRows(const Lyrics &lyrics, int anchor, 
     const int last_row = first_row + content_rows - 1;
     auto wrapped = [&](int i)
     {
+        // An empty synced line is an instrumental gap; in unsynced lyrics it
+        // is just a break between verses
         const std::string &text = lyrics.lines[i].text;
-        return WrapToWidth(text.empty() ? "♪" : text, width);
+        return WrapToWidth(text.empty() && lyrics.synced ? "♪" : text, width);
     };
 
     if (!lyrics.synced)
     {
+        // anchor is the number of wrapped rows scrolled past (see LyricsAnchor)
+        int skip = std::max(0, anchor);
         int row = first_row;
-        for (int i = std::max(0, anchor); i < count && row <= last_row; ++i)
+        for (int i = 0; i < count && row <= last_row; ++i)
             for (const std::string &piece : wrapped(i))
-                if (row <= last_row)
+            {
+                if (skip > 0)
+                    --skip;
+                else if (row <= last_row)
                     out.push_back({row++, piece, 0});
+            }
         return out;
     }
 
@@ -1197,6 +1195,30 @@ static std::vector<LyricRow> VisibleLyricRows(const Lyrics &lyrics, int anchor, 
                 out.push_back({below++, piece, i - anchor});
     }
     return out;
+}
+
+// What the lyrics view is showing, so it is only redrawn when this changes:
+// the current line for synced lyrics. Unsynced lyrics have no timings, so they
+// scroll with the song's progress: the anchor is how many rows, after wrapping
+// to width columns, have scrolled off the top, reaching the last row as the
+// song ends.
+static int LyricsAnchor(const std::optional<Lyrics> &lyrics, int64_t position_ms,
+                        int64_t duration_ms, int content_rows, int width)
+{
+    if (!lyrics)
+        return 0;
+    if (lyrics->synced)
+        return CurrentLyricLine(*lyrics, position_ms);
+    if (duration_ms <= 0 || width <= 0)
+        return 0;
+    int64_t total_rows = 0;
+    for (const LyricLine &line : lyrics->lines)
+        total_rows += static_cast<int64_t>(WrapToWidth(line.text, width).size());
+    const int64_t hidden = total_rows - content_rows;
+    if (hidden <= 0)
+        return 0;
+    const int64_t pos = std::clamp<int64_t>(position_ms, 0, duration_ms);
+    return static_cast<int>(hidden * pos / duration_ms);
 }
 
 static std::string LyricsFooter(const std::optional<Lyrics> &lyrics)
@@ -1997,7 +2019,7 @@ int main(int argc, char *argv[])
         if (art_x != g.art_x)
             ncplane_move_yx(planes.art_plane, art_y, g.art_x);
         lyrics_anchor = LyricsAnchor(lyrics, player.getPosition(), player.getDuration(),
-                                     LyricsContentRows(g));
+                                     LyricsContentRows(g), LyricsTextWidth(g));
         DrawLyricsView(planes, show_lyrics, lyrics, lyrics_anchor, g, pixel_art);
     };
 
@@ -2090,8 +2112,11 @@ int main(int argc, char *argv[])
 
             // Move the lyrics on when the song reaches the next line
             if (show_lyrics && planes.art_plane &&
-                LyricsAnchor(lyrics, player.getPosition(), player.getDuration(),
-                             LyricsContentRows(lyricsGeometry())) != lyrics_anchor)
+                [&]() {
+                    const LyricsGeometry g = lyricsGeometry();
+                    return LyricsAnchor(lyrics, player.getPosition(), player.getDuration(),
+                                        LyricsContentRows(g), LyricsTextWidth(g));
+                }() != lyrics_anchor)
             {
                 drawLyrics();
                 if (planes.help_plane)
