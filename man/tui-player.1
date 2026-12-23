@@ -22,7 +22,9 @@ It plays WAV, MP3, FLAC and Ogg Vorbis files.
 .PP
 It reads the same playlists as
 .BR vibe-player (1):
-JSON, extended M3U, or plain text with one path per line.
+one path per line, with blank lines and lines starting with
+.B #
+skipped, so extended M3U playlists work too.
 .PP
 The terminal needs to be at least 30 columns by 15 rows; 80 by 24 or more,
 with 256 colors or true color, looks best.

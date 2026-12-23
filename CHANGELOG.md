@@ -25,7 +25,7 @@ The first packaged release.
   track's tags. Synchronized lyrics follow the song. Lyrics go beside the album
   art or over it: `v` switches between the two, and `--lyrics-layout` picks
   one at startup.
-- Playlists can be JSON, M3U or plain text.
+- Playlists are plain text, one path per line, or extended M3U.
 - A Debian package, built with CPack, that installs the three programs, their
   man pages, this changelog and the license.
 - The MIT license.
@@ -45,6 +45,8 @@ The first packaged release.
 
 ### Fixed
 
+- The README, the man pages and vibe-playlist's `--help` describe the
+  playlist formats, options and requirements as they are.
 - Stop, repeat, UTF-8 tags and the arrow keys in vibe-player.
 - A data race on the audio decoder.
 - Seeking and track durations are precise to the millisecond.

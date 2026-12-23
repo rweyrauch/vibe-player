@@ -28,7 +28,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 - The Claude and ChatGPT backends search the whole library using tool calls; llama.cpp is shown 50 tracks, chosen to match words in the prompt
 - Extracts and caches track metadata
 - Optional shuffle
-- Writes to stdout or to a JSON, M3U or text file
+- Writes to stdout, or to an M3U or text file
 
 ### vibe-player
 
@@ -40,7 +40,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 
 ### tui-player
 
-- Same options and controls as vibe-player
+- Plays the same playlists as vibe-player, with the same keys and more
 - Full-screen UI built on notcurses
 - Shows album art embedded in MP3, FLAC and M4A files
 - Shows lyrics in time with the song, from `.lrc` files or the file's tags (see [Lyrics](#lyrics))
@@ -49,24 +49,29 @@ Command-line tools for building and playing music playlists on Linux, including 
 
 ## Requirements
 
-- CMake 3.21 or later
+- Linux (other Unix-like systems may work, but aren't tested)
+- CMake 3.21 or later, and pkg-config
 - A C++20 compiler (g++ or clang++)
-- A Unix-like system (Linux, macOS, BSD)
-- FFmpeg development libraries (libavformat, libavcodec, libavutil), for album art in tui-player
+- Development files for:
+  - FFmpeg (libavcodec, libavdevice, libavformat, libavutil, libswscale), which tui-player uses to decode album art
+  - libunistring, ncurses and zlib, which notcurses needs
+  - OpenSSL, for the Claude and ChatGPT backends
 
 CMake fetches the other dependencies: miniaudio, cxxopts, TagLib, nlohmann/json, cpp-httplib, spdlog, notcurses, and llama.cpp.
 
-Installing FFmpeg:
+Installing the development files:
 
 ```bash
 # Ubuntu/Debian
-sudo apt-get install libavformat-dev libavcodec-dev libavutil-dev
+sudo apt-get install pkg-config libavcodec-dev libavdevice-dev libavformat-dev \
+    libavutil-dev libswscale-dev libunistring-dev libncurses-dev zlib1g-dev libssl-dev
 
-# Fedora/RHEL
-sudo dnf install ffmpeg-devel
+# Fedora/RHEL (FFmpeg from RPM Fusion)
+sudo dnf install pkgconf-pkg-config ffmpeg-devel libunistring-devel ncurses-devel \
+    zlib-devel openssl-devel
 
 # Arch Linux
-sudo pacman -S ffmpeg
+sudo pacman -S pkgconf ffmpeg libunistring ncurses zlib openssl
 ```
 
 ## Building
@@ -96,8 +101,8 @@ export ANTHROPIC_API_KEY="sk-ant-your-key-here"
 Playlist from a directory:
 
 ```bash
-./vibe-playlist --directory ~/Music/Jazz > jazz.json
-./vibe-player jazz.json
+./vibe-playlist --directory ~/Music/Jazz > jazz.txt
+./vibe-player jazz.txt
 
 # or pipe it directly
 ./vibe-playlist --directory ~/Music | ./tui-player --stdin
@@ -112,7 +117,7 @@ Playlist from a directory:
 ./vibe-playlist --directory ~/Music/Jazz
 
 # Save to a file, shuffled
-./vibe-playlist --directory ~/Music --shuffle --save shuffled.json
+./vibe-playlist --directory ~/Music --shuffle --save shuffled.m3u
 
 # From a single file
 ./vibe-playlist --file song.mp3
@@ -129,6 +134,7 @@ Options:
 | ------ | ----------- |
 | `--directory <path>` | Build a playlist from a directory |
 | `--file <path>` | Build a playlist from one file |
+| `<audio_file>` | Same as `--file` (positional) |
 | `--library <path>` | Music library to search (required with `--prompt`) |
 | `--prompt <text>` | Describe the playlist you want |
 | `--ai-backend <type>` | `claude`, `chatgpt`, `llamacpp` or `keyword` (default: `claude`) |
@@ -138,31 +144,32 @@ Options:
 | `--ai-threads <n>` | CPU threads for llama.cpp (default: 4) |
 | `--ai-context-size <n>` | Context size for llama.cpp (default: 4096) |
 | `--shuffle` | Shuffle the playlist |
-| `--save <file>` | Save to a file instead of stdout |
+| `--save <file>` | Save to a file instead of stdout: M3U if the name ends in `.m3u` or `.m3u8`, otherwise one path per line |
 | `--force-scan` | Rescan metadata, ignoring the cache |
 | `--verbose` | Enable debug logging |
 
 ### Playing playlists
 
-Both players take the same options.
-
 ```bash
-./vibe-player playlist.json                 # from a file
+./vibe-player playlist.m3u                  # from a file
 ./vibe-playlist --directory ~/Music | ./vibe-player --stdin
 ./vibe-player --file song.mp3               # a single file
-./vibe-player playlist.json --repeat
-./vibe-player playlist.json --no-interactive
+./vibe-player playlist.m3u --repeat
+./vibe-player playlist.m3u --no-interactive
+./tui-player playlist.m3u --lyrics --blitter half
 ```
 
-| Option | Description |
-| ------ | ----------- |
-| `<playlist_file>` | Playlist file (positional) |
-| `--stdin` | Read the playlist from stdin |
-| `--file <path>` | Play a single audio file |
-| `--repeat` | Restart the playlist when it ends |
-| `--no-interactive` | Play without keyboard controls (tui-player shows a minimal UI) |
-| `--lyrics` | Show the lyrics at startup (tui-player only) |
-| `--lyrics-layout beside\|over` | Put the lyrics beside the album art (the default, when there is room) or over it (tui-player only) |
+| Option | Description | Player |
+| ------ | ----------- | ------ |
+| `<playlist_file>` | Playlist file (positional) | Both |
+| `--stdin` | Read the playlist from stdin | Both |
+| `--file <path>` | Play a single audio file | Both |
+| `--repeat` | Restart the playlist when it ends | Both |
+| `--verbose` | Enable debug logging | Both |
+| `--no-interactive` | Play without keyboard controls | vibe-player |
+| `--lyrics` | Show the lyrics at startup | tui-player |
+| `--lyrics-layout beside\|over` | Put the lyrics beside the album art (the default, when there is room) or over it | tui-player |
+| `--blitter <type>` | How to draw the album art: `default`, `ascii`, `half`, `quad`, `sextant`, `braille` or `pixel` (needs a terminal with Sixel or Kitty graphics) | tui-player |
 
 tui-player looks best in a terminal of at least 80 × 24 with 256-color or true-color and good Unicode support.
 
@@ -193,7 +200,7 @@ Single keys, no Enter needed. Letter keys work in upper or lower case.
 vibe-player's status line looks like this:
 
 ```text
-[Playing] Artist - Album - Song Title | 01:23 / 03:45 | Vol: 70% | Track 3/12
+[Playing] Artist - Album - Song Title|01:23/03:45|Vol: 70%|Track  3/12
 ```
 
 In tui-player, the playback state is color-coded: green for playing, amber for paused, coral for stopped.
@@ -217,44 +224,16 @@ Lyrics with LRC timestamps (`[01:23.45]`) follow the song: the current line is h
 
 ## Playlist formats
 
-The players detect the format from the file contents, not the extension:
+vibe-playlist writes playlists as plain text (the default) or M3U. The players read both the same way: one path per line, skipping blank lines and lines that start with `#`. Relative paths are relative to the playlist's folder, or to the current folder for a playlist read from stdin. Track details such as title and artist always come from the audio files' tags.
 
-- starts with `{` or `[`: JSON
-- starts with `#EXTM3U`: M3U
-- anything else: text, one path per line
-
-| | JSON | M3U | Text |
-| - | ---- | --- | ---- |
-| Metadata | Full | Duration and title | None (read from files on load) |
-| Works with other players | No | Yes (VLC and others) | Varies |
-| Use for | AI playlists, full metadata | Sharing with other players | Hand-written lists, scripts |
-
-### JSON
-
-The default output format, with full track metadata.
-
-```json
-{
-  "version": "1.0",
-  "tracks": [
-    {
-      "filepath": "/absolute/path/to/song.mp3",
-      "filename": "song.mp3",
-      "title": "Song Title",
-      "artist": "Artist Name",
-      "album": "Album Name",
-      "genre": "Rock",
-      "year": 2020,
-      "duration_ms": 245000,
-      "file_mtime": 1234567890
-    }
-  ]
-}
-```
+| | Text | M3U |
+| - | ---- | --- |
+| Works with other players | Varies | Yes (VLC and others) |
+| Use for | Hand-written lists, scripts | Sharing with other players |
 
 ### M3U
 
-Extended M3U with duration and display name.
+Extended M3U, with each track's duration and a display name. The players skip the `#` lines.
 
 ```text
 #EXTM3U
@@ -270,7 +249,7 @@ Extended M3U with duration and display name.
 
 ### Text
 
-One path per line, absolute or relative. Lines starting with `#` are comments.
+One path per line, absolute or relative. Lines starting with `#` are comments. vibe-playlist writes this format to stdout, and to files whose names don't end in `.m3u` or `.m3u8`.
 
 ```text
 # Rock
@@ -299,7 +278,7 @@ The `keyword` backend matches words in the prompt against track metadata, withou
 
 ```bash
 export ANTHROPIC_API_KEY="sk-ant-your-key-here"
-./vibe-playlist --library ~/Music --prompt "90s alternative rock" --claude-model balanced --save 90s.json
+./vibe-playlist --library ~/Music --prompt "90s alternative rock" --claude-model balanced --save 90s.m3u
 ```
 
 | Preset | Model |
@@ -308,15 +287,7 @@ export ANTHROPIC_API_KEY="sk-ant-your-key-here"
 | `balanced` | Claude Sonnet 5.5 |
 | `best` | Claude Opus 5.5 |
 
-Example output:
-
-```text
-$ ./vibe-playlist --library ~/Music --prompt "upbeat workout songs" --claude-model balanced
-Using cached metadata (7299 tracks)
-Generating AI playlist using tool search...
-Searching library...
-Generated AI playlist with 25 tracks
-```
+vibe-playlist prints only the playlist. Its progress, including each search Claude runs, goes to the [log](#logs).
 
 ### ChatGPT
 
@@ -375,11 +346,11 @@ The model only sees your tags (artist, album, title, genre, year), so well-tagge
 
 ```bash
 # Generate once, play many times
-./vibe-playlist --library ~/Music --prompt "workout music" --save workout.json
-./vibe-player workout.json --repeat
+./vibe-playlist --library ~/Music --prompt "workout music" --save workout.m3u
+./vibe-player workout.m3u --repeat
 
-# Inspect a playlist with other tools
-./vibe-playlist --directory ~/Music | jq '.tracks | length'
+# Count the tracks in a playlist
+./vibe-playlist --directory ~/Music | grep -c .
 ```
 
 ## Troubleshooting
@@ -398,14 +369,15 @@ The model only sees your tags (artist, album, title, genre, year), so well-tagge
 
 **No sound**: check the system volume, press `+`, and check your audio device with `aplay -l`.
 
-**"Failed to parse playlist from stdin"**: check vibe-playlist's output with `./vibe-playlist ... | jq .`, and look at stderr for errors.
+**"Failed to parse playlist from stdin"**: check vibe-playlist's output with `./vibe-playlist ... | head`, and look at stderr and the [log](#logs) for errors.
 
 ## Logs
 
 `--verbose` enables debug logging. Logs are written to:
 
 - `~/.cache/vibe-playlist/vibe-playlist.log` (generator)
-- `~/.cache/vibe-player/vibe-player.log` (player)
+- `~/.cache/vibe-player/vibe-player.log` (vibe-player)
+- `~/.cache/tui-player/tui-player.log` (tui-player)
 
 They include AI prompts and responses, tool calls, metadata extraction, cache operations and errors.
 
@@ -418,7 +390,7 @@ They include AI prompts and responses, tool calls, metadata extraction, cache op
      ┌───────────────┐
      │ vibe-playlist │  directory scan, AI generation, metadata cache
      └───────┬───────┘
-             │ JSON / M3U / text (stdout or file)
+             │ text / M3U (stdout or file)
       ┌──────┴───────┐
       ▼              ▼
 ┌─────────────┐ ┌─────────────┐
@@ -451,14 +423,17 @@ LibrarySearch (search tools for the Claude and ChatGPT backends)
 ```text
 vibe-player/
 ├── common/                 # Shared library
-│   ├── include/            # metadata, metadata_cache, player, playlist
+│   ├── include/            # metadata, metadata cache, playback, player, playlist, text utilities
 │   └── src/
 ├── list/                   # vibe-playlist
 │   └── src/                # main.cpp, AI backends, library search
 ├── player/                 # vibe-player
-│   └── src/main.cpp
+│   └── src/                # main.cpp, terminal (raw keys, colors)
 ├── tui_player/             # tui-player
 │   └── src/main.cpp
+├── man/                    # man pages
+├── packaging/              # Debian changelog
+├── CHANGELOG.md
 └── CMakeLists.txt
 ```
 
