@@ -56,7 +56,9 @@ namespace
             return !v.empty() && std::all_of(v.begin(), v.end(), [](unsigned char c)
                                              { return std::isdigit(c); });
         };
-        if (!all_digits(min_part) || !all_digits(sec_part) || sec_part.size() > 2 ||
+        // At most 5 digits of minutes (over two months), so the arithmetic
+        // below can't overflow and std::stoll can't throw
+        if (!all_digits(min_part) || min_part.size() > 5 || !all_digits(sec_part) || sec_part.size() > 2 ||
             (!frac_part.empty() && (!all_digits(frac_part) || frac_part.size() > 3)))
         {
             return -1;
@@ -229,7 +231,10 @@ std::optional<Lyrics> ParseLrc(const std::string &text)
                 {
                     try
                     {
-                        offset_ms = std::stoll(trim(inside.substr(7)));
+                        // Clamped to a day either way, so applying it can't overflow
+                        constexpr int64_t kMaxOffsetMs = 24LL * 60 * 60 * 1000;
+                        offset_ms = std::clamp<int64_t>(std::stoll(trim(inside.substr(7))), -kMaxOffsetMs,
+                                                        kMaxOffsetMs);
                     }
                     catch (const std::exception &)
                     {

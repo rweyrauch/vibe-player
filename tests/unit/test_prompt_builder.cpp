@@ -1,0 +1,158 @@
+/*
+ * vibe-player
+ * tests/unit/test_prompt_builder.cpp
+ *
+ * AIPromptBuilder: reading track lists out of model replies, describing API
+ * errors, and choosing which tracks go into a llama.cpp prompt.
+ *
+ * Copyright (c) 2026 Rick Weyrauch
+ * SPDX-License-Identifier: MIT
+ */
+
+#include "ai_prompt_builder.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <set>
+
+using Strings = std::vector<std::string>;
+
+TEST(ParsePlaylistIndices, StructuredAnswer)
+{
+    EXPECT_EQ(AIPromptBuilder::parsePlaylistIndices(R"({"tracks": [2, 0, 1]})", 3), (Strings{"2", "0", "1"}));
+    EXPECT_EQ(AIPromptBuilder::parsePlaylistIndices("[1, 0]", 3), (Strings{"1", "0"}));
+}
+
+TEST(ParsePlaylistIndices, DropsOutOfRangeDuplicateAndNonIntegerEntries)
+{
+    EXPECT_EQ(AIPromptBuilder::parsePlaylistIndices(R"({"tracks": [0, 3, -1, 1, 0, "2", 1.5, 2, null]})", 3),
+              (Strings{"0", "1", "2"}));
+    EXPECT_EQ(AIPromptBuilder::parsePlaylistIndices("[18446744073709551615, -9223372036854775808, 1]", 3),
+              (Strings{"1"}));
+}
+
+TEST(ParsePlaylistIndices, FindsTheArrayInsideProse)
+{
+    EXPECT_EQ(AIPromptBuilder::parsePlaylistIndices("Here you go:\n```json\n[4, 2]\n```\nEnjoy!", 5),
+              (Strings{"4", "2"}));
+}
+
+TEST(ParsePlaylistIndices, NothingUsable)
+{
+    EXPECT_TRUE(AIPromptBuilder::parsePlaylistIndices("", 5).empty());
+    EXPECT_TRUE(AIPromptBuilder::parsePlaylistIndices("Sorry, I can't help with that.", 5).empty());
+    EXPECT_TRUE(AIPromptBuilder::parsePlaylistIndices("] backwards [", 5).empty());
+    EXPECT_TRUE(AIPromptBuilder::parsePlaylistIndices(R"({"tracks": []})", 5).empty());
+    EXPECT_TRUE(AIPromptBuilder::parsePlaylistIndices("[1, 2]", 0).empty());
+}
+
+TEST(ParseJsonResponse, MapsOneBasedNumbersThroughTheSample)
+{
+    // The prompt listed library tracks 10, 20 and 30 as songs 1, 2 and 3
+    const std::vector<size_t> sampled{10, 20, 30};
+    EXPECT_EQ(AIPromptBuilder::parseJsonResponse("[3, 1]", sampled), (Strings{"30", "10"}));
+}
+
+TEST(ParseJsonResponse, SkipsBracketedTextThatIsNotTheAnswer)
+{
+    const std::vector<size_t> sampled{0, 1, 2, 3};
+    EXPECT_EQ(AIPromptBuilder::parseJsonResponse("[Note: see below] [\"a\", \"b\"] then [2, 4]", sampled),
+              (Strings{"1", "3"}));
+    EXPECT_EQ(AIPromptBuilder::parseJsonResponse("Songs: [\"x]y\", 1] and finally [1]", sampled), (Strings{"0"}));
+}
+
+TEST(ParseJsonResponse, DropsOutOfRangeAndRepeatedNumbers)
+{
+    const std::vector<size_t> sampled{5, 6};
+    EXPECT_EQ(AIPromptBuilder::parseJsonResponse("[0, 1, 3, 2, 1, 2, -9223372036854775808]", sampled),
+              (Strings{"5", "6"}));
+}
+
+TEST(ParseJsonResponse, NothingUsable)
+{
+    const std::vector<size_t> sampled{0, 1};
+    EXPECT_TRUE(AIPromptBuilder::parseJsonResponse("no list here", sampled).empty());
+    EXPECT_TRUE(AIPromptBuilder::parseJsonResponse("[1, 2", sampled).empty());
+    EXPECT_TRUE(AIPromptBuilder::parseJsonResponse("[]", sampled).empty());
+    EXPECT_TRUE(AIPromptBuilder::parseJsonResponse(std::string(10000, '['), sampled).empty());
+}
+
+TEST(DescribeApiError, ShowsTheMessageOnly)
+{
+    EXPECT_EQ(AIPromptBuilder::describeApiError(
+                  R"({"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}})"),
+              "invalid x-api-key");
+}
+
+TEST(DescribeApiError, EmptyWhenThereIsNoMessage)
+{
+    EXPECT_EQ(AIPromptBuilder::describeApiError("<html>502 Bad Gateway</html>"), "");
+    EXPECT_EQ(AIPromptBuilder::describeApiError(""), "");
+    EXPECT_EQ(AIPromptBuilder::describeApiError(R"({"error":"text"})"), "");
+    EXPECT_EQ(AIPromptBuilder::describeApiError(R"({"error":{"message":42}})"), "");
+    EXPECT_EQ(AIPromptBuilder::describeApiError(R"([1,2,3])"), "");
+}
+
+TEST(DescribeApiError, MessageIsMadeSafeAndShort)
+{
+    EXPECT_EQ(AIPromptBuilder::describeApiError(R"({"error":{"message":"a\u001b[31mb\nc"}})"), "a[31mb c");
+    std::string long_message(400, 'x');
+    long_message.replace(299, 2, "\xC3\xA9"); // an é across the 300-byte limit
+    const std::string shown = AIPromptBuilder::describeApiError(R"({"error":{"message":")" + long_message + "\"}}");
+    EXPECT_EQ(shown, std::string(299, 'x') + "...");
+}
+
+namespace
+{
+std::vector<TrackMetadata> Library(size_t n)
+{
+    std::vector<TrackMetadata> lib(n);
+    for (size_t i = 0; i < n; i++)
+    {
+        lib[i].filepath = "/lib/" + std::to_string(i) + ".mp3";
+        lib[i].filename = std::to_string(i) + ".mp3";
+        lib[i].title = "Track " + std::to_string(i);
+        lib[i].artist = "Filler Band";
+        lib[i].duration_ms = 1000;
+        lib[i].file_mtime = 0;
+    }
+    return lib;
+}
+} // namespace
+
+TEST(BuildPrompt, SmallLibrariesAreShownWhole)
+{
+    auto lib = Library(5);
+    std::vector<size_t> sampled;
+    const std::string prompt = AIPromptBuilder::buildPrompt("quiet evening", lib, sampled);
+    EXPECT_EQ(sampled, (std::vector<size_t>{0, 1, 2, 3, 4}));
+    EXPECT_NE(prompt.find("quiet evening"), std::string::npos);
+    EXPECT_NE(prompt.find("Track 4"), std::string::npos);
+}
+
+TEST(BuildPrompt, LargeLibrariesShowMatchingTracksFirst)
+{
+    auto lib = Library(200);
+    lib[37].artist = "Miles Davis";
+    lib[150].genre = "Jazz";
+    PromptConfig config;
+    config.max_tracks_in_prompt = 20;
+    std::vector<size_t> sampled;
+    AIPromptBuilder::buildPrompt("miles davis and other jazz", lib, sampled, config);
+    ASSERT_EQ(sampled.size(), 20u);
+    EXPECT_EQ(std::set<size_t>(sampled.begin(), sampled.end()).size(), 20u); // no repeats
+    for (size_t i : sampled)
+        EXPECT_LT(i, lib.size());
+    EXPECT_NE(std::find(sampled.begin(), sampled.end(), 37u), sampled.end());
+    EXPECT_NE(std::find(sampled.begin(), sampled.end(), 150u), sampled.end());
+}
+
+TEST(ToolSearch, UserMessageHasTheRequestAndLibrarySize)
+{
+    const std::string msg = AIPromptBuilder::toolSearchUserMessage("road trip", 8316);
+    EXPECT_NE(msg.find("road trip"), std::string::npos);
+    EXPECT_NE(msg.find("8316"), std::string::npos);
+    EXPECT_FALSE(AIPromptBuilder::toolSearchInstructions().empty());
+    EXPECT_TRUE(AIPromptBuilder::playlistSchema().is_object());
+}

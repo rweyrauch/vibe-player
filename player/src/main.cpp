@@ -406,7 +406,7 @@ int main(int argc, char *argv[])
         auto metadata = MetadataExtractor::extract(filepath, false);
         if (!metadata)
         {
-            std::cerr << "Error: Failed to extract metadata from file: " << filepath << std::endl;
+            std::cerr << "Error: Failed to extract metadata from file: " << SafeText(filepath) << std::endl;
             return EXIT_FAILURE;
         }
         playlist_opt = Playlist::fromTracks({*metadata});
@@ -418,7 +418,7 @@ int main(int argc, char *argv[])
         playlist_opt = Playlist::fromFile(playlist_file);
         if (!playlist_opt)
         {
-            std::cerr << "Error: Failed to load playlist from file: " << playlist_file << std::endl;
+            std::cerr << "Error: Failed to load playlist from file: " << SafeText(playlist_file) << std::endl;
             return EXIT_FAILURE;
         }
     }

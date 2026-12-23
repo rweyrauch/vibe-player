@@ -196,7 +196,7 @@ std::optional<Playlist> Playlist::fromFile(const std::string &filepath)
     std::ifstream file(filepath);
     if (!file.is_open())
     {
-        std::cerr << "Error: Could not open playlist file: " << filepath << std::endl;
+        std::cerr << "Error: Could not open playlist file: " << SafeText(filepath) << std::endl;
         return std::nullopt;
     }
 
@@ -204,6 +204,22 @@ std::optional<Playlist> Playlist::fromFile(const std::string &filepath)
     file.close();
     return fromTextFile(filepath);
 }
+
+namespace
+{
+// A path with a line break can't be written to a line-based playlist: it would
+// read back as two paths. Such files are left out, with a warning.
+bool FitsOnOneLine(const std::string &path)
+{
+    if (path.find_first_of("\n\r") == std::string::npos)
+    {
+        return true;
+    }
+    std::cerr << "Warning: Leaving out a file whose name contains a line break: " << SafeText(path)
+              << std::endl;
+    return false;
+}
+} // namespace
 
 std::string Playlist::toText() const
 {
@@ -215,7 +231,11 @@ std::string Playlist::toText() const
         for (const auto &path : paths_)
         {
             // Resolve to absolute path
-            output << resolvePath(path) << "\n";
+            const std::string resolved = resolvePath(path);
+            if (FitsOnOneLine(resolved))
+            {
+                output << resolved << "\n";
+            }
         }
     }
     else if (!tracks_.empty())
@@ -223,7 +243,10 @@ std::string Playlist::toText() const
         // If we have tracks, extract paths (for backward compatibility)
         for (const auto &track : tracks_)
         {
-            output << track.filepath << "\n";
+            if (FitsOnOneLine(track.filepath))
+            {
+                output << track.filepath << "\n";
+            }
         }
     }
 
@@ -242,6 +265,11 @@ std::string Playlist::toM3u() const
     {
         for (const auto &track : tracks_)
         {
+            if (!FitsOnOneLine(track.filepath))
+            {
+                continue;
+            }
+
             // Calculate duration in seconds
             int duration_seconds = static_cast<int>(track.duration_ms / 1000);
 
@@ -260,8 +288,8 @@ std::string Playlist::toM3u() const
                 display_name = track.filename;
             }
 
-            // Write EXTINF line: #EXTINF:duration,display name
-            output << "#EXTINF:" << duration_seconds << "," << display_name << "\n";
+            // Write EXTINF line: #EXTINF:duration,display name (kept to one line)
+            output << "#EXTINF:" << duration_seconds << "," << SafeText(display_name) << "\n";
 
             // Write file path
             output << track.filepath << "\n";
@@ -272,10 +300,15 @@ std::string Playlist::toM3u() const
         // If we only have paths (no metadata), write simple M3U format
         for (const auto &path : paths_)
         {
+            const std::string resolved = resolvePath(path);
+            if (!FitsOnOneLine(resolved))
+            {
+                continue;
+            }
             // Write EXTINF with -1 (unknown duration)
             output << "#EXTINF:-1,\n";
             // Write resolved path
-            output << resolvePath(path) << "\n";
+            output << resolved << "\n";
         }
     }
 
@@ -287,7 +320,7 @@ bool Playlist::saveToFile(const std::string &filepath, PlaylistFormat format) co
     std::ofstream file(filepath);
     if (!file.is_open())
     {
-        std::cerr << "Error: Could not open file for writing: " << filepath << std::endl;
+        std::cerr << "Error: Could not open file for writing: " << SafeText(filepath) << std::endl;
         return false;
     }
 
@@ -298,6 +331,12 @@ bool Playlist::saveToFile(const std::string &filepath, PlaylistFormat format) co
     else
     {
         file << toText();
+    }
+    // A full disk, for example, only shows up when the data is written out
+    if (!file.flush())
+    {
+        std::cerr << "Error: Could not write " << SafeText(filepath) << std::endl;
+        return false;
     }
     return true;
 }
@@ -325,7 +364,7 @@ const std::string &Playlist::currentPath() const
 bool Playlist::advance()
 {
     size_t total_size = !paths_.empty() ? paths_.size() : tracks_.size();
-    if (current_index_ < total_size - 1)
+    if (current_index_ + 1 < total_size)
     {
         current_index_++;
         return true;
@@ -351,7 +390,7 @@ bool Playlist::hasPrevious() const
 bool Playlist::hasNext() const
 {
     size_t total_size = !paths_.empty() ? paths_.size() : tracks_.size();
-    return current_index_ < total_size - 1;
+    return current_index_ + 1 < total_size;
 }
 
 size_t Playlist::size() const

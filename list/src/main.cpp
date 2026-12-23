@@ -9,6 +9,7 @@
 #include "metadata.h"
 #include "metadata_cache.h"
 #include "playlist.h"
+#include "text_util.h"
 #include "ai_backend.h"
 #include "ai_backend_claude.h"
 #include "ai_backend_llamacpp.h"
@@ -353,7 +354,7 @@ static int Run(int argc, char *argv[])
 
         if (playlist_tracks.empty())
         {
-            std::cerr << "No audio files found in directory: " << dir_path << std::endl;
+            std::cerr << "No audio files found in directory: " << SafeText(dir_path) << std::endl;
             return EXIT_FAILURE;
         }
 
@@ -374,7 +375,7 @@ static int Run(int argc, char *argv[])
         }
         else
         {
-            std::cerr << "Error: Failed to extract metadata from file: " << file_path << std::endl;
+            std::cerr << "Error: Failed to extract metadata from file: " << SafeText(file_path) << std::endl;
             return EXIT_FAILURE;
         }
     }

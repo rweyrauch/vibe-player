@@ -26,6 +26,9 @@ The first packaged release.
   art or over it: `v` switches between the two, and `--lyrics-layout` picks
   one at startup.
 - Playlists are plain text, one path per line, or extended M3U.
+- Unit tests for the shared code and command-line tests for the three
+  programs, run with `ctest`. The build can also use AddressSanitizer and
+  UBSan (`-DVIBE_PLAYER_SANITIZE=ON`).
 - A Debian package, built with CPack, that installs the three programs, their
   man pages, this changelog and the license.
 - The MIT license.
@@ -61,10 +64,21 @@ The first packaged release.
 - tui-player sizes the album art for each track's cover, and scrolls unsynced
   lyrics by wrapped lines.
 - vibe-playlist reports unexpected errors instead of aborting.
+- A metadata cache entry missing an optional tag no longer makes the whole
+  cache unreadable.
+- Files with no audio (for example a text file named `.mp3`) are no longer
+  accepted as tracks.
+- Playlists leave out files whose names contain a line break, which would
+  have broken the playlist file, and saving reports a failed write.
+- Next and previous on an empty playlist.
+- `.lrc` files with huge timestamps or offsets no longer crash tui-player.
+- vibe-playlist ignores out-of-range and repeated song numbers in AI replies,
+  and the keyword backend matches words with accented letters.
 
 ### Security
 
-- Terminal control characters in tags, file names, lyrics and log messages are
-  removed before they are shown.
+- Terminal control characters in tags, file names, lyrics, error messages and
+  log messages are removed before they are shown. Invalid UTF-8, including
+  encoded surrogates, is replaced.
 
 [1.0.0]: https://github.com/rweyrauch/vibe-player/releases/tag/v1.0.0
