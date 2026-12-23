@@ -1,5 +1,7 @@
 # Vibe Player
 
+[![Tests](https://github.com/rweyrauch/vibe-player/actions/workflows/tests.yml/badge.svg)](https://github.com/rweyrauch/vibe-player/actions/workflows/tests.yml)
+
 **Note: This app was vibe-coded with Claude, including this document.**
 
 Command-line tools for building and playing music playlists on Linux, including playlists generated from a text prompt by an AI model.
@@ -107,6 +109,8 @@ BUILD_DIR=build bash tests/scripts/test_vibe-player.sh keys
 ```
 
 The keyboard tests for vibe-player use `script` from util-linux. Without it, they are skipped.
+
+GitHub Actions runs the tests on every pull request and every push to `main`, in a Release build and in a sanitizer build ([.github/workflows/tests.yml](.github/workflows/tests.yml)).
 
 To check for memory errors and undefined behavior, build with AddressSanitizer and UBSan in a separate folder and run the tests there:
 

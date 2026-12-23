@@ -34,8 +34,19 @@ target_link_libraries(vibe-player-tests
 target_include_directories(vibe-player-tests PRIVATE tools unit ${TAGLIB_RIFF_INCLUDES})
 target_compile_definitions(vibe-player-tests PRIVATE MAKE_TEST_MEDIA_NO_MAIN)
 target_sources(vibe-player-tests PRIVATE tools/make_test_media.cpp)
+# In the sanitizer build, ignore leaks in audio libraries miniaudio loads and
+# unloads at run time (see lsan.supp)
+set(SANITIZER_TEST_ENV)
+if(VIBE_PLAYER_SANITIZE)
+    set(SANITIZER_TEST_ENV "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/lsan.supp:print_suppressions=0")
+endif()
+
+set(UNIT_TEST_PROPERTIES LABELS unit)
+if(SANITIZER_TEST_ENV)
+    list(APPEND UNIT_TEST_PROPERTIES ENVIRONMENT "${SANITIZER_TEST_ENV}")
+endif()
 gtest_discover_tests(vibe-player-tests
-    PROPERTIES LABELS unit
+    PROPERTIES ${UNIT_TEST_PROPERTIES}
     DISCOVERY_TIMEOUT 60)
 
 # Command-line tests, one script per program
@@ -47,4 +58,7 @@ foreach(prog vibe-playlist vibe-player tui-player)
         LABELS cli
         TIMEOUT 300
         ENVIRONMENT "VIBE_PLAYLIST=$<TARGET_FILE:vibe-playlist>;VIBE_PLAYER=$<TARGET_FILE:vibe-player>;TUI_PLAYER=$<TARGET_FILE:tui-player>;MAKE_TEST_MEDIA=$<TARGET_FILE:make-test-media>")
+    if(SANITIZER_TEST_ENV)
+        set_property(TEST cli.${prog} APPEND PROPERTY ENVIRONMENT "${SANITIZER_TEST_ENV}")
+    endif()
 endforeach()
