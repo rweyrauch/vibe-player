@@ -4,6 +4,7 @@
  */
 
 #include "lyrics.h"
+#include "text_util.h"
 
 #include <algorithm>
 #include <cctype>
@@ -280,14 +281,24 @@ std::optional<Lyrics> ParseLrc(const std::string &text)
 std::optional<Lyrics> LoadLyrics(const std::string &audio_path)
 {
     const fs::path audio(audio_path);
+
+    // Lyrics come from files and tags anyone could have written: keep escape
+    // sequences and other control characters off the screen
+    auto clean = [](Lyrics lyrics)
+    {
+        for (auto &line : lyrics.lines)
+            line.text = SafeText(line.text);
+        return lyrics;
+    };
+
     try
     {
         if (auto l = fromSidecar(audio))
-            return l;
+            return clean(std::move(*l));
         if (auto l = fromSylt(audio))
-            return l;
+            return clean(std::move(*l));
         if (auto l = fromTags(audio))
-            return l;
+            return clean(std::move(*l));
     }
     catch (const std::exception &e)
     {
