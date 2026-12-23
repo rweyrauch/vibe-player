@@ -1,5 +1,6 @@
 #include "metadata_cache.h"
 
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <filesystem>
@@ -11,10 +12,17 @@ using json = nlohmann::json;
 
 // Bump when cached data changes meaning, so old caches are rebuilt.
 // 2: tags are stored as UTF-8 (version 1 dropped non-ASCII characters).
-static constexpr int CACHE_VERSION = 2;
+// 3: file_mtime is in nanoseconds (was seconds).
+static constexpr int CACHE_VERSION = 3;
+
+static std::string defaultCacheDir()
+{
+    const char *home = std::getenv("HOME");
+    return std::string(home ? home : ".") + "/.cache/vibe-player";
+}
 
 MetadataCache::MetadataCache(const std::string &cache_dir)
-    : cache_dir_(cache_dir.empty() ? std::string(getenv("HOME")) + "/.cache/vibe-player" : cache_dir)
+    : cache_dir_(cache_dir.empty() ? defaultCacheDir() : cache_dir)
 {
     ensureCacheDirectoryExists();
 }
@@ -129,14 +137,26 @@ bool MetadataCache::save(const std::string &library_path, const std::vector<Trac
         }
         cache_json["tracks"] = tracks_json;
 
-        std::ofstream file(cache_path);
-        if (!file.is_open())
+        // Write to a temporary file and rename it into place, so an interrupted
+        // write can't leave a truncated cache behind
+        const std::string temp_path = cache_path + ".tmp";
         {
-            std::cerr << "Error: Could not write cache file: " << cache_path << std::endl;
-            return false;
+            std::ofstream file(temp_path);
+            if (!file.is_open())
+            {
+                std::cerr << "Error: Could not write cache file: " << temp_path << std::endl;
+                return false;
+            }
+            file << cache_json.dump(2);
+            if (!file.flush())
+            {
+                std::cerr << "Error: Could not write cache file: " << temp_path << std::endl;
+                file.close();
+                fs::remove(temp_path);
+                return false;
+            }
         }
-
-        file << cache_json.dump(2);
+        fs::rename(temp_path, cache_path);
         return true;
     }
     catch (const std::exception &e)
@@ -144,37 +164,6 @@ bool MetadataCache::save(const std::string &library_path, const std::vector<Trac
         std::cerr << "Error writing cache: " << e.what() << std::endl;
         return false;
     }
-}
-
-bool MetadataCache::isValid(const std::string &library_path,
-                            const std::vector<TrackMetadata> &cached_tracks)
-{
-    namespace fs = std::filesystem;
-
-    // Quick check: verify a sample of files still exist with same mtime
-    size_t sample_size = std::min(cached_tracks.size(), size_t(10));
-
-    for (size_t i = 0; i < sample_size; i++)
-    {
-        size_t idx = (i * cached_tracks.size()) / sample_size;
-        if (idx >= cached_tracks.size())
-            continue;
-
-        const auto &track = cached_tracks[idx];
-
-        if (!fs::exists(track.filepath))
-        {
-            return false;
-        }
-
-        int64_t current_mtime = MetadataExtractor::getFileModificationTime(track.filepath);
-        if (current_mtime != track.file_mtime)
-        {
-            return false;
-        }
-    }
-
-    return true;
 }
 
 void MetadataCache::clear(const std::string &library_path)

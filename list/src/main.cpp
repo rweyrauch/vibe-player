@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <iostream>
+#include <optional>
 #include <random>
 #include <string>
 #include <vector>
@@ -67,22 +68,28 @@ std::vector<TrackMetadata> GetLibraryMetadata(
 {
     MetadataCache cache;
 
+    // The cache is refreshed on every run: the library is walked again, and only
+    // files that are new or whose modification time changed have their tags read
+    std::optional<std::vector<TrackMetadata>> cached;
     if (!force_rescan)
     {
-        auto cached = cache.load(library_path);
-        if (cached && cache.isValid(library_path, *cached))
-        {
-            spdlog::info("Using cached metadata ({} tracks)", cached->size());
-            return *cached;
-        }
+        cached = cache.load(library_path);
     }
 
-    spdlog::info("Scanning library and extracting metadata...");
-    auto metadata = MetadataExtractor::extractFromDirectory(library_path, true, verbose);
+    if (cached)
+        spdlog::info("Refreshing cached metadata ({} tracks)...", cached->size());
+    else
+        spdlog::info("Scanning library and extracting metadata...");
+    size_t reused = 0;
+    auto metadata = MetadataExtractor::extractFromDirectory(library_path, true, verbose,
+                                                            cached ? &*cached : nullptr, &reused);
 
-    spdlog::info("Extracted metadata for {} tracks", metadata.size());
+    spdlog::info("Library has {} tracks ({} from cache, {} read)", metadata.size(), reused,
+                 metadata.size() - reused);
 
-    if (!cache.save(library_path, metadata))
+    // Every entry came from the cache and none were dropped: nothing to write
+    const bool unchanged = cached && reused == metadata.size() && cached->size() == metadata.size();
+    if (!unchanged && !cache.save(library_path, metadata))
     {
         spdlog::warn("Failed to save metadata cache");
     }

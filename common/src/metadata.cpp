@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <unordered_map>
 #include <iostream>
 #include <sys/stat.h>
 
@@ -308,11 +309,28 @@ std::optional<TrackMetadata> MetadataExtractor::extract(const std::string &filep
 std::vector<TrackMetadata> MetadataExtractor::extractFromDirectory(
     const std::string &directory_path,
     bool recursive,
-    bool verbose)
+    bool verbose,
+    const std::vector<TrackMetadata> *previous,
+    size_t *reused)
 {
     namespace fs = std::filesystem;
 
     std::vector<TrackMetadata> results;
+    if (reused)
+    {
+        *reused = 0;
+    }
+
+    // Earlier entries by path, for reuse when a file hasn't changed
+    std::unordered_map<std::string, const TrackMetadata *> earlier;
+    if (previous)
+    {
+        earlier.reserve(previous->size());
+        for (const auto &track : *previous)
+        {
+            earlier.emplace(track.filepath, &track);
+        }
+    }
     const std::vector<std::string> valid_extensions = {".wav", ".mp3", ".flac", ".ogg"};
 
     std::error_code ec;
@@ -348,9 +366,24 @@ std::vector<TrackMetadata> MetadataExtractor::extractFromDirectory(
             return;
         }
 
+        const std::string path = entry.path().string();
+        if (!earlier.empty())
+        {
+            auto found = earlier.find(sanitizeUtf8(path));
+            if (found != earlier.end() && found->second->file_mtime == getFileModificationTime(path))
+            {
+                results.push_back(*found->second);
+                if (reused)
+                {
+                    ++*reused;
+                }
+                return;
+            }
+        }
+
         try
         {
-            auto metadata = extract(entry.path().string(), verbose);
+            auto metadata = extract(path, verbose);
             if (metadata)
             {
                 results.push_back(*metadata);
@@ -358,7 +391,7 @@ std::vector<TrackMetadata> MetadataExtractor::extractFromDirectory(
         }
         catch (const std::exception &e)
         {
-            spdlog::warn("Skipping {}: {}", entry.path().string(), e.what());
+            spdlog::warn("Skipping {}: {}", path, e.what());
         }
     };
 
@@ -404,7 +437,7 @@ int64_t MetadataExtractor::getFileModificationTime(const std::string &filepath)
     struct stat st;
     if (stat(filepath.c_str(), &st) == 0)
     {
-        return static_cast<int64_t>(st.st_mtime);
+        return static_cast<int64_t>(st.st_mtim.tv_sec) * 1000000000 + st.st_mtim.tv_nsec;
     }
     return 0;
 }
