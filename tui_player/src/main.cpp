@@ -10,7 +10,10 @@
 #include "lyrics.h"
 
 #include <csignal>
+#include <cerrno>
+#include <cstdlib>
 #include <cstring>
+#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -207,8 +210,9 @@ void InitializeLogger(bool verbose)
     }
 }
 
-// Extract album art from audio file and save to temporary file
-std::string ExtractAlbumArt(const std::string &filepath)
+// Loads the album art embedded in an audio file; nullptr if there is none or it
+// can't be loaded. The caller owns the result (ncvisual_destroy).
+struct ncvisual *LoadAlbumArt(const std::string &filepath)
 {
     namespace fs = std::filesystem;
     std::string ext = fs::path(filepath).extension().string();
@@ -286,10 +290,10 @@ std::string ExtractAlbumArt(const std::string &filepath)
         }
     }
 
-    // If no album art found, return empty string
+    // No album art
     if (image_data.empty())
     {
-        return "";
+        return nullptr;
     }
 
     // Determine file extension from MIME type
@@ -299,23 +303,67 @@ std::string ExtractAlbumArt(const std::string &filepath)
         file_ext = ".png";
     }
 
-    // Save to temporary file
+    // Notcurses only loads images from files, so write the image to a temporary
+    // file with a unique name (so several tui-player instances can't overwrite
+    // each other's), load it, and delete it again straight away
     std::string home = std::getenv("HOME") ? std::getenv("HOME") : ".";
-    fs::path temp_path = fs::path(home) / ".cache" / "tui-player" / ("album_art" + file_ext);
+    fs::path temp_dir = fs::path(home) / ".cache" / "tui-player";
+    std::error_code ec;
+    fs::create_directories(temp_dir, ec);
 
-    try
+    std::string temp_path = (temp_dir / ("album_art_XXXXXX" + file_ext)).string();
+    int fd = mkstemps(temp_path.data(), static_cast<int>(file_ext.size()));
+    if (fd < 0)
     {
-        std::ofstream out(temp_path, std::ios::binary);
-        out.write(reinterpret_cast<const char*>(image_data.data()), image_data.size());
-        out.close();
-
-        spdlog::debug("Extracted album art to: {}", temp_path.string());
-        return temp_path.string();
+        spdlog::error("Failed to create album art file in {}: {}", temp_dir.string(), std::strerror(errno));
+        return nullptr;
     }
-    catch (const std::exception &e)
+
+    bool written = true;
+    const unsigned char *data = image_data.data();
+    size_t remaining = image_data.size();
+    while (remaining > 0)
     {
-        spdlog::error("Failed to save album art: {}", e.what());
-        return "";
+        ssize_t n = ::write(fd, data, remaining);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0)
+        {
+            written = false;
+            break;
+        }
+        data += n;
+        remaining -= static_cast<size_t>(n);
+    }
+    ::close(fd);
+
+    struct ncvisual *visual = nullptr;
+    if (!written)
+    {
+        spdlog::error("Failed to write album art to {}: {}", temp_path, std::strerror(errno));
+    }
+    else
+    {
+        visual = ncvisual_from_file(temp_path.c_str());
+        if (!visual)
+        {
+            spdlog::warn("Failed to load album art for {}", filepath);
+        }
+    }
+
+    fs::remove(temp_path, ec);
+    return visual;
+}
+
+// Removes the shared album_art.jpg/.png that older versions left in the cache
+void RemoveLegacyAlbumArtFiles()
+{
+    namespace fs = std::filesystem;
+    std::string home = std::getenv("HOME") ? std::getenv("HOME") : ".";
+    std::error_code ec;
+    for (const char *name : {"album_art.jpg", "album_art.png"})
+    {
+        fs::remove(fs::path(home) / ".cache" / "tui-player" / name, ec);
     }
 }
 
@@ -1568,20 +1616,9 @@ int main(int argc, char *argv[])
 
     // Extract album art for first track before creating planes
     size_t current_track_index = playlist.currentIndex();
-    std::string art_path = ExtractAlbumArt(playlist.current().filepath);
-    spdlog::info("Album art extraction result: {}", art_path.empty() ? "none" : art_path);
-    if (!art_path.empty())
-    {
-        planes.album_art_visual = ncvisual_from_file(art_path.c_str());
-        if (!planes.album_art_visual)
-        {
-            spdlog::warn("Failed to load album art from: {}", art_path);
-        }
-        else
-        {
-            spdlog::info("Successfully loaded album art visual");
-        }
-    }
+    RemoveLegacyAlbumArtFiles();
+    planes.album_art_visual = LoadAlbumArt(playlist.current().filepath);
+    spdlog::info("Album art: {}", planes.album_art_visual ? "loaded" : "none");
 
     // Lyrics for the current track, from a .lrc file or the file's tags
     std::optional<Lyrics> lyrics = LoadLyrics(playlist.current().filepath);
@@ -1651,15 +1688,7 @@ int main(int argc, char *argv[])
             }
 
             // Extract and load new album art
-            art_path = ExtractAlbumArt(playlist.current().filepath);
-            if (!art_path.empty())
-            {
-                planes.album_art_visual = ncvisual_from_file(art_path.c_str());
-                if (!planes.album_art_visual)
-                {
-                    spdlog::warn("Failed to load album art from: {}", art_path);
-                }
-            }
+            planes.album_art_visual = LoadAlbumArt(playlist.current().filepath);
 
             lyrics = LoadLyrics(playlist.current().filepath);
             spdlog::info("Lyrics: {}", lyrics ? lyrics->source : "none");
