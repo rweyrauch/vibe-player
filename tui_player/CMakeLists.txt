@@ -9,7 +9,7 @@ target_link_libraries(tui-player
     cxxopts::cxxopts
     nlohmann_json::nlohmann_json
     spdlog::spdlog
-    notcurses
+    notcurses-static
     tag
     Threads::Threads
     m
