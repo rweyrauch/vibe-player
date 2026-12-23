@@ -8,6 +8,7 @@
 
 #include "ai_backend_llamacpp.h"
 #include "ai_prompt_builder.h"
+#include "text_util.h"
 
 #include <llama.h>
 #include <spdlog/spdlog.h>
@@ -15,6 +16,61 @@
 #include <filesystem>
 #include <algorithm>
 #include <cstring>
+#include <mutex>
+
+namespace
+{
+// llama.cpp and ggml log every step of loading a model (over a thousand lines)
+// to stderr unless given a handler. Send their messages to our log instead:
+// errors also go to stderr, warnings to the log, and the rest to the log only
+// with --verbose. Messages can arrive in pieces (GGML_LOG_LEVEL_CONT), so
+// collect them into whole lines first.
+std::mutex g_llama_log_mutex;
+std::string g_llama_log_line;
+ggml_log_level g_llama_log_level = GGML_LOG_LEVEL_INFO;
+
+void EmitLlamaLogLine(ggml_log_level level, const std::string &line)
+{
+    if (line.find_first_not_of(" \t\r.") == std::string::npos)
+    {
+        return; // blank lines and the progress dots printed while loading
+    }
+    switch (level)
+    {
+    case GGML_LOG_LEVEL_ERROR:
+        spdlog::error("llama.cpp: {}", line);
+        std::cerr << "llama.cpp: " << SafeText(line) << std::endl;
+        break;
+    case GGML_LOG_LEVEL_WARN:
+        spdlog::warn("llama.cpp: {}", line);
+        break;
+    default:
+        spdlog::debug("llama.cpp: {}", line);
+        break;
+    }
+}
+
+void LlamaLogCallback(ggml_log_level level, const char *text, void * /*user_data*/)
+{
+    std::lock_guard<std::mutex> lock(g_llama_log_mutex);
+    if (level != GGML_LOG_LEVEL_CONT)
+    {
+        if (!g_llama_log_line.empty())
+        {
+            EmitLlamaLogLine(g_llama_log_level, g_llama_log_line);
+            g_llama_log_line.clear();
+        }
+        g_llama_log_level = level;
+    }
+    g_llama_log_line += text ? text : "";
+    size_t newline;
+    while ((newline = g_llama_log_line.find('\n')) != std::string::npos)
+    {
+        EmitLlamaLogLine(g_llama_log_level, g_llama_log_line.substr(0, newline));
+        g_llama_log_line.erase(0, newline + 1);
+    }
+}
+} // namespace
 
 LlamaCppBackend::LlamaCppBackend(const std::string &model_path)
     : model_path_(model_path)
@@ -56,7 +112,8 @@ bool LlamaCppBackend::initializeModel()
     spdlog::info("Initializing llama.cpp backend");
     spdlog::debug("Loading model from: {}", model_path_);
 
-    // Initialize llama backend
+    // Route llama.cpp's and ggml's logging through spdlog, then initialize
+    llama_log_set(LlamaLogCallback, nullptr);
     llama_backend_init();
 
     // Load model
@@ -355,15 +412,8 @@ std::optional<std::vector<std::string>> LlamaCppBackend::generate(
         logger->flush();
     }
 
-    // Show progress message
-    if (stream_callback)
-    {
-        std::cerr << "Generating playlist";
-    }
-    else
-    {
-        std::cout << "Generating AI playlist..." << std::endl;
-    }
+    // Show progress on stderr: stdout carries the playlist
+    std::cerr << "Generating playlist with llama.cpp..." << std::endl;
 
     // Generate text with streaming
     spdlog::debug("About to call generateText()");
