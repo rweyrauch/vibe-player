@@ -43,6 +43,11 @@ public:
     // Drops out-of-range and duplicate indices, keeping the first occurrence.
     static std::vector<std::string> parsePlaylistIndices(const std::string &response_text, size_t library_size);
 
+    // A one-line description of an API error response for the terminal: the
+    // "error.message" both Anthropic and OpenAI send, made safe to print and
+    // shortened; empty if the body has none. Log the full body separately.
+    static std::string describeApiError(const std::string &response_body);
+
     // --- Prompt-only backends (llama.cpp) ---
 
     // Build prompt and return sampled indices

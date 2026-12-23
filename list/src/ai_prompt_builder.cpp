@@ -7,6 +7,7 @@
  */
 
 #include "ai_prompt_builder.h"
+#include "text_util.h"
 
 #include <algorithm>
 #include <numeric>
@@ -17,6 +18,7 @@
 #include <unordered_set>
 #include <cctype>
 #include <cstdint>
+#include <spdlog/spdlog.h>
 
 using json = nlohmann::json;
 
@@ -364,6 +366,28 @@ bool ExtractIndexArray(const std::string &text, json &out)
 }
 } // namespace
 
+std::string AIPromptBuilder::describeApiError(const std::string &response_body)
+{
+    constexpr size_t kMaxLength = 300;
+    json body = json::parse(response_body, nullptr, /*allow_exceptions=*/false);
+    if (!body.is_object() || !body.contains("error") || !body["error"].is_object() ||
+        !body["error"].contains("message") || !body["error"]["message"].is_string())
+    {
+        return "";
+    }
+    std::string message = SafeText(body["error"]["message"].get<std::string>());
+    if (message.size() > kMaxLength)
+    {
+        size_t cut = kMaxLength;
+        while (cut > 0 && (static_cast<unsigned char>(message[cut]) & 0xC0) == 0x80)
+        {
+            --cut; // don't split a UTF-8 character
+        }
+        message = message.substr(0, cut) + "...";
+    }
+    return message;
+}
+
 std::vector<std::string> AIPromptBuilder::parseJsonResponse(
     const std::string &response_text,
     const std::vector<size_t> &sampled_indices)
@@ -374,8 +398,10 @@ std::vector<std::string> AIPromptBuilder::parseJsonResponse(
         json song_indices;
         if (!ExtractIndexArray(response_text, song_indices))
         {
-            std::cerr << "Error: Could not find a JSON array of song numbers in response" << std::endl;
-            std::cerr << "Response: " << response_text << std::endl;
+            // The reply can be long (up to the token limit): keep it in the
+            // log, not on the terminal
+            spdlog::error("No JSON array of song numbers in the model's reply:\n{}", response_text);
+            std::cerr << "Error: The model's reply has no list of song numbers (full reply in ~/.cache/vibe-playlist/vibe-playlist.log)" << std::endl;
             return {};
         }
 

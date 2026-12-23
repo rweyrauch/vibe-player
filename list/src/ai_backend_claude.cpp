@@ -155,8 +155,10 @@ std::optional<std::vector<std::string>> ClaudeBackend::generate(
                 spdlog::error("Claude API returned status {}", response->status);
                 std::cerr << "Error: Claude API returned status " << response->status << std::endl;
                 if (response->status >= 400) {
-                    spdlog::debug("Error response: {}", response->body);
-                    std::cerr << "Response: " << response->body << std::endl;
+                    spdlog::error("Error response: {}", response->body);
+                    const std::string reason = AIPromptBuilder::describeApiError(response->body);
+                    if (!reason.empty())
+                        std::cerr << "Error: " << reason << std::endl;
                 }
             } else {
                 spdlog::error("Failed to connect to Claude API");
@@ -237,8 +239,8 @@ std::optional<std::vector<std::string>> ClaudeBackend::generate(
                 return playlist;
             }
 
-            spdlog::error("Could not extract playlist from final response");
-            std::cerr << "Error: Could not parse playlist from response" << std::endl;
+            spdlog::error("Could not extract playlist from final response:\n{}", text_content);
+            std::cerr << "Error: Could not parse playlist from response (full reply in ~/.cache/vibe-playlist/vibe-playlist.log)" << std::endl;
             return std::nullopt;
 
         } else if (stop_reason == "max_tokens") {

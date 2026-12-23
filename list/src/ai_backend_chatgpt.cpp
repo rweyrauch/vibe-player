@@ -159,8 +159,10 @@ std::optional<std::vector<std::string>> ChatGPTBackend::generate(
                 std::cerr << "Error: OpenAI API returned status " << response->status << std::endl;
                 if (response->status >= 400)
                 {
-                    spdlog::debug("Error response: {}", response->body);
-                    std::cerr << "Response: " << response->body << std::endl;
+                    spdlog::error("Error response: {}", response->body);
+                    const std::string reason = AIPromptBuilder::describeApiError(response->body);
+                    if (!reason.empty())
+                        std::cerr << "Error: " << reason << std::endl;
                 }
             }
             else
@@ -262,8 +264,8 @@ std::optional<std::vector<std::string>> ChatGPTBackend::generate(
             return playlist;
         }
 
-        spdlog::error("Could not extract playlist from final response");
-        std::cerr << "Error: Could not parse playlist from response" << std::endl;
+        spdlog::error("Could not extract playlist from final response:\n{}", final_text);
+        std::cerr << "Error: Could not parse playlist from response (full reply in ~/.cache/vibe-playlist/vibe-playlist.log)" << std::endl;
         return std::nullopt;
     }
 
