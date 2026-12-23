@@ -1,0 +1,104 @@
+# Builds vibe-player and runs the unit and command-line tests, once in a
+# Release build and once with AddressSanitizer and UBSan.
+
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Release
+            id: release
+            build_type: Release
+            sanitize: "OFF"
+          - name: ASan + UBSan
+            id: sanitize
+            build_type: RelWithDebInfo
+            sanitize: "ON"
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
+      SANITIZER_LOGS: ${{ github.workspace }}/sanitizer-logs
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build ccache pkg-config \
+            libavcodec-dev libavdevice-dev libavformat-dev libavutil-dev libswscale-dev \
+            libunistring-dev libncurses-dev zlib1g-dev libssl-dev
+
+      - name: Restore the compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.id }}-${{ github.sha }}
+          restore-keys: ccache-${{ matrix.id }}-
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
+            -DVIBE_PLAYER_SANITIZE=${{ matrix.sanitize }} \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build
+        run: |
+          cmake --build build
+          ccache --show-stats
+
+      # Sanitizer reports go to files as well as failing the test, because some
+      # command-line tests expect a nonzero exit status and could hide a crash.
+      - name: Unit tests
+        working-directory: build
+        env:
+          ASAN_OPTIONS: detect_leaks=1:log_path=${{ env.SANITIZER_LOGS }}/asan
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1:log_path=${{ env.SANITIZER_LOGS }}/ubsan
+        run: |
+          mkdir -p "$SANITIZER_LOGS"
+          ctest -L unit --output-on-failure -j "$(nproc)"
+
+      # One at a time: the keyboard tests type with fixed delays.
+      - name: Command-line tests
+        working-directory: build
+        env:
+          ASAN_OPTIONS: detect_leaks=1:log_path=${{ env.SANITIZER_LOGS }}/asan
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1:log_path=${{ env.SANITIZER_LOGS }}/ubsan
+        run: ctest -L cli --output-on-failure
+
+      - name: Check for sanitizer reports
+        if: matrix.sanitize == 'ON' && !cancelled()
+        run: |
+          mkdir -p "$SANITIZER_LOGS"
+          mapfile -t reports < <(grep -l -E 'ERROR: [A-Za-z]+Sanitizer|Sanitizer: CHECK failed|runtime error:' -r "$SANITIZER_LOGS" || true)
+          if (( ${#reports[@]} )); then
+            for report in "${reports[@]}"; do
+              echo "::group::$report"
+              cat "$report"
+              echo "::endgroup::"
+            done
+            echo "::error::The sanitizers reported ${#reports[@]} problem(s)"
+            exit 1
+          fi
+          echo "No sanitizer reports"

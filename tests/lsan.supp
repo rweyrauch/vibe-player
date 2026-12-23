@@ -1,0 +1,9 @@
+# LeakSanitizer suppressions for the sanitizer build (-DVIBE_PLAYER_SANITIZE=ON).
+#
+# miniaudio tries each audio backend in turn, loading its library with
+# dlopen and closing it again when the backend isn't available. JACK's
+# library leaks a few bytes in its constructors, and since it is unloaded
+# before the leak check, the report can't name it. _dl_catch_exception is on
+# the stack only while dlopen runs a library's constructors, so this covers
+# leaks made there and nothing in our own code.
+leak:_dl_catch_exception

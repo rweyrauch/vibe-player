@@ -9,6 +9,13 @@ When you change the version, also add an entry to
 installs that file as its changelog, and CMake stops if its top entry doesn't
 match the version in `CMakeLists.txt`.
 
+## [Unreleased]
+
+### Added
+
+- GitHub Actions runs the tests on every pull request and push to `main`, in
+  a Release build and with AddressSanitizer and UBSan.
+
 ## [1.0.0] - 2026-12-23
 
 The first packaged release.
@@ -81,4 +88,5 @@ The first packaged release.
   log messages are removed before they are shown. Invalid UTF-8, including
   encoded surrogates, is replaced.
 
+[Unreleased]: https://github.com/rweyrauch/vibe-player/compare/v1.0.0...HEAD
 [1.0.0]: https://github.com/rweyrauch/vibe-player/releases/tag/v1.0.0
