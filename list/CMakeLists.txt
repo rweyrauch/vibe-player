@@ -26,4 +26,4 @@ target_link_libraries(vibe-playlist
 )
 
 # Installation
-install(TARGETS vibe-playlist DESTINATION bin)
+install(TARGETS vibe-playlist DESTINATION bin COMPONENT vibe-player)

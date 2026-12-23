@@ -16,4 +16,4 @@ target_link_libraries(tui-player
 )
 
 # Installation
-install(TARGETS tui-player DESTINATION bin)
+install(TARGETS tui-player DESTINATION bin COMPONENT vibe-player)

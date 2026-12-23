@@ -14,4 +14,4 @@ target_link_libraries(vibe-player
 )
 
 # Installation
-install(TARGETS vibe-player DESTINATION bin)
+install(TARGETS vibe-player DESTINATION bin COMPONENT vibe-player)
