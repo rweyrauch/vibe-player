@@ -112,22 +112,23 @@ static int Run(int argc, char *argv[])
     options.add_options()
         ("d,directory", "Generate playlist from directory", cxxopts::value<std::string>())
         ("f,file", "Generate playlist from single file", cxxopts::value<std::string>())
+        ("input", "Audio file (same as --file)", cxxopts::value<std::string>())
         ("l,library", "Music library path for AI playlist generation", cxxopts::value<std::string>())
         ("p,prompt", "Generate AI playlist from description", cxxopts::value<std::string>())
-        ("ai-backend", "AI backend: 'claude', 'chatgpt', 'llamacpp', or 'keyword' (default: claude)", cxxopts::value<std::string>()->default_value("claude"))
-        ("claude-model", "Claude model preset: 'fast' (Haiku), 'balanced' (Sonnet), 'best' (Opus) or full model ID (default: fast)", cxxopts::value<std::string>()->default_value("fast"))
-        ("chatgpt-model", "ChatGPT model preset: 'fast' (GPT-6.1 Terra), 'balanced' (GPT-6.2 Sol), 'best' (GPT-6.3 Astra) or full model ID (default: fast)", cxxopts::value<std::string>()->default_value("fast"))
+        ("ai-backend", "AI backend: 'claude', 'chatgpt', 'llamacpp' or 'keyword'", cxxopts::value<std::string>()->default_value("claude"))
+        ("claude-model", "Claude model preset: 'fast' (Haiku), 'balanced' (Sonnet), 'best' (Opus) or full model ID", cxxopts::value<std::string>()->default_value("fast"))
+        ("chatgpt-model", "ChatGPT model preset: 'fast' (GPT-6.1 Terra), 'balanced' (GPT-6.2 Sol), 'best' (GPT-6.3 Astra) or full model ID", cxxopts::value<std::string>()->default_value("fast"))
         ("ai-model", "Path to GGUF model file (required for llamacpp backend)", cxxopts::value<std::string>())
-        ("ai-context-size", "Context size for llama.cpp (default: 4096)", cxxopts::value<int>()->default_value("4096"))
-        ("ai-threads", "Number of threads for llama.cpp (default: 4)", cxxopts::value<int>()->default_value("4"))
+        ("ai-context-size", "Context size for llama.cpp", cxxopts::value<int>()->default_value("4096"))
+        ("ai-threads", "Number of threads for llama.cpp", cxxopts::value<int>()->default_value("4"))
         ("force-scan", "Force rescan library metadata (ignore cache)")
         ("verbose", "Display AI prompts and debug information")
         ("s,shuffle", "Shuffle playlist")
-        ("save", "Save playlist to file (default: output to stdout)", cxxopts::value<std::string>())
+        ("save", "Save playlist to file instead of stdout (.m3u or .m3u8 for M3U, otherwise one path per line)", cxxopts::value<std::string>())
         ("h,help", "Print usage");
     // clang-format on
 
-    options.parse_positional({"file"});
+    options.parse_positional({"input"});
     options.positional_help("<audio_file>");
 
     cxxopts::ParseResult result;
@@ -343,10 +344,10 @@ static int Run(int argc, char *argv[])
 
         spdlog::info("Found {} audio file(s) in directory", playlist_tracks.size());
     }
-    else if (result.count("file"))
+    else if (result.count("file") || result.count("input"))
     {
-        // Single file mode
-        std::string file_path = result["file"].as<std::string>();
+        // Single file mode: --file, or a file named without an option
+        std::string file_path = result[result.count("file") ? "file" : "input"].as<std::string>();
 
         // Extract metadata for the single file
         auto metadata = MetadataExtractor::extract(file_path, verbose);
