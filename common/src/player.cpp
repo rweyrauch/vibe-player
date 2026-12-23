@@ -19,25 +19,39 @@ void AudioPlayer::DataCallback(ma_device *pDevice, void *pOutput, const void *pI
         return;
     }
 
+    const size_t bufferBytes = frameCount * ma_get_bytes_per_frame(pDevice->playback.format, pDevice->playback.channels);
+
     // If paused, output silence
     if (pPlayer->paused_)
     {
-        memset(pOutput, 0, frameCount * ma_get_bytes_per_frame(pDevice->playback.format, pDevice->playback.channels));
+        memset(pOutput, 0, bufferBytes);
+        return;
+    }
+
+    // The caller's thread holds the lock only briefly (to seek); never wait for it
+    // here, as blocking the audio thread causes dropouts. Skip this buffer instead.
+    std::unique_lock<std::mutex> lock(pPlayer->decoder_mutex_, std::try_to_lock);
+    if (!lock.owns_lock())
+    {
+        memset(pOutput, 0, bufferBytes);
         return;
     }
 
     // Decode frames with volume control
     ma_uint64 framesRead = 0;
     ma_decoder_read_pcm_frames(&pPlayer->decoder_, pOutput, frameCount, &framesRead);
+    pPlayer->position_frames_ += framesRead;
+    lock.unlock();
 
     // Apply volume
-    if (pPlayer->volume_ < 1.0f)
+    const float volume = pPlayer->volume_;
+    if (volume < 1.0f)
     {
         float *pSamples = (float *)pOutput;
         ma_uint64 sampleCount = framesRead * pDevice->playback.channels;
         for (ma_uint64 i = 0; i < sampleCount; ++i)
         {
-            pSamples[i] *= pPlayer->volume_;
+            pSamples[i] *= volume;
         }
     }
 
@@ -78,6 +92,8 @@ bool AudioPlayer::loadFile(const std::string &filename)
     }
 
     decoder_initialized_ = true;
+    sample_rate_ = decoder_.outputSampleRate;
+    position_frames_ = 0;
 
     // Get duration
     ma_uint64 lengthInFrames;
@@ -159,10 +175,15 @@ void AudioPlayer::stop()
             ma_device_stop(&device_);
         }
 
-        // Reset decoder to beginning
+        // Reset decoder to beginning (the device is stopped, but lock anyway so
+        // every decoder access from this thread follows the same rule)
         if (decoder_initialized_)
         {
-            ma_decoder_seek_to_pcm_frame(&decoder_, 0);
+            std::lock_guard<std::mutex> lock(decoder_mutex_);
+            if (ma_decoder_seek_to_pcm_frame(&decoder_, 0) == MA_SUCCESS)
+            {
+                position_frames_ = 0;
+            }
         }
 
         playing_ = false;
@@ -198,22 +219,14 @@ float AudioPlayer::getVolume() const
 
 int64_t AudioPlayer::getPosition() const
 {
-    if (!decoder_initialized_)
+    if (!decoder_initialized_ || sample_rate_ == 0)
     {
         return 0;
     }
 
-    // Get current cursor position from decoder
-    ma_uint64 currentFrame = 0;
-    ma_result result = ma_decoder_get_cursor_in_pcm_frames(&decoder_, &currentFrame);
-
-    if (result != MA_SUCCESS)
-    {
-        return 0;
-    }
-
-    // Convert frames to milliseconds
-    return static_cast<int64_t>((currentFrame * 1000) / decoder_.outputSampleRate);
+    // Read the position the audio thread keeps, rather than querying the decoder
+    // while the audio thread may be using it
+    return static_cast<int64_t>((position_frames_.load() * 1000) / sample_rate_);
 }
 
 int64_t AudioPlayer::getDuration() const
@@ -228,8 +241,16 @@ void AudioPlayer::seek(int64_t position)
         return;
     }
 
-    ma_uint64 targetFrame = static_cast<ma_uint64>(position / 1000) * decoder_.outputSampleRate;
-    ma_result result = ma_decoder_seek_to_pcm_frame(&decoder_, targetFrame);
+    ma_uint64 targetFrame = static_cast<ma_uint64>(position / 1000) * sample_rate_;
+    ma_result result;
+    {
+        std::lock_guard<std::mutex> lock(decoder_mutex_);
+        result = ma_decoder_seek_to_pcm_frame(&decoder_, targetFrame);
+        if (result == MA_SUCCESS)
+        {
+            position_frames_ = targetFrame;
+        }
+    }
 
     if (result != MA_SUCCESS)
     {
@@ -254,4 +275,6 @@ void AudioPlayer::cleanup()
     }
 
     duration_ms_ = 0;
+    sample_rate_ = 0;
+    position_frames_ = 0;
 }
