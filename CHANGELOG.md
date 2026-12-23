@@ -11,8 +11,11 @@ match the version in `CMakeLists.txt`.
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-23
+
 ### Added
 
+- `--version` option for vibe-playlist, vibe-player and tui-player.
 - GitHub Actions runs the tests on every pull request and push to `main`, in
   a Release build and with AddressSanitizer and UBSan.
 
@@ -112,5 +115,6 @@ The first packaged release.
   log messages are removed before they are shown. Invalid UTF-8, including
   encoded surrogates, is replaced.
 
-[Unreleased]: https://github.com/rweyrauch/vibe-player/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/rweyrauch/vibe-player/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/rweyrauch/vibe-player/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/rweyrauch/vibe-player/releases/tag/v1.0.0

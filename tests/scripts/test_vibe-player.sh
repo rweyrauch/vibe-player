@@ -53,7 +53,7 @@ have_script() {
 test_help_lists_every_option() {
     run "$VIBE_PLAYER" --help
     expect_rc 0
-    for option in --file --stdin --repeat --no-interactive --verbose --help; do
+    for option in --file --stdin --repeat --no-interactive --verbose --version --help; do
         expect_out_has "$option"
     done
 }
@@ -256,6 +256,12 @@ test_logs_go_to_the_cache_folder() {
     run --timeout 15 "$VIBE_PLAYER" --no-interactive --verbose --file m/one.wav
     expect_rc 0
     expect_true "log file" test -s "$HOME/.cache/vibe-player/vibe-player.log"
+}
+
+test_version_prints_project_version() {
+    run "$VIBE_PLAYER" --version
+    expect_rc 0
+    expect_out_eq "vibe-player $PROJECT_VERSION"
 }
 
 run_tests "$@"

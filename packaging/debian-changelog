@@ -1,3 +1,15 @@
+vibe-player (1.0.1) unstable; urgency=medium
+
+  * Fix "Illegal instruction" crash in vibe-playlist's llama.cpp backend on
+    CPUs without AVX-VNNI: build llama.cpp for x86-64-v3.
+  * Shorten and pad text by screen columns, so non-ASCII titles line up.
+  * Keep tui-player's playlist panel inside its border.
+  * Clamp numbers in AI tool calls and read Claude tool calls safely.
+  * Add a --version option to the three programs.
+  * See CHANGELOG.md in the source for the full list of changes.
+
+ -- Rick Weyrauch <rpweyrauch@gmail.com>  Wed, 23 Dec 2026 18:00:00 -0500
+
 vibe-player (1.0.0) unstable; urgency=medium
 
   * First packaged release: vibe-playlist, vibe-player and tui-player.

@@ -25,7 +25,7 @@ test_help_lists_every_option() {
     run "$VIBE_PLAYLIST" --help
     expect_rc 0
     for option in --directory --file --library --prompt --ai-backend --claude-model --chatgpt-model \
-        --ai-model --ai-context-size --ai-threads --force-scan --verbose --shuffle --save --help; do
+        --ai-model --ai-context-size --ai-threads --force-scan --verbose --version --shuffle --save --help; do
         expect_out_has "$option"
     done
     expect_out_lacks "(default: claude) (default: claude)"
@@ -299,6 +299,12 @@ test_logs_go_to_the_cache_folder() {
     run "$VIBE_PLAYLIST" --directory lib --verbose
     expect_rc 0
     expect_true "log file" test -s "$HOME/.cache/vibe-playlist/vibe-playlist.log"
+}
+
+test_version_prints_project_version() {
+    run "$VIBE_PLAYLIST" --version
+    expect_rc 0
+    expect_out_eq "vibe-playlist $PROJECT_VERSION"
 }
 
 run_tests "$@"
