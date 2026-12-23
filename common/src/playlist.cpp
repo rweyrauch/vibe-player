@@ -84,24 +84,45 @@ std::optional<Playlist> Playlist::fromPaths(const std::vector<std::string> &path
     return Playlist(paths, base_path);
 }
 
-std::optional<Playlist> Playlist::fromTextFile(const std::string &filepath)
+namespace
 {
-    std::ifstream file(filepath);
-    if (!file.is_open())
+// No real path is longer than this (PATH_MAX on Linux).
+constexpr size_t kMaxPathLength = 4096;
+
+// Text playlists never contain NUL bytes; audio and other binary files almost
+// always do within their first few bytes (WAV, MP3/ID3, FLAC and Ogg headers
+// all have them).
+bool LooksBinary(const std::string &content)
+{
+    return content.find('\0') != std::string::npos;
+}
+
+// How much of a playlist file is checked for binary data before the rest is
+// read, so a large audio file passed by mistake is not read into memory.
+constexpr size_t kBinaryProbeSize = 8192;
+} // namespace
+
+std::optional<Playlist> Playlist::fromText(const std::string &content,
+                                           const std::string &base_path,
+                                           const std::string &source_name)
+{
+    if (LooksBinary(content))
     {
-        std::cerr << "Error: Could not open playlist file: " << filepath << std::endl;
+        std::cerr << "Error: " << SafeText(source_name)
+                  << " is not a playlist: it contains binary data (is it an audio file?).\n"
+                  << "A playlist is a text file with one audio file path per line. "
+                  << "To play a single file, use --file <path>." << std::endl;
         return std::nullopt;
     }
 
     std::vector<std::string> paths;
+    std::istringstream stream(content);
     std::string line;
-
-    // Store base directory for relative path resolution
-    namespace fs = std::filesystem;
-    std::string base_dir = fs::path(filepath).parent_path().string();
-
-    while (std::getline(file, line))
+    size_t line_number = 0;
+    while (std::getline(stream, line))
     {
+        ++line_number;
+
         // Trim whitespace
         line.erase(0, line.find_first_not_of(" \t\r\n"));
         line.erase(line.find_last_not_of(" \t\r\n") + 1);
@@ -109,6 +130,14 @@ std::optional<Playlist> Playlist::fromTextFile(const std::string &filepath)
         // Skip empty lines and comments
         if (line.empty() || line[0] == '#')
         {
+            continue;
+        }
+
+        if (line.size() > kMaxPathLength)
+        {
+            std::cerr << "Warning: " << SafeText(source_name) << " line " << line_number
+                      << " is too long to be a file path (" << line.size()
+                      << " bytes); skipping it" << std::endl;
             continue;
         }
 
@@ -121,7 +150,33 @@ std::optional<Playlist> Playlist::fromTextFile(const std::string &filepath)
         return std::nullopt;
     }
 
-    return fromPaths(paths, base_dir);
+    return fromPaths(paths, base_path);
+}
+
+std::optional<Playlist> Playlist::fromTextFile(const std::string &filepath)
+{
+    std::ifstream file(filepath, std::ios::binary);
+    if (!file.is_open())
+    {
+        std::cerr << "Error: Could not open playlist file: " << SafeText(filepath) << std::endl;
+        return std::nullopt;
+    }
+
+    std::string content(kBinaryProbeSize, '\0');
+    file.read(content.data(), static_cast<std::streamsize>(content.size()));
+    content.resize(static_cast<size_t>(file.gcount()));
+    if (!LooksBinary(content))
+    {
+        std::stringstream rest;
+        rest << file.rdbuf();
+        content += rest.str();
+    }
+
+    // Store base directory for relative path resolution
+    namespace fs = std::filesystem;
+    std::string base_dir = fs::path(filepath).parent_path().string();
+
+    return fromText(content, base_dir, filepath);
 }
 
 std::optional<Playlist> Playlist::fromFile(const std::string &filepath)

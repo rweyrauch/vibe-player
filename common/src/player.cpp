@@ -7,6 +7,7 @@
 
 #define MINIAUDIO_IMPLEMENTATION
 #include "player.h"
+#include "text_util.h"
 
 #include <algorithm>
 #include <cmath>
@@ -91,7 +92,7 @@ bool AudioPlayer::loadFile(const std::string &filename)
 
     if (result != MA_SUCCESS)
     {
-        spdlog::error("Can't load audio file {}: {}", filename, ma_result_description(result));
+        spdlog::error("Can't load audio file {}: {}", SafeText(filename), ma_result_description(result));
         return false;
     }
 

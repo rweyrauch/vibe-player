@@ -4,6 +4,7 @@
  */
 
 #include "playback.h"
+#include "text_util.h"
 
 #include <spdlog/spdlog.h>
 
@@ -16,7 +17,8 @@ namespace
         {
             return true;
         }
-        spdlog::warn("Skipping unreadable track {}: {}", playlist.currentIndex() + 1, playlist.current().filepath);
+        spdlog::warn("Skipping unreadable track {}: {}", playlist.currentIndex() + 1,
+                     SafeText(playlist.current().filepath));
         if (skipped)
         {
             ++*skipped;

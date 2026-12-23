@@ -372,21 +372,7 @@ int main(int argc, char *argv[])
         // Read from stdin
         std::string content = readStdin();
 
-        // Text format - parse paths
-        std::vector<std::string> paths;
-        std::istringstream stream(content);
-        std::string line;
-        while (std::getline(stream, line))
-        {
-            // Trim whitespace
-            line.erase(0, line.find_first_not_of(" \t\r\n"));
-            line.erase(line.find_last_not_of(" \t\r\n") + 1);
-            if (!line.empty() && line[0] != '#')
-            {
-                paths.push_back(line);
-            }
-        }
-        playlist_opt = Playlist::fromPaths(paths);
+        playlist_opt = Playlist::fromText(content, "", "stdin");
 
         if (!playlist_opt)
         {
