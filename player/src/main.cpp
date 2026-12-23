@@ -363,6 +363,14 @@ int main(int argc, char *argv[])
     const bool interactive = result.count("no-interactive") == 0;
     const bool verbose = result.count("verbose") > 0;
 
+    // A playlist file, --stdin and --file each name what to play: refuse more
+    // than one rather than silently ignoring all but the first
+    if ((stdin_mode ? 1 : 0) + (file_mode ? 1 : 0) + (result.count("playlist") ? 1 : 0) > 1)
+    {
+        std::cerr << "Error: Give only one of a playlist file, --stdin or --file" << std::endl;
+        return EXIT_FAILURE;
+    }
+
     // Initialize logger
     InitializeLogger(verbose);
 

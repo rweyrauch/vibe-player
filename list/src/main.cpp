@@ -234,6 +234,16 @@ static int Run(int argc, char *argv[])
             LlamaConfig config;
             config.context_size = result["ai-context-size"].as<int>();
             config.threads = result["ai-threads"].as<int>();
+            if (config.context_size <= 0)
+            {
+                std::cerr << "Error: --ai-context-size must be a positive number of tokens" << std::endl;
+                return EXIT_FAILURE;
+            }
+            if (config.threads <= 0)
+            {
+                std::cerr << "Error: --ai-threads must be a positive number" << std::endl;
+                return EXIT_FAILURE;
+            }
             llamacpp_backend->setConfig(config);
 
             // Setup streaming callback for progress
