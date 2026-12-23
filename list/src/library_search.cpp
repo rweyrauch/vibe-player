@@ -1,3 +1,11 @@
+/*
+ * vibe-player
+ * list/src/library_search.cpp
+ *
+ * Copyright (c) 2025-2026 Rick Weyrauch
+ * SPDX-License-Identifier: MIT
+ */
+
 #include "library_search.h"
 #include <algorithm>
 #include <cctype>

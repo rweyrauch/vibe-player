@@ -1,3 +1,11 @@
+/*
+ * vibe-player
+ * list/src/ai_backend_claude.cpp
+ *
+ * Copyright (c) 2025-2026 Rick Weyrauch
+ * SPDX-License-Identifier: MIT
+ */
+
 #include "ai_backend_claude.h"
 #include "ai_prompt_builder.h"
 #include "library_search.h"

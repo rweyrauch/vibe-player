@@ -1,3 +1,11 @@
+/*
+ * vibe-player
+ * common/src/text_util.cpp
+ *
+ * Copyright (c) 2026 Rick Weyrauch
+ * SPDX-License-Identifier: MIT
+ */
+
 #include "text_util.h"
 
 // Removes invalid UTF-8 sequences and overlong encodings

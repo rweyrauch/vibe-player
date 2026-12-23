@@ -1,6 +1,9 @@
 /*
  * vibe-player
- * playback.cpp
+ * common/src/playback.cpp
+ *
+ * Copyright (c) 2026 Rick Weyrauch
+ * SPDX-License-Identifier: MIT
  */
 
 #include "playback.h"

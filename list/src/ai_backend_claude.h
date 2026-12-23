@@ -1,3 +1,11 @@
+/*
+ * vibe-player
+ * list/src/ai_backend_claude.h
+ *
+ * Copyright (c) 2025-2026 Rick Weyrauch
+ * SPDX-License-Identifier: MIT
+ */
+
 #ifndef AI_BACKEND_CLAUDE_H
 #define AI_BACKEND_CLAUDE_H
 

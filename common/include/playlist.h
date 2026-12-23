@@ -1,6 +1,9 @@
 /*
  * vibe-player
- * playlist.h
+ * common/include/playlist.h
+ *
+ * Copyright (c) 2025-2026 Rick Weyrauch
+ * SPDX-License-Identifier: MIT
  */
 
 #ifndef PLAYLIST_H

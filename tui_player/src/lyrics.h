@@ -1,9 +1,12 @@
 /*
  * vibe-player
- * lyrics.h
+ * tui_player/src/lyrics.h
  *
  * Lyrics for the track being played: LRC parsing and loading from local
  * sources (a .lrc file next to the track, or tags embedded in the file).
+ *
+ * Copyright (c) 2026 Rick Weyrauch
+ * SPDX-License-Identifier: MIT
  */
 
 #ifndef TUI_PLAYER_LYRICS_H

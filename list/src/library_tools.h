@@ -1,9 +1,12 @@
 /*
  * vibe-player
- * library_tools.h
+ * list/src/library_tools.h
  *
  * Library search tools shared by the tool-using AI backends (Claude, ChatGPT).
  * Definitions are provider-neutral; each backend wraps them in its API's format.
+ *
+ * Copyright (c) 2026 Rick Weyrauch
+ * SPDX-License-Identifier: MIT
  */
 
 #ifndef LIBRARY_TOOLS_H

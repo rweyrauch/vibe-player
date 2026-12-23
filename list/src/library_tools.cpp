@@ -1,6 +1,9 @@
 /*
  * vibe-player
- * library_tools.cpp
+ * list/src/library_tools.cpp
+ *
+ * Copyright (c) 2026 Rick Weyrauch
+ * SPDX-License-Identifier: MIT
  */
 
 #include "library_tools.h"

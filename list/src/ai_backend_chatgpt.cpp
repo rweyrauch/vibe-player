@@ -1,6 +1,9 @@
 /*
  * vibe-player
- * ai_backend_chatgpt.cpp
+ * list/src/ai_backend_chatgpt.cpp
+ *
+ * Copyright (c) 2025-2026 Rick Weyrauch
+ * SPDX-License-Identifier: MIT
  */
 
 #include "ai_backend_chatgpt.h"

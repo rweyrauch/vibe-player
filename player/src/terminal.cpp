@@ -1,6 +1,9 @@
 /*
  * vibe-player
- * terminal.cpp
+ * player/src/terminal.cpp
+ *
+ * Copyright (c) 2026 Rick Weyrauch
+ * SPDX-License-Identifier: MIT
  */
 
 #include "terminal.h"

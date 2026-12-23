@@ -1,3 +1,11 @@
+/*
+ * vibe-player
+ * common/src/metadata_cache.cpp
+ *
+ * Copyright (c) 2025-2026 Rick Weyrauch
+ * SPDX-License-Identifier: MIT
+ */
+
 #include "metadata_cache.h"
 
 #include <cstdlib>

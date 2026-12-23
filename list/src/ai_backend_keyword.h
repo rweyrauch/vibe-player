@@ -1,6 +1,9 @@
 /*
  * vibe-player
- * ai_backend_keyword.h
+ * list/src/ai_backend_keyword.h
+ *
+ * Copyright (c) 2025-2026 Rick Weyrauch
+ * SPDX-License-Identifier: MIT
  */
 
 #ifndef AI_BACKEND_KEYWORD_H

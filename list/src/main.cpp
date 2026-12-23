@@ -1,6 +1,9 @@
 /*
  * vibe-player
- * main.cpp
+ * list/src/main.cpp
+ *
+ * Copyright (c) 2025-2026 Rick Weyrauch
+ * SPDX-License-Identifier: MIT
  */
 
 #include "metadata.h"
