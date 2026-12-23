@@ -19,6 +19,12 @@ public:
     // Clear cache for a library path
     void clear(const std::string& library_path);
 
+    // The form of a library path used to name and check its cache, and to scan
+    // it: absolute, with ".", ".." and repeated separators removed, and no
+    // trailing separator, so "Music", "./Music/" and "/home/me/Music" are the
+    // same library. Lexical only: symlinks are not resolved.
+    static std::string normalizeLibraryPath(const std::string& library_path);
+
 private:
     std::string cache_dir_;
     std::string getCachePath(const std::string& library_path) const;

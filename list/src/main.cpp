@@ -69,12 +69,16 @@ std::vector<TrackMetadata> GetLibraryMetadata(
 {
     MetadataCache cache;
 
+    // Scan and cache under one spelling of the path, so "Music", "Music/" and
+    // "./Music" reuse the same cache entries
+    const std::string library_root = MetadataCache::normalizeLibraryPath(library_path);
+
     // The cache is refreshed on every run: the library is walked again, and only
     // files that are new or whose modification time changed have their tags read
     std::optional<std::vector<TrackMetadata>> cached;
     if (!force_rescan)
     {
-        cached = cache.load(library_path);
+        cached = cache.load(library_root);
     }
 
     if (cached)
@@ -82,7 +86,7 @@ std::vector<TrackMetadata> GetLibraryMetadata(
     else
         spdlog::info("Scanning library and extracting metadata...");
     size_t reused = 0;
-    auto metadata = MetadataExtractor::extractFromDirectory(library_path, true, verbose,
+    auto metadata = MetadataExtractor::extractFromDirectory(library_root, true, verbose,
                                                             cached ? &*cached : nullptr, &reused);
 
     spdlog::info("Library has {} tracks ({} from cache, {} read)", metadata.size(), reused,
@@ -90,7 +94,7 @@ std::vector<TrackMetadata> GetLibraryMetadata(
 
     // Every entry came from the cache and none were dropped: nothing to write
     const bool unchanged = cached && reused == metadata.size() && cached->size() == metadata.size();
-    if (!unchanged && !cache.save(library_path, metadata))
+    if (!unchanged && !cache.save(library_root, metadata))
     {
         spdlog::warn("Failed to save metadata cache");
     }
