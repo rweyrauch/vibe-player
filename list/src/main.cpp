@@ -13,6 +13,7 @@
 #include "ai_backend_keyword.h"
 
 #include <algorithm>
+#include <charconv>
 #include <filesystem>
 #include <iostream>
 #include <optional>
@@ -97,7 +98,7 @@ std::vector<TrackMetadata> GetLibraryMetadata(
     return metadata;
 }
 
-int main(int argc, char *argv[])
+static int Run(int argc, char *argv[])
 {
     // Parse command line arguments using cxxopts
     cxxopts::Options options("vibe-playlist",
@@ -303,11 +304,15 @@ int main(int argc, char *argv[])
         // Convert indices to track metadata
         for (const auto &idx_str : *track_indices)
         {
-            size_t idx = std::stoull(idx_str);
-            if (idx < library_metadata.size())
+            size_t idx = 0;
+            const char *end = idx_str.data() + idx_str.size();
+            auto [ptr, ec] = std::from_chars(idx_str.data(), end, idx);
+            if (ec != std::errc() || ptr != end || idx >= library_metadata.size())
             {
-                playlist_tracks.push_back(library_metadata[idx]);
+                spdlog::warn("Ignoring invalid track index from backend: '{}'", idx_str);
+                continue;
             }
+            playlist_tracks.push_back(library_metadata[idx]);
         }
 
         if (playlist_tracks.empty())
@@ -399,4 +404,25 @@ int main(int argc, char *argv[])
     }
 
     return EXIT_SUCCESS;
+}
+
+int main(int argc, char *argv[])
+{
+    // Report anything unexpected (filesystem, JSON, network, out of memory) as
+    // an error instead of letting std::terminate abort with a core dump
+    try
+    {
+        return Run(argc, argv);
+    }
+    catch (const std::exception &e)
+    {
+        std::cerr << "Error: " << e.what() << std::endl;
+        spdlog::critical("Unhandled exception: {}", e.what());
+    }
+    catch (...)
+    {
+        std::cerr << "Error: unknown exception" << std::endl;
+        spdlog::critical("Unhandled unknown exception");
+    }
+    return EXIT_FAILURE;
 }
