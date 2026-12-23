@@ -133,7 +133,10 @@ set(CPACK_GENERATOR "DEB")
 set(CPACK_PACKAGE_NAME "vibe-player")
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Vibe Player - AI-powered music player and playlist generator")
-set(CPACK_PACKAGE_DESCRIPTION "An AI-powered command-line music player and playlist generator. Features include AI playlist generation, playback controls, volume adjustment, seeking, and full library search.")
+# Lines of the long description stay under 80 columns, as Debian expects
+set(CPACK_PACKAGE_DESCRIPTION "An AI-powered command-line music player and playlist generator.
+Features include AI playlist generation, playback controls, volume
+adjustment, seeking, and full library search.")
 set(CPACK_PACKAGE_CONTACT "Rick Weyrauch <rpweyrauch@gmail.com>")
 set(CPACK_PACKAGE_VENDOR "Rick Weyrauch")
 
@@ -141,12 +144,24 @@ set(CPACK_PACKAGE_VENDOR "Rick Weyrauch")
 set(CPACK_DEBIAN_PACKAGE_MAINTAINER "Rick Weyrauch <rpweyrauch@gmail.com>")
 set(CPACK_DEBIAN_PACKAGE_SECTION "sound")
 set(CPACK_DEBIAN_PACKAGE_PRIORITY "optional")
-set(CPACK_DEBIAN_PACKAGE_DEPENDS "libssl3 (>= 3.0)")
-set(CPACK_DEBIAN_PACKAGE_HOMEPAGE "https://github.com/rpweyrauch/vibe-player")
+# Work out Depends from the shared libraries the programs actually link
+# (FFmpeg, OpenSSL, zstd and so on), using dpkg-shlibdeps
+set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+set(CPACK_DEBIAN_PACKAGE_HOMEPAGE "https://github.com/rweyrauch/vibe-player")
 set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+# Strip the programs, and give packaged directories the usual 0755 whatever
+# the umask of the user building the package
+set(CPACK_STRIP_FILES ON)
+set(CPACK_INSTALL_DEFAULT_DIRECTORY_PERMISSIONS
+    OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 
 # Package metadata
 set(CPACK_RESOURCE_FILE_README "${CMAKE_SOURCE_DIR}/README.md")
+
+# Package only this project's programs (install component "vibe-player"), not
+# what the fetched dependencies install: TagLib's and notcurses' headers,
+# libraries, CMake and pkg-config files, and taglib-config
+set(CPACK_INSTALL_CMAKE_PROJECTS "${CMAKE_BINARY_DIR};${PROJECT_NAME};vibe-player;/")
 
 include(CPack)
 
