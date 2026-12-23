@@ -54,7 +54,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 - A Unix-like system (Linux, macOS, BSD)
 - FFmpeg development libraries (libavformat, libavcodec, libavutil), for album art in tui-player
 
-CMake fetches the other dependencies: miniaudio, cxxopts, colors, TagLib, nlohmann/json, cpp-httplib, spdlog, notcurses, and llama.cpp.
+CMake fetches the other dependencies: miniaudio, cxxopts, TagLib, nlohmann/json, cpp-httplib, spdlog, notcurses, and llama.cpp.
 
 Installing FFmpeg:
 
@@ -467,7 +467,6 @@ vibe-player/
 - Logging: [spdlog](https://github.com/gabime/spdlog)
 - Local LLM: [llama.cpp](https://github.com/ggerganov/llama.cpp)
 - CLI parsing: [cxxopts](https://github.com/jarro2783/cxxopts)
-- Terminal output: [colors](https://github.com/ShakaUVM/colors) (vibe-player)
 - Terminal UI: [notcurses](https://github.com/dankamongmen/notcurses) (tui-player)
 - Album art decoding: FFmpeg (tui-player)
 
@@ -487,10 +486,7 @@ The programs are built with the libraries listed under [Libraries](#libraries), 
 | TagLib | LGPL 2.1 or MPL 1.1 |
 | nlohmann/json, cpp-httplib, spdlog, llama.cpp, cxxopts | MIT |
 | notcurses | Apache 2.0 |
-| colors | GPL 3.0 |
 | FFmpeg | LGPL 2.1 or later (GPL in some builds); linked as a shared library |
-
-colors is compiled into vibe-player, so a vibe-player binary you distribute falls under the GPL 3.0 as a whole. tui-player and vibe-playlist don't use it.
 
 ## Contributing
 

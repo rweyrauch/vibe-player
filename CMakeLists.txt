@@ -25,14 +25,6 @@ FetchContent_Declare(
     SOURCE_SUBDIR header-only-no-cmake
 )
 
-# Fetch colors library
-FetchContent_Declare(
-    colors
-    GIT_REPOSITORY https://github.com/ShakaUVM/colors.git
-    # No release tags upstream; pinned to a commit from 2026-10-10
-    GIT_TAG e49b8f50dcb61f463d9fa22122ce590bde855b03
-)
-
 # Fetch nlohmann/json library
 FetchContent_Declare(
     json
@@ -96,7 +88,7 @@ set(LLAMA_NATIVE OFF CACHE BOOL "" FORCE)
 set(LLAMA_AVX2 ON CACHE BOOL "" FORCE)
 set(LLAMA_FMA ON CACHE BOOL "" FORCE)
 
-FetchContent_MakeAvailable(cxxopts miniaudio colors json httplib spdlog notcurses taglib llama)
+FetchContent_MakeAvailable(cxxopts miniaudio json httplib spdlog notcurses taglib llama)
 
 # tui-player links notcurses statically, so it does not depend on the
 # libnotcurses*.so files in the build tree (they are found there through the
@@ -121,7 +113,6 @@ find_package(Threads REQUIRED)
 # Include directories
 include_directories(${miniaudio_SOURCE_DIR})
 include_directories(${miniaudio_SOURCE_DIR}/extras)
-include_directories(${colors_SOURCE_DIR})
 include_directories(${taglib_SOURCE_DIR}/taglib)
 include_directories(${taglib_SOURCE_DIR}/taglib/toolkit)
 include_directories(${taglib_SOURCE_DIR}/taglib/mpeg/id3v2)
