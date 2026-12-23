@@ -21,6 +21,20 @@ static std::string defaultCacheDir()
     return std::string(home ? home : ".") + "/.cache/vibe-player";
 }
 
+// Symlinks are deliberately not resolved: cached track paths keep the prefix
+// the library was scanned under, and the playlists written from them should
+// too.
+std::string MetadataCache::normalizeLibraryPath(const std::string &library_path)
+{
+    namespace fs = std::filesystem;
+    fs::path p = fs::absolute(library_path).lexically_normal();
+    if (p.has_relative_path() && !p.has_filename())
+    {
+        p = p.parent_path(); // drop the trailing separator
+    }
+    return p.string();
+}
+
 MetadataCache::MetadataCache(const std::string &cache_dir)
     : cache_dir_(cache_dir.empty() ? defaultCacheDir() : cache_dir)
 {
@@ -31,7 +45,7 @@ std::string MetadataCache::hashLibraryPath(const std::string &library_path) cons
 {
     // Simple hash function for library path (for cache filename)
     std::hash<std::string> hasher;
-    size_t hash = hasher(std::filesystem::absolute(library_path).string());
+    size_t hash = hasher(normalizeLibraryPath(library_path));
     std::ostringstream oss;
     oss << std::hex << hash;
     return oss.str();
@@ -89,7 +103,7 @@ std::optional<std::vector<TrackMetadata>> MetadataCache::load(const std::string 
 
         // Validate library path matches
         if (!cache_json.contains("library_path") ||
-            cache_json["library_path"] != fs::absolute(library_path).string())
+            cache_json["library_path"] != normalizeLibraryPath(library_path))
         {
             return std::nullopt;
         }
@@ -127,7 +141,7 @@ bool MetadataCache::save(const std::string &library_path, const std::vector<Trac
     {
         json cache_json;
         cache_json["version"] = CACHE_VERSION;
-        cache_json["library_path"] = fs::absolute(library_path).string();
+        cache_json["library_path"] = normalizeLibraryPath(library_path);
         cache_json["last_scan"] = std::time(nullptr);
 
         json tracks_json = json::array();
