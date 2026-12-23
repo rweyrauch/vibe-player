@@ -22,6 +22,12 @@ public:
     // Construction
     static std::optional<Playlist> fromFile(const std::string& filepath);
     static std::optional<Playlist> fromTextFile(const std::string& filepath);
+    // Parses playlist text: one path per line, blank lines and lines starting
+    // with '#' ignored. Rejects binary data (such as an audio file passed by
+    // mistake). source_name is used in error messages.
+    static std::optional<Playlist> fromText(const std::string& content,
+                                            const std::string& base_path,
+                                            const std::string& source_name);
     static std::optional<Playlist> fromPaths(const std::vector<std::string>& paths, const std::string& base_path = "");
     static Playlist fromTracks(const std::vector<TrackMetadata>& tracks);
 

@@ -302,9 +302,9 @@ std::optional<Lyrics> LoadLyrics(const std::string &audio_path)
     }
     catch (const std::exception &e)
     {
-        spdlog::warn("Lyrics: error reading {}: {}", audio_path, e.what());
+        spdlog::warn("Lyrics: error reading {}: {}", SafeText(audio_path), e.what());
     }
-    spdlog::debug("Lyrics: none found for {}", audio_path);
+    spdlog::debug("Lyrics: none found for {}", SafeText(audio_path));
     return std::nullopt;
 }
 

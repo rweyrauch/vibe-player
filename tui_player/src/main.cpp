@@ -8,6 +8,7 @@
 #include "playlist.h"
 #include "playback.h"
 #include "lyrics.h"
+#include "text_util.h"
 
 #include <csignal>
 #include <cerrno>
@@ -347,7 +348,7 @@ struct ncvisual *LoadAlbumArt(const std::string &filepath)
         visual = ncvisual_from_file(temp_path.c_str());
         if (!visual)
         {
-            spdlog::warn("Failed to load album art for {}", filepath);
+            spdlog::warn("Failed to load album art for {}", SafeText(filepath));
         }
     }
 
@@ -1379,21 +1380,7 @@ int main(int argc, char *argv[])
         // Read from stdin
         std::string content = readStdin();
 
-        // Text format - parse paths
-        std::vector<std::string> paths;
-        std::istringstream stream(content);
-        std::string line;
-        while (std::getline(stream, line))
-        {
-            // Trim whitespace
-            line.erase(0, line.find_first_not_of(" \t\r\n"));
-            line.erase(line.find_last_not_of(" \t\r\n") + 1);
-            if (!line.empty() && line[0] != '#')
-            {
-                paths.push_back(line);
-            }
-        }
-        playlist_opt = Playlist::fromPaths(paths);
+        playlist_opt = Playlist::fromText(content, "", "stdin");
 
         if (!playlist_opt)
         {

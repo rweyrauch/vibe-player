@@ -353,7 +353,7 @@ std::vector<TrackMetadata> MetadataExtractor::extractFromDirectory(
         }
         catch (const std::exception &e)
         {
-            spdlog::warn("Skipping {}: {}", path, e.what());
+            spdlog::warn("Skipping {}: {}", SafeText(path), e.what());
         }
     };
 
