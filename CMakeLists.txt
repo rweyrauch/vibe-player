@@ -153,6 +153,40 @@ set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_SOURCE_DIR}/LICENSE")
 # Debian packages carry their license as /usr/share/doc/<package>/copyright
 install(FILES LICENSE DESTINATION share/doc/vibe-player RENAME copyright COMPONENT vibe-player)
 
+# The package's changelog (Debian format) must describe this version
+set(DEBIAN_CHANGELOG "${CMAKE_SOURCE_DIR}/packaging/debian-changelog")
+file(STRINGS "${DEBIAN_CHANGELOG}" DEBIAN_CHANGELOG_TOP LIMIT_COUNT 1)
+if(NOT DEBIAN_CHANGELOG_TOP MATCHES "^vibe-player \\(${PROJECT_VERSION}\\) ")
+    message(FATAL_ERROR "The top entry of packaging/debian-changelog is not for version "
+                        "${PROJECT_VERSION}: add an entry for it, and one to CHANGELOG.md")
+endif()
+
+# Debian wants the changelog and the man pages compressed with gzip -9n (-n
+# leaves out the file name and time, so the package builds the same each time)
+find_program(GZIP_EXECUTABLE gzip REQUIRED)
+set(MAN_PAGES vibe-playlist.1 vibe-player.1 tui-player.1)
+set(COMPRESSED_DOCS)
+foreach(page IN LISTS MAN_PAGES)
+    list(APPEND COMPRESSED_DOCS "${CMAKE_BINARY_DIR}/man/${page}.gz")
+    add_custom_command(
+        OUTPUT "${CMAKE_BINARY_DIR}/man/${page}.gz"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/man"
+        COMMAND ${GZIP_EXECUTABLE} -9n -c "${CMAKE_SOURCE_DIR}/man/${page}" > "${CMAKE_BINARY_DIR}/man/${page}.gz"
+        DEPENDS "${CMAKE_SOURCE_DIR}/man/${page}"
+        COMMENT "Compressing man page ${page}"
+        VERBATIM)
+    install(FILES "${CMAKE_BINARY_DIR}/man/${page}.gz" DESTINATION share/man/man1 COMPONENT vibe-player)
+endforeach()
+add_custom_command(
+    OUTPUT "${CMAKE_BINARY_DIR}/changelog.gz"
+    COMMAND ${GZIP_EXECUTABLE} -9n -c "${DEBIAN_CHANGELOG}" > "${CMAKE_BINARY_DIR}/changelog.gz"
+    DEPENDS "${DEBIAN_CHANGELOG}"
+    COMMENT "Compressing the changelog"
+    VERBATIM)
+list(APPEND COMPRESSED_DOCS "${CMAKE_BINARY_DIR}/changelog.gz")
+add_custom_target(vibe-player-docs ALL DEPENDS ${COMPRESSED_DOCS})
+install(FILES "${CMAKE_BINARY_DIR}/changelog.gz" DESTINATION share/doc/vibe-player COMPONENT vibe-player)
+
 # Package only this project's programs (install component "vibe-player"), not
 # what the fetched dependencies install: TagLib's and notcurses' headers,
 # libraries, CMake and pkg-config files, and taglib-config

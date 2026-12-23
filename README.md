@@ -80,6 +80,10 @@ make
 
 This builds `vibe-playlist`, `vibe-player` and `tui-player`.
 
+To build a Debian package, run `cpack -G DEB` in the build folder. The package installs the three programs and their man pages (`man vibe-playlist`, `man vibe-player`, `man tui-player`). To read a man page without installing it, run `man -l man/tui-player.1`.
+
+Changes in each version are listed in [CHANGELOG.md](CHANGELOG.md).
+
 ## Quick start
 
 AI playlist with Claude (get an API key at [console.anthropic.com](https://console.anthropic.com)):
