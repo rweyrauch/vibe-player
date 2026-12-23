@@ -27,6 +27,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -75,8 +76,8 @@ struct UIPlanes {
     LyricsStyle lyrics_style = LyricsStyle::Panel; // what lyrics_plane was created for
 };
 
-// Parse blitter name from command-line string
-ncblitter_e ParseBlitter(const std::string& blitter_name) {
+// Parse blitter name from command-line string; nullopt if it isn't one
+std::optional<ncblitter_e> ParseBlitter(const std::string& blitter_name) {
     std::string lower = blitter_name;
     std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
 
@@ -95,8 +96,7 @@ ncblitter_e ParseBlitter(const std::string& blitter_name) {
     } else if (lower == "pixel" || lower == "sixel" || lower == "kitty") {
         return NCBLIT_PIXEL;
     } else {
-        spdlog::warn("Unknown blitter '{}', using default", blitter_name);
-        return NCBLIT_DEFAULT;
+        return std::nullopt;
     }
 }
 
@@ -1729,6 +1729,14 @@ int main(int argc, char *argv[])
     const bool verbose = result.count("verbose") > 0;
     const bool lyrics_at_start = result.count("lyrics") > 0;
 
+    // A playlist file, --stdin and --file each name what to play: refuse more
+    // than one rather than silently ignoring all but the first
+    if ((stdin_mode ? 1 : 0) + (file_mode ? 1 : 0) + (result.count("playlist") ? 1 : 0) > 1)
+    {
+        std::cerr << "Error: Give only one of a playlist file, --stdin or --file" << std::endl;
+        return EXIT_FAILURE;
+    }
+
     LyricsLayout initial_lyrics_layout;
     {
         std::string layout = result["lyrics-layout"].as<std::string>();
@@ -1746,7 +1754,14 @@ int main(int argc, char *argv[])
 
     // Parse blitter selection
     std::string blitter_str = result["blitter"].as<std::string>();
-    ncblitter_e selected_blitter = ParseBlitter(blitter_str);
+    std::optional<ncblitter_e> parsed_blitter = ParseBlitter(blitter_str);
+    if (!parsed_blitter)
+    {
+        std::cerr << "Error: --blitter must be default, ascii, half, quad, sextant, braille or pixel"
+                  << std::endl;
+        return EXIT_FAILURE;
+    }
+    const ncblitter_e selected_blitter = *parsed_blitter;
 
     // Initialize logger
     InitializeLogger(verbose);

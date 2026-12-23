@@ -184,6 +184,15 @@ std::optional<Playlist> Playlist::fromTextFile(const std::string &filepath)
 
 std::optional<Playlist> Playlist::fromFile(const std::string &filepath)
 {
+    std::error_code ec;
+    if (std::filesystem::is_directory(filepath, ec))
+    {
+        std::cerr << "Error: " << SafeText(filepath) << " is a folder, not a playlist file."
+                  << " Make a playlist of it with: vibe-playlist --directory " << SafeText(filepath)
+                  << std::endl;
+        return std::nullopt;
+    }
+
     std::ifstream file(filepath);
     if (!file.is_open())
     {
