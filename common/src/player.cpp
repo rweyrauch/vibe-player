@@ -8,11 +8,10 @@
 #define MINIAUDIO_IMPLEMENTATION
 #include "player.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
-
-#include <algorithm>
 
 #include <spdlog/spdlog.h>
 
@@ -103,12 +102,14 @@ bool AudioPlayer::loadFile(const std::string &filename)
     // Get duration
     ma_uint64 lengthInFrames;
     result = ma_decoder_get_length_in_pcm_frames(&decoder_, &lengthInFrames);
-    if (result == MA_SUCCESS)
+    if (result == MA_SUCCESS && sample_rate_ > 0)
     {
-        duration_ms_ = static_cast<int>(lengthInFrames / decoder_.outputSampleRate) * 1000; // convert to milliseconds
+        length_frames_ = lengthInFrames;
+        duration_ms_ = static_cast<int64_t>((lengthInFrames * 1000 + sample_rate_ / 2) / sample_rate_);
     }
     else
     {
+        length_frames_ = 0;
         duration_ms_ = 0;
     }
 
@@ -231,7 +232,7 @@ int64_t AudioPlayer::getPosition() const
 
     // Read the position the audio thread keeps, rather than querying the decoder
     // while the audio thread may be using it
-    return static_cast<int64_t>((position_frames_.load() * 1000) / sample_rate_);
+    return static_cast<int64_t>((position_frames_.load() * 1000 + sample_rate_ / 2) / sample_rate_);
 }
 
 int64_t AudioPlayer::getDuration() const
@@ -246,7 +247,13 @@ void AudioPlayer::seek(int64_t position)
         return;
     }
 
-    ma_uint64 targetFrame = static_cast<ma_uint64>(position / 1000) * sample_rate_;
+    // Convert in frames, not whole seconds, so a seek lands where it was asked
+    // to. A seek past the end goes to the end, which finishes the track.
+    ma_uint64 targetFrame = (static_cast<ma_uint64>(std::max<int64_t>(0, position)) * sample_rate_ + 500) / 1000;
+    if (length_frames_ > 0)
+    {
+        targetFrame = std::min(targetFrame, length_frames_);
+    }
     ma_result result;
     {
         std::lock_guard<std::mutex> lock(decoder_mutex_);
@@ -281,5 +288,6 @@ void AudioPlayer::cleanup()
 
     duration_ms_ = 0;
     sample_rate_ = 0;
+    length_frames_ = 0;
     position_frames_ = 0;
 }

@@ -35,8 +35,9 @@ private:
     //   touches it only with decoder_mutex_ held, and the callback only try-locks
     //   (outputting silence if busy) so the audio thread never blocks.
     // - State the callback reads or writes is atomic.
-    // - decoder_initialized_, device_initialized_, sample_rate_ and duration_ms_
-    //   change only while the device is uninitialized (no callback running).
+    // - decoder_initialized_, device_initialized_, sample_rate_, length_frames_
+    //   and duration_ms_ change only while the device is uninitialized (no
+    //   callback running).
     ma_decoder decoder_;
     ma_device device_;
     std::mutex decoder_mutex_;
@@ -48,7 +49,8 @@ private:
     std::atomic<float> volume_{0.25f};           // volume level (0.0 to 1.0)
     std::atomic<ma_uint64> position_frames_{0};  // decoder cursor, kept by the audio thread
     ma_uint32 sample_rate_ = 0;
-    int64_t duration_ms_ = 0; // duration in milliseconds
+    ma_uint64 length_frames_ = 0; // track length in frames (0 if unknown)
+    int64_t duration_ms_ = 0;     // duration in milliseconds
 
     static void DataCallback(ma_device* pDevice, void* pOutput, const void* pInput, ma_uint32 frameCount);
 };
