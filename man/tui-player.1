@@ -1,0 +1,164 @@
+.TH TUI-PLAYER 1 "2026-12-23" "vibe-player 1.0.0" "User Commands"
+.SH NAME
+tui-player \- play music playlists with album art and lyrics in the terminal
+.SH SYNOPSIS
+.B tui-player
+.RI [ options ]
+.I playlist
+.br
+.B tui-player
+.RI [ options ]
+.B \-\-stdin
+.br
+.B tui-player
+.RI [ options ]
+.BI \-\-file " audio_file"
+.SH DESCRIPTION
+.B tui-player
+plays a playlist in a full-screen terminal interface.
+It shows the track's album art, its title, artist and album, a progress bar
+and the volume, and can show the playlist and the lyrics.
+It plays WAV, MP3, FLAC and Ogg Vorbis files.
+.PP
+It reads the same playlists as
+.BR vibe-player (1):
+JSON, extended M3U, or plain text with one path per line.
+.PP
+The terminal needs to be at least 30 columns by 15 rows; 80 by 24 or more,
+with 256 colors or true color, looks best.
+.SS Album art
+Album art comes from the picture embedded in an MP3, FLAC or M4A file.
+.SS Lyrics
+.B tui-player
+looks for lyrics in this order:
+.IP 1. 4
+A
+.B .lrc
+file with the same name as the track, in the same folder.
+.IP 2. 4
+A synchronized lyrics (SYLT) frame in an MP3's ID3v2 tag, if its times are in
+milliseconds.
+.IP 3. 4
+The track's lyrics tag: USLT in MP3,
+.B LYRICS
+in FLAC and Ogg,
+.B \(co\&lyr
+in M4A.
+.PP
+Lyrics with LRC times follow the song, with the current line highlighted.
+Lyrics without times scroll at the pace of the song.
+Lyrics are never downloaded.
+.PP
+The lyrics go beside the album art when there is room, or over it.
+.SH OPTIONS
+.TP
+.BR \-f ", " \-\-file " \fIfile\fR"
+Play one audio file.
+.TP
+.B \-\-stdin
+Read the playlist from standard input.
+.TP
+.BR \-r ", " \-\-repeat
+Start the playlist again when it ends.
+.TP
+.B \-\-lyrics
+Show the lyrics at startup.
+.TP
+.BR \-\-lyrics\-layout " \fBbeside\fR|\fBover\fR"
+Put the lyrics beside the album art (the default, when the terminal is wide
+enough) or over it.
+.TP
+.BR \-b ", " \-\-blitter " \fIblitter\fR"
+How to draw the album art:
+.BR default ,
+.BR ascii ,
+.BR half ,
+.BR quad ,
+.BR sextant ,
+.B braille
+or
+.BR pixel .
+.B default
+lets notcurses choose.
+.B pixel
+needs a terminal with Sixel or Kitty graphics.
+.TP
+.B \-\-verbose
+Log debug information.
+.TP
+.BR \-h ", " \-\-help
+Print a summary of the options and exit.
+.SH KEYS
+.TP
+.B Space
+Play or pause.
+.TP
+.B u
+Pause.
+.TP
+.B s
+Stop.
+.TP
+.B n
+Next track.
+.TP
+.B p
+Previous track.
+.TP
+.BR f " or " Right
+Forward 10 seconds.
+.TP
+.BR b " or " Left
+Back 10 seconds.
+.TP
+.BR + ", " = " or " Up
+Volume up by 5%.
+.TP
+.BR \- ", " _ " or " Down
+Volume down by 5%.
+.TP
+.B l
+Show or hide the playlist.
+.TP
+.BR j " and " k
+Move the playlist selection down and up.
+.TP
+.B Enter
+Play the selected track.
+.TP
+.B y
+Show or hide the lyrics.
+.TP
+.B v
+Put the lyrics beside or over the album art.
+.TP
+.B h
+Show the list of keys.
+.TP
+.B Esc
+Close the help, then the playlist or the lyrics.
+.TP
+.B q
+Quit.
+.SH FILES
+.TP
+.I ~/.cache/tui-player/tui-player.log
+The log.
+.TP
+.I ~/.cache/tui-player/
+Also holds the album art of the current track while it plays.
+.SH EXIT STATUS
+0 on success, 1 on an error, such as a playlist that can't be read or has no
+playable tracks.
+.SH EXAMPLES
+.EX
+tui-player \-\-lyrics road\-trip.m3u
+tui-player \-\-blitter half \-\-file song.flac
+vibe-playlist \-\-library ~/Music \-\-prompt "90s grunge" | tui-player \-\-stdin
+.EE
+.SH SEE ALSO
+.BR vibe-player (1),
+.BR vibe-playlist (1),
+.BR notcurses (3)
+.PP
+https://github.com/rweyrauch/vibe-player

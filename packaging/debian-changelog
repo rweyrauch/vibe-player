@@ -1,0 +1,7 @@
+vibe-player (1.0.0) unstable; urgency=medium
+
+  * First packaged release: vibe-playlist, vibe-player and tui-player.
+  * Install man pages for the three programs.
+  * See CHANGELOG.md in the source for the full list of changes.
+
+ -- Rick Weyrauch <rpweyrauch@gmail.com>  Wed, 23 Dec 2026 12:00:00 -0500

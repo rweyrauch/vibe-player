@@ -1,0 +1,68 @@
+# Changelog
+
+All notable changes to this project are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/).
+
+When you change the version, also add an entry to
+[packaging/debian-changelog](packaging/debian-changelog): the .deb package
+installs that file as its changelog, and CMake stops if its top entry doesn't
+match the version in `CMakeLists.txt`.
+
+## [1.0.0] - 2026-12-23
+
+The first packaged release.
+
+### Added
+
+- `vibe-playlist` builds playlists from a folder, a single file, or a
+  description of the music you want. Four backends choose the tracks: Claude,
+  ChatGPT, a local llama.cpp model, or offline keyword matching.
+- `vibe-player` plays playlists in the terminal with a one-line status display.
+- `tui-player` plays playlists in a full-screen terminal interface with album
+  art, a playlist panel and a help overlay.
+- tui-player shows lyrics from a `.lrc` file next to the track or from the
+  track's tags. Synchronized lyrics follow the song. Lyrics go beside the album
+  art or over it: `v` switches between the two, and `--lyrics-layout` picks
+  one at startup.
+- Playlists can be JSON, M3U or plain text.
+- A Debian package, built with CPack, that installs the three programs, their
+  man pages, this changelog and the license.
+- The MIT license.
+
+### Changed
+
+- The llama.cpp backend uses llama.cpp's current batch API and decodes long
+  prompts in chunks, so prompts longer than the batch size work.
+- The library metadata cache is refreshed on every run, and different
+  spellings of the same library path (with or without a trailing `/`, relative
+  or absolute) share one cache.
+- tui-player links notcurses statically.
+- Updated the bundled libraries: cxxopts 3.3.1, nlohmann/json 3.12.0,
+  cpp-httplib 0.72.0, spdlog 1.17.0, TagLib 2.3.2 and notcurses 3.0.18.
+- vibe-player handles the terminal and the keyboard with its own code instead
+  of the GPL-3.0 `colors` library.
+
+### Fixed
+
+- Stop, repeat, UTF-8 tags and the arrow keys in vibe-player.
+- A data race on the audio decoder.
+- Seeking and track durations are precise to the millisecond.
+- Unreadable tracks are skipped on next, previous, Enter and at startup.
+- Library scans continue past folders that can't be read.
+- Files whose names aren't valid UTF-8 keep their real paths.
+- vibe-playlist finds the song list in AI replies that contain other
+  bracketed text.
+- Binary files given as playlists are rejected instead of being read as
+  paths.
+- Each tui-player gets its own album art temporary file.
+- tui-player sizes the album art for each track's cover, and scrolls unsynced
+  lyrics by wrapped lines.
+- vibe-playlist reports unexpected errors instead of aborting.
+
+### Security
+
+- Terminal control characters in tags, file names, lyrics and log messages are
+  removed before they are shown.
+
+[1.0.0]: https://github.com/rweyrauch/vibe-player/releases/tag/v1.0.0

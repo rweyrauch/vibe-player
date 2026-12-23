@@ -1,0 +1,105 @@
+.TH VIBE-PLAYER 1 "2026-12-23" "vibe-player 1.0.0" "User Commands"
+.SH NAME
+vibe-player \- play music playlists in the terminal
+.SH SYNOPSIS
+.B vibe-player
+.RI [ options ]
+.I playlist
+.br
+.B vibe-player
+.RI [ options ]
+.B \-\-stdin
+.br
+.B vibe-player
+.RI [ options ]
+.BI \-\-file " audio_file"
+.SH DESCRIPTION
+.B vibe-player
+plays a playlist and shows one status line with the track, the time played,
+the volume and the track number.
+It plays WAV, MP3, FLAC and Ogg Vorbis files.
+.PP
+A playlist can be JSON, extended M3U, or plain text with one path per line.
+The format is read from the contents, not the file name: JSON starts with
+.B {
+or
+.BR [ ,
+M3U starts with
+.BR #EXTM3U ,
+and anything else is text.
+In a text playlist, lines starting with
+.B #
+are comments, and relative paths are relative to the playlist's folder.
+.BR vibe-playlist (1)
+writes playlists in these formats.
+.PP
+Tracks that can't be read are skipped.
+.SH OPTIONS
+.TP
+.BR \-f ", " \-\-file " \fIfile\fR"
+Play one audio file.
+.TP
+.B \-\-stdin
+Read the playlist from standard input.
+The keyboard controls still work, because keys are read from the terminal.
+.TP
+.BR \-r ", " \-\-repeat
+Start the playlist again when it ends.
+.TP
+.B \-\-no\-interactive
+Play the playlist without keyboard controls.
+.TP
+.B \-\-verbose
+Log debug information.
+.TP
+.BR \-h ", " \-\-help
+Print a summary of the options and exit.
+.SH KEYS
+.TP
+.B Space
+Play or pause.
+.TP
+.B u
+Pause.
+.TP
+.B s
+Stop.
+.TP
+.B n
+Next track.
+.TP
+.B p
+Previous track.
+.TP
+.BR f " or " Right
+Forward 10 seconds.
+.TP
+.BR b " or " Left
+Back 10 seconds.
+.TP
+.BR + " and " \-
+Volume up and down by 5%.
+.TP
+.B h
+Print the list of keys.
+.TP
+.BR q " or " Ctrl+C
+Quit.
+.SH FILES
+.TP
+.I ~/.cache/vibe-player/vibe-player.log
+The log.
+.SH EXIT STATUS
+0 on success, 1 on an error, such as a playlist that can't be read or has no
+playable tracks.
+.SH EXAMPLES
+.EX
+vibe-player road\-trip.m3u
+vibe-player \-\-repeat \-\-file song.flac
+vibe-playlist \-\-directory ~/Music \-\-shuffle | vibe-player \-\-stdin
+.EE
+.SH SEE ALSO
+.BR tui-player (1),
+.BR vibe-playlist (1)
+.PP
+https://github.com/rweyrauch/vibe-player

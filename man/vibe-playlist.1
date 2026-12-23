@@ -1,0 +1,191 @@
+.TH VIBE-PLAYLIST 1 "2026-12-23" "vibe-player 1.0.0" "User Commands"
+.SH NAME
+vibe-playlist \- make music playlists from a folder, a file or a description
+.SH SYNOPSIS
+.B vibe-playlist
+.BI \-\-directory " dir"
+.RI [ options ]
+.br
+.B vibe-playlist
+.RI [ options ]
+.I audio_file
+.br
+.B vibe-playlist
+.BI \-\-library " dir"
+.BI \-\-prompt " text"
+.RI [ options ]
+.SH DESCRIPTION
+.B vibe-playlist
+writes a playlist for
+.BR vibe-player (1)
+or
+.BR tui-player (1).
+It takes every audio file in a folder, a single file, or the tracks in a music
+library that match a description such as
+.RI \(dq "upbeat 80s rock for a road trip" \(dq.
+.PP
+To match a description, it reads the tags of every track in the library and
+asks an AI backend to choose tracks.
+The tags are cached, so later runs only read files that have changed.
+.PP
+The playlist goes to standard output, one path per line, unless
+.B \-\-save
+is given.
+.SH OPTIONS
+.TP
+.BR \-d ", " \-\-directory " \fIdir\fR"
+Make a playlist of the audio files in
+.I dir
+and its subfolders.
+.TP
+.BR \-f ", " \-\-file " \fIfile\fR"
+Make a playlist of one audio file.
+A file named without an option is treated the same way.
+.TP
+.BR \-l ", " \-\-library " \fIdir\fR"
+The music library to choose from.
+Required with
+.BR \-\-prompt .
+.TP
+.BR \-p ", " \-\-prompt " \fItext\fR"
+Describe the playlist you want.
+.TP
+.BI \-\-ai\-backend " backend"
+Which backend chooses the tracks for
+.BR \-\-prompt :
+.RS
+.TP
+.B claude
+Claude, through the Anthropic API.
+Needs
+.BR ANTHROPIC_API_KEY .
+This is the default.
+.TP
+.B chatgpt
+ChatGPT, through the OpenAI API.
+Needs
+.BR OPENAI_API_KEY .
+.TP
+.B llamacpp
+A local model in a GGUF file, given with
+.BR \-\-ai\-model .
+Runs offline.
+Only 50 tracks of the library are offered to the model in each request.
+.TP
+.B keyword
+Matches the words of the description against artist, genre, year, album and
+title, and returns the 50 best matches.
+Runs offline and needs no setup.
+.RE
+.TP
+.BI \-\-claude\-model " model"
+.B fast
+(Claude Haiku, the default),
+.B balanced
+(Claude Sonnet),
+.B best
+(Claude Opus), or a full model ID.
+.TP
+.BI \-\-chatgpt\-model " model"
+.B fast
+(the default),
+.B balanced
+or
+.BR best ,
+or a full model ID.
+.TP
+.BI \-\-ai\-model " file"
+The GGUF model file for the
+.B llamacpp
+backend.
+.TP
+.BI \-\-ai\-context\-size " n"
+Context size, in tokens, for the
+.B llamacpp
+backend.
+The default is 4096.
+.TP
+.BI \-\-ai\-threads " n"
+CPU threads for the
+.B llamacpp
+backend.
+The default is 4.
+.TP
+.B \-\-force\-scan
+Read the tags of every track in the library again, ignoring the cache.
+.TP
+.BR \-s ", " \-\-shuffle
+Shuffle the playlist.
+.TP
+.BI \-\-save " file"
+Write the playlist to
+.I file
+instead of standard output.
+A name ending in
+.B .m3u
+or
+.B .m3u8
+gets an extended M3U playlist with each track's duration, artist and title.
+Any other name gets one path per line.
+.TP
+.B \-\-verbose
+Show the prompts sent to the AI backend, and log debug information.
+.TP
+.BR \-h ", " \-\-help
+Print a summary of the options and exit.
+.SH ENVIRONMENT
+.TP
+.B ANTHROPIC_API_KEY
+The API key for the
+.B claude
+backend.
+.TP
+.B OPENAI_API_KEY
+The API key for the
+.B chatgpt
+backend.
+.TP
+.B HOME
+The cache and the log are kept under
+.IR $HOME/.cache .
+.SH FILES
+.TP
+.I ~/.cache/vibe-player/metadata_*.json
+The cached tags of each library, one file per library.
+.TP
+.I ~/.cache/vibe-playlist/vibe-playlist.log
+The log, including AI prompts and replies when
+.B \-\-verbose
+is given.
+.SH EXIT STATUS
+0 on success, 1 on an error.
+.SH EXAMPLES
+Play every track in a folder, shuffled:
+.PP
+.RS
+.EX
+vibe-playlist \-\-directory ~/Music \-\-shuffle | vibe-player \-\-stdin
+.EE
+.RE
+.PP
+Save an M3U playlist chosen by Claude:
+.PP
+.RS
+.EX
+vibe-playlist \-\-library ~/Music \-\-prompt "mellow jazz for a rainy day" \e
+    \-\-save rainy.m3u
+.EE
+.RE
+.PP
+Choose tracks offline:
+.PP
+.RS
+.EX
+vibe-playlist \-\-library ~/Music \-\-prompt "80s rock" \-\-ai\-backend keyword
+.EE
+.RE
+.SH SEE ALSO
+.BR vibe-player (1),
+.BR tui-player (1)
+.PP
+https://github.com/rweyrauch/vibe-player
