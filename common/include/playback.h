@@ -1,0 +1,36 @@
+/*
+ * vibe-player
+ * playback.h
+ *
+ * Track changes shared by vibe-player and tui-player. Tracks that can't be
+ * loaded are skipped in the direction of travel and logged, so one bad file
+ * doesn't stop playback.
+ */
+
+#ifndef PLAYBACK_H
+#define PLAYBACK_H
+
+#include <cstddef>
+
+#include "player.h"
+#include "playlist.h"
+
+// Loads the playlist's current track or, if it can't be loaded, the first one
+// after it that can (continuing from the first track when wrap is set). Each
+// track is tried at most once. Does not start playback. Returns false if no
+// track loads. If skipped is given, it is increased by the tracks passed over.
+bool LoadFirstPlayable(AudioPlayer &player, Playlist &playlist, bool wrap, size_t *skipped = nullptr);
+
+// Jumps to the track at index and plays it. If it can't be loaded, moves on by
+// step (+1 or -1) to the nearest track that can, without wrapping. If none can,
+// returns to the track that was loaded, at the same position and play state.
+// Returns true if the track changed.
+bool JumpToTrack(AudioPlayer &player, Playlist &playlist, size_t index, int step, size_t *skipped = nullptr);
+
+// Once the current track has played to its end, starts the next track that can
+// be loaded (after the last track, the first when repeat is set). Returns true
+// when there is nothing left to play; returns false without doing anything if
+// the track hasn't ended.
+bool AdvanceIfFinished(AudioPlayer &player, Playlist &playlist, bool repeat, size_t *skipped = nullptr);
+
+#endif // PLAYBACK_H

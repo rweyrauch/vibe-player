@@ -1,0 +1,140 @@
+/*
+ * vibe-player
+ * playback.cpp
+ */
+
+#include "playback.h"
+
+#include <spdlog/spdlog.h>
+
+namespace
+{
+    // Loads the playlist's current track, logging it if it can't be loaded
+    bool tryLoad(AudioPlayer &player, const Playlist &playlist, size_t *skipped)
+    {
+        if (player.loadFile(playlist.current().filepath))
+        {
+            return true;
+        }
+        spdlog::warn("Skipping unreadable track {}: {}", playlist.currentIndex() + 1, playlist.current().filepath);
+        if (skipped)
+        {
+            ++*skipped;
+        }
+        return false;
+    }
+}
+
+bool LoadFirstPlayable(AudioPlayer &player, Playlist &playlist, bool wrap, size_t *skipped)
+{
+    for (size_t attempt = 0; attempt < playlist.size(); ++attempt)
+    {
+        if (tryLoad(player, playlist, skipped))
+        {
+            return true;
+        }
+
+        if (playlist.hasNext())
+        {
+            playlist.advance();
+        }
+        else if (wrap)
+        {
+            playlist.reset();
+        }
+        else
+        {
+            return false;
+        }
+    }
+    return false;
+}
+
+bool JumpToTrack(AudioPlayer &player, Playlist &playlist, size_t index, int step, size_t *skipped)
+{
+    if (index >= playlist.size())
+    {
+        return false;
+    }
+
+    // Remember where we were, in case no track in that direction can be loaded
+    const size_t original = playlist.currentIndex();
+    const int64_t position = player.getPosition();
+    const bool was_playing = player.isPlaying();
+    const bool was_paused = player.isPaused();
+
+    playlist.setIndex(index);
+    while (true)
+    {
+        if (tryLoad(player, playlist, skipped))
+        {
+            player.play();
+            return true;
+        }
+
+        if (step > 0 && playlist.hasNext())
+        {
+            playlist.advance();
+        }
+        else if (step < 0 && playlist.hasPrevious())
+        {
+            playlist.previous();
+        }
+        else
+        {
+            break;
+        }
+
+        if (playlist.currentIndex() == original)
+        {
+            break; // Back where we started: restore its position below
+        }
+    }
+
+    spdlog::warn("No playable track found; staying on track {}", original + 1);
+    playlist.setIndex(original);
+    if (player.loadFile(playlist.current().filepath))
+    {
+        if (position > 0)
+        {
+            player.seek(position);
+        }
+        if (was_playing || was_paused)
+        {
+            player.play();
+            if (was_paused)
+            {
+                player.pause();
+            }
+        }
+    }
+    return false;
+}
+
+bool AdvanceIfFinished(AudioPlayer &player, Playlist &playlist, bool repeat, size_t *skipped)
+{
+    if (!player.hasFinished())
+    {
+        return false;
+    }
+
+    if (playlist.hasNext())
+    {
+        playlist.advance();
+    }
+    else if (repeat)
+    {
+        playlist.reset();
+    }
+    else
+    {
+        return true; // End of playlist
+    }
+
+    if (LoadFirstPlayable(player, playlist, repeat, skipped))
+    {
+        player.play();
+        return false;
+    }
+    return true; // Nothing left that can be played
+}

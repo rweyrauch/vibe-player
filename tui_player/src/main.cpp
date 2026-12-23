@@ -6,6 +6,7 @@
 #include "player.h"
 #include "metadata.h"
 #include "playlist.h"
+#include "playback.h"
 #include "lyrics.h"
 
 #include <csignal>
@@ -144,10 +145,11 @@ void Cleanup()
 
         notcurses_stop(nc);
         nc = nullptr;
-    }
 
-    // Additional terminal cleanup
-    std::cout << "\033[2J\033[H" << std::flush;  // Clear screen and move cursor to home
+        // Additional terminal cleanup. Only after the UI ran: clearing the screen on
+        // an early exit would wipe the error message explaining it.
+        std::cout << "\033[2J\033[H" << std::flush;  // Clear screen and move cursor to home
+    }
 }
 
 std::string TruncateString(const std::string &str, size_t maxLength)
@@ -1181,20 +1183,14 @@ bool HandleCommand(char32_t ch,
     case 'N':
         if (playlist.hasNext())
         {
-            playlist.advance();
-            player.cleanup();
-            player.loadFile(playlist.current().filepath);
-            player.play();
+            JumpToTrack(player, playlist, playlist.currentIndex() + 1, +1);
         }
         break;
     case 'p':
     case 'P':
         if (playlist.hasPrevious())
         {
-            playlist.previous();
-            player.cleanup();
-            player.loadFile(playlist.current().filepath);
-            player.play();
+            JumpToTrack(player, playlist, playlist.currentIndex() - 1, -1);
         }
         break;
     case 'l':
@@ -1247,10 +1243,7 @@ bool HandleCommand(char32_t ch,
             // Play selected track
             if (playlist_cursor < playlist.size())
             {
-                playlist.setIndex(playlist_cursor);
-                player.cleanup();
-                player.loadFile(playlist.current().filepath);
-                player.play();
+                JumpToTrack(player, playlist, playlist_cursor, +1);
                 show_playlist = false;  // Close playlist after selection
             }
         }
@@ -1261,40 +1254,11 @@ bool HandleCommand(char32_t ch,
     return running;
 }
 
-// Moves to the next track once the current one has played to its end (not when
-// it was stopped or paused). With repeat, the last track is followed by the first.
-// Unreadable tracks are skipped. Returns true when there is nothing left to play.
+// Starts the next track once the current one has played to its end.
+// Returns true when there is nothing left to play.
 bool CheckAutoAdvance(AudioPlayer &player, Playlist &playlist, bool repeat)
 {
-    if (!player.hasFinished())
-    {
-        return false;
-    }
-
-    // Try each track at most once, so a playlist of unreadable files can't loop forever
-    for (size_t attempts = 0; attempts < playlist.size(); ++attempts)
-    {
-        if (playlist.hasNext())
-        {
-            playlist.advance();
-        }
-        else if (repeat)
-        {
-            playlist.reset();
-        }
-        else
-        {
-            return true; // End of playlist
-        }
-
-        if (player.loadFile(playlist.current().filepath))
-        {
-            player.play();
-            return false;
-        }
-        spdlog::warn("Skipping unreadable track: {}", playlist.current().filepath);
-    }
-    return true;
+    return AdvanceIfFinished(player, playlist, repeat);
 }
 
 std::string readStdin()
@@ -1443,9 +1407,11 @@ int main(int argc, char *argv[])
     signal(SIGINT, SignalHandler);
     signal(SIGTERM, SignalHandler);
 
-    // Load first track
-    if (!player.loadFile(playlist.current().filepath))
+    // Load the first track that can be played
+    if (!LoadFirstPlayable(player, playlist, false))
     {
+        std::cerr << "Error: None of the tracks could be loaded (details in ~/.cache/tui-player/tui-player.log)"
+                  << std::endl;
         return EXIT_FAILURE;
     }
 

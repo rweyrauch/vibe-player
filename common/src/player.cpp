@@ -1,5 +1,9 @@
 // Include stb_vorbis before miniaudio to enable OGG support
 #include "extras/stb_vorbis.c"
+// stb_vorbis leaves these one-letter macros defined; they break later headers (spdlog)
+#undef L
+#undef C
+#undef R
 
 #define MINIAUDIO_IMPLEMENTATION
 #include "player.h"
@@ -9,7 +13,8 @@
 #include <cstring>
 
 #include <algorithm>
-#include <iostream>
+
+#include <spdlog/spdlog.h>
 
 void AudioPlayer::DataCallback(ma_device *pDevice, void *pOutput, const void *pInput, ma_uint32 frameCount)
 {
@@ -87,7 +92,7 @@ bool AudioPlayer::loadFile(const std::string &filename)
 
     if (result != MA_SUCCESS)
     {
-        std::cerr << "Error loading audio file: " << filename << " (error code: " << result << ")" << std::endl;
+        spdlog::error("Can't load audio file {}: {}", filename, ma_result_description(result));
         return false;
     }
 
@@ -118,7 +123,7 @@ bool AudioPlayer::loadFile(const std::string &filename)
     result = ma_device_init(NULL, &deviceConfig, &device_);
     if (result != MA_SUCCESS)
     {
-        std::cerr << "Error initializing audio device" << std::endl;
+        spdlog::error("Can't initialize audio device: {}", ma_result_description(result));
         ma_decoder_uninit(&decoder_);
         decoder_initialized_ = false;
         return false;
@@ -133,7 +138,7 @@ void AudioPlayer::play()
 {
     if (!decoder_initialized_ || !device_initialized_)
     {
-        std::cerr << "No audio file loaded" << std::endl;
+        spdlog::warn("play(): no audio file loaded");
         return;
     }
 
@@ -149,7 +154,7 @@ void AudioPlayer::play()
         ma_result result = ma_device_start(&device_);
         if (result != MA_SUCCESS)
         {
-            std::cerr << "Error starting playback" << std::endl;
+            spdlog::error("Can't start playback: {}", ma_result_description(result));
             return;
         }
 
@@ -254,7 +259,7 @@ void AudioPlayer::seek(int64_t position)
 
     if (result != MA_SUCCESS)
     {
-        std::cerr << "Seek failed" << std::endl;
+        spdlog::warn("Seek to {} ms failed: {}", position, ma_result_description(result));
     }
 }
 
