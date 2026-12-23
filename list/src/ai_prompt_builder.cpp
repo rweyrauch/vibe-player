@@ -1,3 +1,11 @@
+/*
+ * vibe-player
+ * list/src/ai_prompt_builder.cpp
+ *
+ * Copyright (c) 2025-2026 Rick Weyrauch
+ * SPDX-License-Identifier: MIT
+ */
+
 #include "ai_prompt_builder.h"
 
 #include <algorithm>

@@ -1,3 +1,11 @@
+/*
+ * vibe-player
+ * common/include/player.h
+ *
+ * Copyright (c) 2025-2026 Rick Weyrauch
+ * SPDX-License-Identifier: MIT
+ */
+
 #ifndef PLAYER_H
 #define PLAYER_H
 

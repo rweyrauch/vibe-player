@@ -1,9 +1,12 @@
 /*
  * vibe-player
- * terminal.h
+ * player/src/terminal.h
  *
  * The little terminal handling vibe-player needs: ANSI colors for the status
  * line, and reading single keys without waiting for Enter.
+ *
+ * Copyright (c) 2026 Rick Weyrauch
+ * SPDX-License-Identifier: MIT
  */
 
 #ifndef TERMINAL_H

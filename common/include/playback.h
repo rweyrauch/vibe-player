@@ -1,10 +1,13 @@
 /*
  * vibe-player
- * playback.h
+ * common/include/playback.h
  *
  * Track changes shared by vibe-player and tui-player. Tracks that can't be
  * loaded are skipped in the direction of travel and logged, so one bad file
  * doesn't stop playback.
+ *
+ * Copyright (c) 2026 Rick Weyrauch
+ * SPDX-License-Identifier: MIT
  */
 
 #ifndef PLAYBACK_H

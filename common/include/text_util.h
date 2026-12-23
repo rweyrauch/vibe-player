@@ -1,3 +1,11 @@
+/*
+ * vibe-player
+ * common/include/text_util.h
+ *
+ * Copyright (c) 2026 Rick Weyrauch
+ * SPDX-License-Identifier: MIT
+ */
+
 #ifndef TEXT_UTIL_H
 #define TEXT_UTIL_H
 

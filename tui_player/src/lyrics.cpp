@@ -1,6 +1,9 @@
 /*
  * vibe-player
- * lyrics.cpp
+ * tui_player/src/lyrics.cpp
+ *
+ * Copyright (c) 2026 Rick Weyrauch
+ * SPDX-License-Identifier: MIT
  */
 
 #include "lyrics.h"

@@ -1,3 +1,11 @@
+/*
+ * vibe-player
+ * common/src/player.cpp
+ *
+ * Copyright (c) 2025-2026 Rick Weyrauch
+ * SPDX-License-Identifier: MIT
+ */
+
 // Include stb_vorbis before miniaudio to enable OGG support
 #include "extras/stb_vorbis.c"
 // stb_vorbis leaves these one-letter macros defined; they break later headers (spdlog)
