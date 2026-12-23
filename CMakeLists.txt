@@ -98,6 +98,24 @@ set(LLAMA_FMA ON CACHE BOOL "" FORCE)
 
 FetchContent_MakeAvailable(cxxopts miniaudio colors json httplib spdlog notcurses taglib llama)
 
+# tui-player links notcurses statically, so it does not depend on the
+# libnotcurses*.so files in the build tree (they are found there through the
+# binary's RUNPATH, which breaks once the build tree is gone, and the system
+# copy may be a different version). notcurses' static library asks for FFmpeg's
+# full static dependency list (pkg-config --static), which needs the static or
+# development files of every codec FFmpeg was built with. Link FFmpeg's shared
+# libraries instead, as the shared notcurses library does: keep the CMake
+# targets in the list (notcurses-core-static) and replace the rest.
+get_target_property(_nc_static_libs notcurses-static INTERFACE_LINK_LIBRARIES)
+set(_nc_static_targets "")
+foreach(_lib IN LISTS _nc_static_libs)
+    if(TARGET "${_lib}")
+        list(APPEND _nc_static_targets "${_lib}")
+    endif()
+endforeach()
+set_target_properties(notcurses-static PROPERTIES INTERFACE_LINK_LIBRARIES
+    "${_nc_static_targets};${AVCODEC_LIBRARIES};${AVDEVICE_LIBRARIES};${AVFORMAT_LIBRARIES};${SWSCALE_LIBRARIES};${AVUTIL_LIBRARIES}")
+
 find_package(Threads REQUIRED)
 
 # Include directories
