@@ -5,6 +5,7 @@
 #include <spdlog/spdlog.h>
 #include <iostream>
 #include <filesystem>
+#include <algorithm>
 #include <cstring>
 
 LlamaCppBackend::LlamaCppBackend(const std::string &model_path)
@@ -161,14 +162,59 @@ std::string LlamaCppBackend::generateText(const std::string &prompt, StreamCallb
         return "";
     }
 
-    // Create a batch for the prompt tokens
-    // llama_batch_get_one automatically sets logits for the last token
-    llama_batch batch = llama_batch_get_one(tokens.data(), tokens.size());
+    // The batch holds at most llama_n_batch() tokens, so the prompt is fed in
+    // chunks. Positions are tracked here; logits are requested only for the
+    // last token of each chunk, which leaves the final prompt token's logits
+    // ready for sampling.
+    llama_batch_ext *batch = llama_batch_ext_init(ctx_);
+    if (!batch)
+    {
+        std::cerr << "Error: Failed to allocate batch" << std::endl;
+        return "";
+    }
+
+    // Each call is a complete, independent prompt: start from an empty KV
+    // cache so positions can begin at 0.
+    llama_memory_clear(llama_get_memory(ctx_), true);
+
+    llama_pos n_past = 0;
+    auto decode_tokens = [&](const llama_token *toks, size_t count) -> bool
+    {
+        const size_t max_batch = llama_n_batch(ctx_);
+        for (size_t start = 0; start < count; start += max_batch)
+        {
+            const size_t n = std::min(max_batch, count - start);
+            llama_batch_ext_clear(batch);
+            int32_t idx = -1;
+            for (size_t i = 0; i < n; ++i)
+            {
+                idx = llama_batch_ext_add_token(batch, 0, toks[start + i]);
+                if (idx < 0)
+                {
+                    spdlog::error("Failed to add token to batch (error {})", idx);
+                    return false;
+                }
+                const llama_pos pos = n_past + static_cast<llama_pos>(i);
+                llama_batch_ext_set_pos(batch, idx, &pos);
+            }
+            llama_batch_ext_set_output_logits(batch, idx, true);
+
+            const int32_t rc = llama_process(ctx_, LLAMA_PROCESS_TYPE_DECODE, batch);
+            if (rc != 0)
+            {
+                spdlog::error("llama_process failed with code {}", rc);
+                return false;
+            }
+            n_past += static_cast<llama_pos>(n);
+        }
+        return true;
+    };
 
     // Evaluate the prompt
-    if (llama_decode(ctx_, batch) != 0)
+    if (!decode_tokens(tokens.data(), tokens.size()))
     {
         std::cerr << "Error: Failed to evaluate prompt" << std::endl;
+        llama_batch_ext_free(batch);
         return "";
     }
 
@@ -236,12 +282,8 @@ std::string LlamaCppBackend::generateText(const std::string &prompt, StreamCallb
             break;
         }
 
-        // Create batch with just the new token
-        // llama_batch_get_one handles position and logits internally
-        llama_batch next_batch = llama_batch_get_one(&new_token, 1);
-
-        // Evaluate
-        if (llama_decode(ctx_, next_batch) != 0)
+        // Evaluate the new token at the next position
+        if (!decode_tokens(&new_token, 1))
         {
             std::cerr << "Error: Failed to decode" << std::endl;
             break;
@@ -259,6 +301,7 @@ std::string LlamaCppBackend::generateText(const std::string &prompt, StreamCallb
 
     // Cleanup
     llama_sampler_free(sampler);
+    llama_batch_ext_free(batch);
 
     spdlog::debug("Token generation complete. Generated {} tokens, {} characters",
                   n_generated, generated_text.length());
