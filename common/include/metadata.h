@@ -7,8 +7,8 @@
 #include <nlohmann/json.hpp>
 
 struct TrackMetadata {
-    std::string filepath;          // Full absolute path
-    std::string filename;          // Filename only (for display)
+    std::string filepath;          // Full path, exactly as on disk (may not be valid UTF-8)
+    std::string filename;          // Filename only, sanitized to UTF-8 (for display)
     std::optional<std::string> title;
     std::optional<std::string> artist;
     std::optional<std::string> album;
