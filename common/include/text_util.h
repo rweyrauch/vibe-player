@@ -22,4 +22,20 @@ std::string SanitizeUtf8(const std::string &input);
 // sequences) is removed.
 std::string SafeText(const std::string &input);
 
+// The number of terminal columns the text takes up: most characters take one,
+// East Asian wide characters and most emoji two, and combining marks none.
+// Invalid UTF-8 is dropped first, as SanitizeUtf8 does.
+size_t DisplayWidth(const std::string &text);
+
+// Shortens text to at most max_columns terminal columns without splitting a
+// character. When something is cut, the result ends with ellipsis, and the
+// ellipsis counts toward max_columns; if even the ellipsis doesn't fit, the
+// text is cut without one. The result is always valid UTF-8.
+std::string FitToColumns(const std::string &text, size_t max_columns,
+                         const std::string &ellipsis = "...");
+
+// FitToColumns, then pads with spaces to exactly `columns` columns.
+std::string PadToColumns(const std::string &text, size_t columns,
+                         const std::string &ellipsis = "...");
+
 #endif // TEXT_UTIL_H

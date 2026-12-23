@@ -198,9 +198,10 @@ std::optional<std::vector<std::string>> ClaudeBackend::generate(
             json::array_t tool_results;
             for (const auto& content_block : response_json["content"]) {
                 if (content_block.value("type", "") == "tool_use") {
-                    std::string tool_name = content_block["name"];
-                    std::string tool_use_id = content_block["id"];
-                    json tool_input = content_block["input"];
+                    // operator[] on a const json is undefined for a missing key
+                    const std::string tool_name = content_block.value("name", "");
+                    const std::string tool_use_id = content_block.value("id", "");
+                    const json tool_input = content_block.value("input", json::object());
 
                     spdlog::info("Executing tool: {}", tool_name);
 

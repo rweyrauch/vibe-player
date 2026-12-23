@@ -92,3 +92,79 @@ TEST(SafeText, AlsoSanitizesUtf8)
 {
     EXPECT_EQ(SafeText("caf\xE9\x1B"), "caf");
 }
+
+// "é" precomposed (2 bytes), "e" + combining acute, a CJK character (3 bytes,
+// 2 columns) and an emoji (4 bytes, 2 columns)
+const std::string kEAcute = "\xC3\xA9";
+const std::string kCombiningAcute = "\xCC\x81";
+const std::string kKanji = "\xE6\x97\xA5";
+const std::string kEmoji = "\xF0\x9F\x8E\xB5";
+
+TEST(DisplayWidth, CountsColumnsNotBytes)
+{
+    EXPECT_EQ(DisplayWidth(""), 0u);
+    EXPECT_EQ(DisplayWidth("abc"), 3u);
+    EXPECT_EQ(DisplayWidth("caf" + kEAcute), 4u);
+    EXPECT_EQ(DisplayWidth("cafe" + kCombiningAcute), 4u);
+    EXPECT_EQ(DisplayWidth(kKanji + kKanji), 4u);
+    EXPECT_EQ(DisplayWidth(kEmoji), 2u);
+}
+
+TEST(DisplayWidth, IgnoresInvalidBytesAndControlCharacters)
+{
+    EXPECT_EQ(DisplayWidth("ab\xC3"), 2u);
+    EXPECT_EQ(DisplayWidth("a\x1B" "b"), 2u);
+}
+
+TEST(FitToColumns, LeavesTextThatFits)
+{
+    EXPECT_EQ(FitToColumns("hello", 5), "hello");
+    EXPECT_EQ(FitToColumns(kKanji + kKanji, 4), kKanji + kKanji);
+}
+
+TEST(FitToColumns, CutsWithAnEllipsisInsideTheWidth)
+{
+    EXPECT_EQ(FitToColumns("hello world", 8), "hello...");
+    EXPECT_EQ(FitToColumns("hello world", 8, "\xE2\x80\xA6"), "hello w\xE2\x80\xA6");
+}
+
+TEST(FitToColumns, NeverSplitsACharacter)
+{
+    std::string accents;
+    for (int i = 0; i < 40; ++i)
+        accents += kEAcute;
+    for (size_t width = 0; width <= 41; ++width)
+    {
+        const std::string fitted = FitToColumns(accents, width);
+        EXPECT_EQ(SanitizeUtf8(fitted), fitted) << "width " << width;
+        EXPECT_LE(DisplayWidth(fitted), width) << "width " << width;
+    }
+    EXPECT_EQ(FitToColumns(accents, 6), kEAcute + kEAcute + kEAcute + "...");
+}
+
+TEST(FitToColumns, LeavesOutAWideCharacterThatWouldOverflow)
+{
+    // Room for 3 columns of text plus "...": the second kanji would need a 4th
+    EXPECT_EQ(FitToColumns("a" + kKanji + kKanji + kKanji, 6), "a" + kKanji + "...");
+}
+
+TEST(FitToColumns, KeepsCombiningMarksWithTheirLetter)
+{
+    const std::string text = "cafe" + kCombiningAcute + " noir";
+    EXPECT_EQ(FitToColumns(text, 7), "cafe" + kCombiningAcute + "...");
+}
+
+TEST(FitToColumns, DropsTheEllipsisWhenItDoesNotFit)
+{
+    EXPECT_EQ(FitToColumns("hello", 2), "he");
+    EXPECT_EQ(FitToColumns("hello", 0), "");
+    EXPECT_EQ(FitToColumns(kKanji + kKanji, 1), "");
+}
+
+TEST(PadToColumns, PadsByColumns)
+{
+    EXPECT_EQ(PadToColumns("Zo\xC3\xAB", 5), "Zo\xC3\xAB  ");
+    EXPECT_EQ(DisplayWidth(PadToColumns(kKanji, 5)), 5u);
+    EXPECT_EQ(PadToColumns("abcdefgh", 6), "abc...");
+    EXPECT_EQ(DisplayWidth(PadToColumns("a" + kKanji + kKanji + kKanji, 6)), 6u);
+}

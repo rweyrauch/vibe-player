@@ -16,6 +16,10 @@ match the version in `CMakeLists.txt`.
 - GitHub Actions runs the tests on every pull request and push to `main`, in
   a Release build and with AddressSanitizer and UBSan.
 
+### Changed
+
+- The sanitizer build also checks for float-to-integer overflow.
+
 ### Fixed
 
 - vibe-playlist's llama.cpp backend crashed with "Illegal instruction" on
@@ -25,6 +29,16 @@ match the version in `CMakeLists.txt`.
   x86-64 CPU since Intel Haswell (2013) and AMD Zen supports. The 1.0.0
   package needed a CPU with AVX-VNNI (Intel 12th generation or later, or AMD
   Zen 5).
+- Long titles, artists and albums in other scripts are shortened by screen
+  columns instead of bytes. vibe-player could cut a character in half and
+  send invalid UTF-8 to the terminal, and accented or East Asian tags threw
+  its status line out of line. tui-player cut such tags too short and
+  centered them off to one side.
+- tui-player's playlist panel no longer writes long titles over its right
+  border.
+- vibe-playlist clamps numbers the model sends to its library tools instead
+  of converting out-of-range values to `int`, and the Claude backend reads
+  tool calls safely when a field is missing.
 
 ## [1.0.0] - 2026-12-23
 
