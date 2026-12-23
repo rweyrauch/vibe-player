@@ -2068,6 +2068,10 @@ int main(int argc, char *argv[])
             // Extract and load new album art
             planes.album_art_visual = LoadAlbumArt(playlist.current().filepath);
 
+            // Size the art area for this cover's shape (or the square default
+            // when there is none), as at startup and on resize
+            createPlanes();
+
             lyrics = LoadLyrics(playlist.current().filepath);
             spdlog::info("Lyrics: {}", lyrics ? lyrics->source : "none");
             needs_full_redraw = true;
