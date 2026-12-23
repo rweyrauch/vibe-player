@@ -310,74 +310,91 @@ std::vector<TrackMetadata> MetadataExtractor::extractFromDirectory(
     bool recursive,
     bool verbose)
 {
+    namespace fs = std::filesystem;
 
     std::vector<TrackMetadata> results;
     const std::vector<std::string> valid_extensions = {".wav", ".mp3", ".flac", ".ogg"};
 
-    namespace fs = std::filesystem;
-
-    try
+    std::error_code ec;
+    if (!fs::is_directory(directory_path, ec))
     {
-        if (!fs::exists(directory_path) || !fs::is_directory(directory_path))
+        std::cerr << "Error: Directory does not exist: " << directory_path << std::endl;
+        return results;
+    }
+
+    // skip_permission_denied (below) would skip an unreadable top folder silently,
+    // so check that it can be opened first
+    fs::directory_iterator probe(directory_path, ec);
+    if (ec)
+    {
+        std::cerr << "Error: Cannot read directory " << directory_path << ": " << ec.message() << std::endl;
+        return results;
+    }
+
+    // Adds one entry if it is an audio file. A problem with a single file is
+    // logged and skipped, so it can't end the scan.
+    auto consider = [&](const fs::directory_entry &entry)
+    {
+        std::error_code entry_ec;
+        if (!entry.is_regular_file(entry_ec))
         {
-            std::cerr << "Error: Directory does not exist: " << directory_path << std::endl;
-            return results;
+            return;
         }
 
-        if (recursive)
+        std::string ext = entry.path().extension().string();
+        std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+        if (std::find(valid_extensions.begin(), valid_extensions.end(), ext) == valid_extensions.end())
         {
-            for (const auto &entry : fs::recursive_directory_iterator(directory_path))
+            return;
+        }
+
+        try
+        {
+            auto metadata = extract(entry.path().string(), verbose);
+            if (metadata)
             {
-                if (entry.is_regular_file())
-                {
-                    std::string ext = entry.path().extension().string();
-                    std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
-
-                    if (std::find(valid_extensions.begin(), valid_extensions.end(), ext) != valid_extensions.end())
-                    {
-
-                        auto metadata = extract(entry.path().string(), verbose);
-                        if (metadata)
-                        {
-                            results.push_back(*metadata);
-                        }
-                    }
-                }
+                results.push_back(*metadata);
             }
         }
-        else
+        catch (const std::exception &e)
         {
-            for (const auto &entry : fs::directory_iterator(directory_path))
-            {
-                if (entry.is_regular_file())
-                {
-                    std::string ext = entry.path().extension().string();
-                    std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
-
-                    if (std::find(valid_extensions.begin(), valid_extensions.end(), ext) != valid_extensions.end())
-                    {
-
-                        auto metadata = extract(entry.path().string());
-                        if (metadata)
-                        {
-                            results.push_back(*metadata);
-                        }
-                    }
-                }
-            }
+            spdlog::warn("Skipping {}: {}", entry.path().string(), e.what());
         }
+    };
 
-        // Sort by filepath
-        std::sort(results.begin(), results.end(),
-                  [](const TrackMetadata &a, const TrackMetadata &b)
-                  {
-                      return a.filepath < b.filepath;
-                  });
-    }
-    catch (const fs::filesystem_error &e)
+    // Folders that can't be opened (permission denied) are skipped rather than
+    // ending the scan. Iterating with error codes means any other error stops the
+    // scan with a warning, keeping the tracks found so far.
+    const auto options = fs::directory_options::skip_permission_denied;
+    if (recursive)
     {
-        std::cerr << "Error scanning directory: " << e.what() << std::endl;
+        fs::recursive_directory_iterator it(directory_path, options, ec), end;
+        for (; !ec && it != end; it.increment(ec))
+        {
+            consider(*it);
+        }
     }
+    else
+    {
+        fs::directory_iterator it(directory_path, options, ec), end;
+        for (; !ec && it != end; it.increment(ec))
+        {
+            consider(*it);
+        }
+    }
+
+    if (ec)
+    {
+        std::cerr << "Warning: Scan of " << directory_path << " stopped early: " << ec.message() << std::endl;
+        spdlog::warn("Scan of {} stopped early: {}", directory_path, ec.message());
+    }
+
+    // Sort by filepath
+    std::sort(results.begin(), results.end(),
+              [](const TrackMetadata &a, const TrackMetadata &b)
+              {
+                  return a.filepath < b.filepath;
+              });
 
     return results;
 }
