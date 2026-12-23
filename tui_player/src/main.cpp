@@ -44,6 +44,22 @@
 #include <mp4/mp4tag.h>
 #include <mp4/mp4coverart.h>
 
+// Where the lyrics go relative to the album art. The user picks a preference
+// ('v' or --lyrics-layout); Beside falls back to Over when the terminal is too
+// narrow for both side by side.
+enum class LyricsLayout
+{
+    Beside, // album art on the left, lyrics panel on the right
+    Over,   // lyrics drawn over the album art
+};
+
+// How the lyrics are drawn right now
+enum class LyricsStyle
+{
+    Panel,   // bordered, opaque panel (beside the art, or when there is no art)
+    Overlay, // transparent plane over the art: only the lyric lines get a backdrop
+};
+
 // Structure to hold all UI planes
 struct UIPlanes {
     struct ncplane* stdplane = nullptr;
@@ -53,6 +69,7 @@ struct UIPlanes {
     struct ncvisual* album_art_visual = nullptr;
     struct ncplane* playlist_plane = nullptr;
     struct ncplane* lyrics_plane = nullptr;
+    LyricsStyle lyrics_style = LyricsStyle::Panel; // what lyrics_plane was created for
 };
 
 // Parse blitter name from command-line string
@@ -496,6 +513,7 @@ static const HelpEntry HELP_ENTRIES[] = {
     {"- / Down", "Volume down"},
     {"l", "Show playlist"},
     {"y", "Show lyrics"},
+    {"v", "Lyrics layout"},
     {"j / k", "Move selection"},
     {"Enter", "Play selected"},
     {"h / Esc", "Close help"},
@@ -998,18 +1016,74 @@ static std::string FitToWidth(const std::string &s, int max_cols)
     return out + "…";
 }
 
-// Rows available for lyric lines in the lyrics panel (inside the border).
-// The panel covers the same rows as the album art.
-static int LyricsContentRows(const UIPlanes &planes)
+struct LyricsGeometry
 {
-    if (!planes.art_plane)
-        return 0;
-    unsigned int rows, cols;
-    ncplane_dim_yx(planes.art_plane, &rows, &cols);
-    return std::max(0, static_cast<int>(rows) - 2);
+    LyricsStyle style = LyricsStyle::Panel;
+    int art_x = 0; // column of the album art
+    int y = 0, x = 0, rows = 0, cols = 0; // the lyrics plane
+};
+
+static constexpr int kLyricsGap = 2;          // columns between art and panel
+static constexpr int kLyricsMinBeside = 32;   // narrowest panel worth putting beside the art
+static constexpr int kLyricsMaxPanel = 72;    // widest the panel gets
+static constexpr int kLyricsOverlayLines = 7; // lines shown over the art: current ±3
+static constexpr int kLyricsMinOverlay = 28;  // overlay may be wider than very narrow art
+
+// Works out where the album art and the lyrics go for the given layout
+// preference. Only meaningful when the art plane exists.
+static LyricsGeometry ComputeLyricsGeometry(const UIPlanes &planes, bool show_lyrics,
+                                            LyricsLayout layout)
+{
+    LyricsGeometry g;
+    unsigned int screen_rows, screen_cols, art_rows, art_cols;
+    int art_y, art_x;
+    ncplane_dim_yx(planes.stdplane, &screen_rows, &screen_cols);
+    ncplane_dim_yx(planes.art_plane, &art_rows, &art_cols);
+    ncplane_yx(planes.art_plane, &art_y, &art_x);
+    const int sc = static_cast<int>(screen_cols);
+    const int ac = static_cast<int>(art_cols);
+
+    g.art_x = std::max(0, (sc - ac) / 2); // centered when the lyrics are not beside it
+    g.y = art_y;
+    g.rows = static_cast<int>(art_rows);
+
+    if (!planes.album_art_visual)
+    {
+        // Nothing to look at underneath: a centered panel
+        g.style = LyricsStyle::Panel;
+        g.cols = std::min(kLyricsMaxPanel, sc - 4);
+        g.x = (sc - g.cols) / 2;
+        return g;
+    }
+
+    const int room_beside = sc - 2 - ac - kLyricsGap; // one column margin each side
+    if (show_lyrics && layout == LyricsLayout::Beside && room_beside >= kLyricsMinBeside)
+    {
+        g.style = LyricsStyle::Panel;
+        g.cols = std::min(kLyricsMaxPanel, room_beside);
+        const int total = ac + kLyricsGap + g.cols;
+        g.art_x = (sc - total) / 2;
+        g.x = g.art_x + ac + kLyricsGap;
+        return g;
+    }
+
+    // Over the art, the same width as the art (long lines wrap), widened only
+    // when the art is very narrow
+    g.style = LyricsStyle::Overlay;
+    g.cols = std::min(std::max(ac, kLyricsMinOverlay), sc - 2);
+    g.x = std::clamp(g.art_x + (ac - g.cols) / 2, 0, sc - g.cols);
+    return g;
 }
 
-// What the lyrics panel is showing, so it is only redrawn when this changes:
+// Rows available for lyric lines: inside the border for the panel, or the
+// short window shown over the art.
+static int LyricsContentRows(const LyricsGeometry &g)
+{
+    const int inside = std::max(0, g.rows - 2);
+    return g.style == LyricsStyle::Overlay ? std::min(kLyricsOverlayLines, inside) : inside;
+}
+
+// What the lyrics view is showing, so it is only redrawn when this changes:
 // the current line for synced lyrics, or the first visible line for unsynced
 // lyrics (which scroll with the song's progress, as there are no timings).
 static int LyricsAnchor(const std::optional<Lyrics> &lyrics, int64_t position_ms,
@@ -1026,51 +1100,128 @@ static int LyricsAnchor(const std::optional<Lyrics> &lyrics, int64_t position_ms
     return static_cast<int>(hidden * pos / duration_ms);
 }
 
-// Draws the lyrics panel over the album art, or removes it when show is false.
-// For synced lyrics the current line is kept in the middle row, highlighted,
-// with the lines before and after it fading out.
-void DrawLyricsView(UIPlanes &planes, bool show, const std::optional<Lyrics> &lyrics, int anchor)
+// Splits text into lines at most width columns wide, breaking at spaces. A
+// word wider than width is cut short with an ellipsis.
+static std::vector<std::string> WrapToWidth(const std::string &text, int width)
 {
-    if (!show || !planes.art_plane)
+    std::vector<std::string> out;
+    if (width <= 0)
+        return out;
+    std::istringstream words(text);
+    std::string word, line;
+    int line_width = 0;
+    while (words >> word)
     {
-        if (planes.lyrics_plane)
+        word = FitToWidth(word, width);
+        const int w = std::max(0, ncstrwidth(word.c_str(), nullptr, nullptr));
+        if (!line.empty() && line_width + 1 + w > width)
         {
-            ncplane_destroy(planes.lyrics_plane);
-            planes.lyrics_plane = nullptr;
+            out.push_back(line);
+            line.clear();
+            line_width = 0;
         }
-        return;
+        if (!line.empty())
+        {
+            line += ' ';
+            ++line_width;
+        }
+        line += word;
+        line_width += w;
+    }
+    if (!line.empty() || out.empty())
+        out.push_back(line);
+    return out;
+}
+
+// One row of lyric text to draw, with how far its lyric line is from the
+// current line (synced lyrics) so it can be faded; 0 for every unsynced line.
+struct LyricRow
+{
+    int row;
+    std::string text;
+    int distance;
+};
+
+// The rows visible in content_rows rows starting at first_row, with each lyric
+// line wrapped to width columns. For synced lyrics the current line sits in the
+// middle, with earlier lines above it and later lines below.
+static std::vector<LyricRow> VisibleLyricRows(const Lyrics &lyrics, int anchor, int first_row,
+                                              int content_rows, int width)
+{
+    std::vector<LyricRow> out;
+    const int count = static_cast<int>(lyrics.lines.size());
+    const int last_row = first_row + content_rows - 1;
+    auto wrapped = [&](int i)
+    {
+        const std::string &text = lyrics.lines[i].text;
+        return WrapToWidth(text.empty() ? "♪" : text, width);
+    };
+
+    if (!lyrics.synced)
+    {
+        int row = first_row;
+        for (int i = std::max(0, anchor); i < count && row <= last_row; ++i)
+            for (const std::string &piece : wrapped(i))
+                if (row <= last_row)
+                    out.push_back({row++, piece, 0});
+        return out;
     }
 
-    if (!planes.lyrics_plane)
+    const int mid = first_row + (content_rows - 1) / 2;
+    int above = mid - 1; // last free row above the current line
+    int below = mid + 1; // first free row below it
+    if (anchor >= 0 && anchor < count)
     {
-        unsigned int screen_rows, screen_cols, art_rows, art_cols;
-        int art_y, art_x;
-        ncplane_dim_yx(planes.stdplane, &screen_rows, &screen_cols);
-        ncplane_dim_yx(planes.art_plane, &art_rows, &art_cols);
-        ncplane_yx(planes.art_plane, &art_y, &art_x);
-
-        struct ncplane_options opts = {};
-        opts.cols = std::min(72, static_cast<int>(screen_cols) - 4);
-        opts.rows = art_rows;
-        opts.y = art_y;
-        opts.x = (static_cast<int>(screen_cols) - static_cast<int>(opts.cols)) / 2;
-        planes.lyrics_plane = ncplane_create(planes.stdplane, &opts);
-        if (!planes.lyrics_plane)
-        {
-            spdlog::error("Failed to create lyrics plane");
-            return;
-        }
-
-        // Opaque dark background, as the help overlay uses
-        uint64_t base = 0;
-        ncchannels_set_fg_rgb8(&base, 0xD4, 0xC8, 0xA8);
-        ncchannels_set_bg_rgb8(&base, 0x1C, 0x1C, 0x24);
-        ncplane_set_base(planes.lyrics_plane, " ", 0, base);
+        const auto pieces = wrapped(anchor);
+        const int n = static_cast<int>(pieces.size());
+        const int top = std::max(first_row, mid - (n - 1) / 2);
+        for (int k = 0; k < n && top + k <= last_row; ++k)
+            out.push_back({top + k, pieces[k], 0});
+        above = top - 1;
+        below = top + n;
     }
+    else
+    {
+        below = mid; // before the first line: upcoming lines start in the middle
+    }
+    for (int i = anchor - 1; i >= 0 && above >= first_row; --i)
+    {
+        const auto pieces = wrapped(i);
+        for (int k = static_cast<int>(pieces.size()) - 1; k >= 0 && above >= first_row; --k)
+            out.push_back({above--, pieces[k], anchor - i});
+    }
+    for (int i = std::max(0, anchor + 1); i < count && below <= last_row; ++i)
+    {
+        for (const std::string &piece : wrapped(i))
+            if (below <= last_row)
+                out.push_back({below++, piece, i - anchor});
+    }
+    return out;
+}
 
-    struct ncplane *n = planes.lyrics_plane;
+static std::string LyricsFooter(const std::optional<Lyrics> &lyrics)
+{
+    if (!lyrics)
+        return " y: close ";
+    return " " + lyrics->source + (lyrics->synced ? " " : " · not synced ");
+}
+
+// Puts text centered in row of plane n, fitted to width columns
+static void PutCentered(struct ncplane *n, int row, const std::string &text, int width)
+{
+    unsigned int rows, cols;
+    ncplane_dim_yx(n, &rows, &cols);
+    std::string fitted = FitToWidth(text, width);
+    int w = std::max(0, ncstrwidth(fitted.c_str(), nullptr, nullptr));
+    ncplane_putstr_yx(n, row, (static_cast<int>(cols) - w) / 2, fitted.c_str());
+}
+
+// The bordered panel: beside the art, or centered when there is no art. For
+// synced lyrics the current line is highlighted, with the lines before and
+// after it fading out.
+static void DrawLyricsPanel(struct ncplane *n, const std::optional<Lyrics> &lyrics, int anchor)
+{
     ncplane_erase(n);
-    ncplane_move_top(n);
     ncplane_set_bg_rgb8(n, 0x1C, 0x1C, 0x24);
 
     unsigned int rows, cols;
@@ -1084,16 +1235,9 @@ void DrawLyricsView(UIPlanes &planes, bool show, const std::optional<Lyrics> &ly
     ncchannels_set_bg_rgb8(&border_channels, 0x1C, 0x1C, 0x24);
     ncplane_perimeter_rounded(n, 0, border_channels, 0);
 
-    auto put_centered = [&](int row, const std::string &text)
-    {
-        std::string fitted = FitToWidth(text, inner);
-        int width = std::max(0, ncstrwidth(fitted.c_str(), nullptr, nullptr));
-        ncplane_putstr_yx(n, row, (static_cast<int>(cols) - width) / 2, fitted.c_str());
-    };
-
     ncplane_set_fg_rgb8(n, 0xF0, 0xF0, 0xE8);
     ncplane_set_styles(n, NCSTYLE_BOLD);
-    put_centered(0, " Lyrics ");
+    PutCentered(n, 0, " Lyrics ", inner);
     ncplane_set_styles(n, NCSTYLE_NONE);
 
     if (content_rows <= 0)
@@ -1102,58 +1246,243 @@ void DrawLyricsView(UIPlanes &planes, bool show, const std::optional<Lyrics> &ly
     if (!lyrics)
     {
         ncplane_set_fg_rgb8(n, 0xA0, 0xA0, 0x98);
-        put_centered(1 + (content_rows - 1) / 2, "No lyrics found");
+        PutCentered(n, 1 + (content_rows - 1) / 2, "No lyrics found", inner);
     }
-    else if (lyrics->synced)
+    else
     {
-        const int mid = 1 + (content_rows - 1) / 2;
-        const int count = static_cast<int>(lyrics->lines.size());
-        for (int row = 1; row <= content_rows; ++row)
+        for (const LyricRow &line : VisibleLyricRows(*lyrics, anchor, 1, content_rows, inner))
         {
-            const int i = anchor + (row - mid);
-            if (i < 0 || i >= count)
-                continue;
-            const int distance = std::abs(i - anchor);
-            const std::string &text = lyrics->lines[i].text;
-            if (distance == 0)
+            if (!lyrics->synced)
+                ncplane_set_fg_rgb8(n, 0xC8, 0xC0, 0xB0);
+            else if (line.distance == 0)
             {
                 ncplane_set_fg_rgb8(n, 0xFF, 0xF4, 0xD6); // Cream
                 ncplane_set_styles(n, NCSTYLE_BOLD);
             }
-            else if (distance <= 2)
-            {
+            else if (line.distance <= 2)
                 ncplane_set_fg_rgb8(n, 0xA8, 0xA2, 0x96);
-            }
             else
-            {
                 ncplane_set_fg_rgb8(n, 0x6A, 0x66, 0x60);
-            }
-            put_centered(row, text.empty() ? "♪" : text);
+            PutCentered(n, line.row, line.text, inner);
             ncplane_set_styles(n, NCSTYLE_NONE);
-        }
-    }
-    else
-    {
-        ncplane_set_fg_rgb8(n, 0xC8, 0xC0, 0xB0);
-        const int count = static_cast<int>(lyrics->lines.size());
-        for (int row = 1; row <= content_rows; ++row)
-        {
-            const int i = anchor + row - 1;
-            if (i >= count)
-                break;
-            put_centered(row, lyrics->lines[i].text);
         }
     }
 
     // Footer: where the lyrics came from, and whether they follow the song
-    std::string footer;
-    if (lyrics)
-        footer = " " + lyrics->source + (lyrics->synced ? " " : " · not synced ");
-    else
-        footer = " y: close ";
+    const std::string footer = LyricsFooter(lyrics);
     ncplane_set_fg_rgb8(n, 0x80, 0x80, 0x78);
     if (static_cast<int>(footer.size()) <= inner)
-        put_centered(static_cast<int>(rows) - 1, footer);
+        PutCentered(n, static_cast<int>(rows) - 1, footer, inner);
+}
+
+// Background for an overlay cell: a dark version of the album art underneath,
+// so the art stays recognizable while text on it keeps its contrast. Falls back
+// to plain dark where there is no art cell to read (pixel graphics, or the
+// overlay reaching past the art).
+static uint32_t OverlayBackdrop(struct ncplane *art, int art_y, int art_x)
+{
+    constexpr uint32_t kDark = 0x101016;
+    if (!art)
+        return kDark;
+    unsigned int rows, cols;
+    ncplane_dim_yx(art, &rows, &cols);
+    if (art_y < 0 || art_x < 0 || art_y >= static_cast<int>(rows) || art_x >= static_cast<int>(cols))
+        return kDark;
+
+    uint16_t style = 0;
+    uint64_t channels = 0;
+    char *egc = ncplane_at_yx(art, art_y, art_x, &style, &channels);
+    const bool blank = !egc || !*egc;
+    free(egc);
+    if (blank || ncchannels_bg_default_p(channels))
+        return kDark;
+
+    // Cell blitters draw two colors per cell (for example the upper and lower
+    // half): average them, then keep about a third of the brightness
+    uint32_t fg = ncchannels_fg_rgb(channels), bg = ncchannels_bg_rgb(channels);
+    if (ncchannels_fg_default_p(channels))
+        fg = bg;
+    auto mix = [&](int shift)
+    {
+        const unsigned avg = (((fg >> shift) & 0xFF) + ((bg >> shift) & 0xFF)) / 2;
+        return (avg * 34 / 100) << shift;
+    };
+    return mix(16) | mix(8) | mix(0);
+}
+
+// Lyrics over the album art: a short window of rows in the middle of the art on
+// one tinted box, with a smaller box for the footer on the bottom row. The rest
+// of the plane is transparent, so the art shows around the lyrics.
+static void DrawLyricsOverlay(struct ncplane *n, struct ncplane *art, const LyricsGeometry &g,
+                              const std::optional<Lyrics> &lyrics, int anchor, int content_rows,
+                              bool tint_from_art)
+{
+    ncplane_erase(n);
+
+    unsigned int rows, cols;
+    ncplane_dim_yx(n, &rows, &cols);
+    if (content_rows <= 0)
+        return;
+    const int first_row = std::max(1, (static_cast<int>(rows) - content_rows) / 2);
+    const int text_width = static_cast<int>(cols) - 4;
+
+    std::vector<LyricRow> lines;
+    if (lyrics)
+        lines = VisibleLyricRows(*lyrics, anchor, first_row, content_rows, text_width);
+    else
+        lines.push_back({first_row + (content_rows - 1) / 2, "No lyrics found", 1});
+
+    // Draws a tinted box over columns [x0, x0 + width) of the given rows
+    auto box = [&](int top, int bottom, int x0, int width)
+    {
+        for (int row = top; row <= bottom; ++row)
+            for (int col = x0; col < x0 + width; ++col)
+            {
+                ncplane_set_bg_rgb(n, tint_from_art ? OverlayBackdrop(art, row, g.x + col - g.art_x)
+                                                    : 0x101016);
+                ncplane_set_bg_alpha(n, NCALPHA_OPAQUE);
+                ncplane_putchar_yx(n, row, col, ' ');
+            }
+    };
+
+    // Writes text centered in row over the box, keeping each cell's tint
+    auto text = [&](int row, const std::string &s)
+    {
+        const int w = std::max(0, ncstrwidth(s.c_str(), nullptr, nullptr));
+        int col = (static_cast<int>(cols) - w) / 2;
+        size_t i = 0;
+        while (i < s.size())
+        {
+            uint16_t style = 0;
+            uint64_t channels = 0;
+            char *under = ncplane_at_yx(n, row, col, &style, &channels);
+            free(under);
+            ncplane_set_bg_rgb(n, ncchannels_bg_rgb(channels));
+            size_t used = 0;
+            const int advance = ncplane_putegc_yx(n, row, col, s.c_str() + i, &used);
+            if (advance <= 0 || used == 0)
+                break;
+            col += advance;
+            i += used;
+        }
+    };
+
+    if (!lines.empty())
+    {
+        int widest = 0, top = lines.front().row, bottom = lines.front().row;
+        for (const LyricRow &line : lines)
+        {
+            widest = std::max(widest, ncstrwidth(line.text.c_str(), nullptr, nullptr));
+            top = std::min(top, line.row);
+            bottom = std::max(bottom, line.row);
+        }
+        const int width = std::min(static_cast<int>(cols), widest + 4);
+        box(top, bottom, (static_cast<int>(cols) - width) / 2, width);
+
+        for (const LyricRow &line : lines)
+        {
+            // Brighter than in the panel, since these sit on the art
+            if (!lyrics)
+                ncplane_set_fg_rgb8(n, 0xC0, 0xC0, 0xB8);
+            else if (!lyrics->synced)
+                ncplane_set_fg_rgb8(n, 0xE8, 0xE2, 0xD4);
+            else if (line.distance == 0)
+            {
+                ncplane_set_fg_rgb8(n, 0xFF, 0xF4, 0xD6);
+                ncplane_set_styles(n, NCSTYLE_BOLD);
+            }
+            else if (line.distance <= 1)
+                ncplane_set_fg_rgb8(n, 0xC8, 0xC2, 0xB6);
+            else
+                ncplane_set_fg_rgb8(n, 0x9C, 0x98, 0x90);
+            text(line.row, line.text);
+            ncplane_set_styles(n, NCSTYLE_NONE);
+        }
+    }
+
+    // Footer on the bottom row of the art
+    const std::string footer = LyricsFooter(lyrics);
+    const int footer_width = std::max(0, ncstrwidth(footer.c_str(), nullptr, nullptr));
+    if (footer_width + 2 <= static_cast<int>(cols))
+    {
+        const int last = static_cast<int>(rows) - 1;
+        box(last, last, (static_cast<int>(cols) - footer_width) / 2, footer_width);
+        ncplane_set_fg_rgb8(n, 0x98, 0x98, 0x90);
+        text(last, footer);
+    }
+}
+
+// Draws the lyrics in the style and place given by g, or removes them when show
+// is false. The plane is recreated whenever its place or style changes.
+void DrawLyricsView(UIPlanes &planes, bool show, const std::optional<Lyrics> &lyrics, int anchor,
+                    const LyricsGeometry &g, bool pixel_art)
+{
+    auto destroy = [&]()
+    {
+        if (planes.lyrics_plane)
+        {
+            ncplane_destroy(planes.lyrics_plane);
+            planes.lyrics_plane = nullptr;
+        }
+    };
+
+    if (!show || !planes.art_plane || g.rows <= 0 || g.cols <= 0)
+    {
+        destroy();
+        return;
+    }
+
+    if (planes.lyrics_plane)
+    {
+        unsigned int rows, cols;
+        int y, x;
+        ncplane_dim_yx(planes.lyrics_plane, &rows, &cols);
+        ncplane_yx(planes.lyrics_plane, &y, &x);
+        if (planes.lyrics_style != g.style || y != g.y || x != g.x ||
+            static_cast<int>(rows) != g.rows || static_cast<int>(cols) != g.cols)
+        {
+            destroy();
+        }
+    }
+
+    if (!planes.lyrics_plane)
+    {
+        struct ncplane_options opts = {};
+        opts.y = g.y;
+        opts.x = g.x;
+        opts.rows = g.rows;
+        opts.cols = g.cols;
+        planes.lyrics_plane = ncplane_create(planes.stdplane, &opts);
+        if (!planes.lyrics_plane)
+        {
+            spdlog::error("Failed to create lyrics plane");
+            return;
+        }
+        planes.lyrics_style = g.style;
+
+        uint64_t base = 0;
+        if (g.style == LyricsStyle::Panel)
+        {
+            // Opaque dark background, as the help overlay uses
+            ncchannels_set_fg_rgb8(&base, 0xD4, 0xC8, 0xA8);
+            ncchannels_set_bg_rgb8(&base, 0x1C, 0x1C, 0x24);
+            ncplane_set_base(planes.lyrics_plane, " ", 0, base);
+        }
+        else
+        {
+            // Transparent, so the art shows wherever there is no lyric line
+            ncchannels_set_fg_alpha(&base, NCALPHA_TRANSPARENT);
+            ncchannels_set_bg_alpha(&base, NCALPHA_TRANSPARENT);
+            ncplane_set_base(planes.lyrics_plane, "", 0, base);
+        }
+    }
+
+    ncplane_move_top(planes.lyrics_plane);
+    if (g.style == LyricsStyle::Panel)
+        DrawLyricsPanel(planes.lyrics_plane, lyrics, anchor);
+    else
+        DrawLyricsOverlay(planes.lyrics_plane, planes.art_plane, g, lyrics, anchor,
+                          LyricsContentRows(g), !pixel_art);
 }
 
 bool HandleCommand(char32_t ch,
@@ -1163,6 +1492,7 @@ bool HandleCommand(char32_t ch,
                    bool &show_help,
                    bool &show_playlist,
                    bool &show_lyrics,
+                   LyricsLayout &lyrics_layout,
                    size_t &playlist_cursor)
 {
     switch (ch)
@@ -1262,6 +1592,15 @@ bool HandleCommand(char32_t ch,
             show_playlist = false;
         }
         break;
+    case 'v':
+    case 'V':
+        // Switch the lyrics between beside the art and over it, showing them
+        // if they were hidden
+        lyrics_layout = lyrics_layout == LyricsLayout::Beside ? LyricsLayout::Over
+                                                               : LyricsLayout::Beside;
+        show_lyrics = true;
+        show_playlist = false;
+        break;
     case 'j':
     case 'J':
         if (show_playlist && playlist.size() > 0)
@@ -1330,6 +1669,8 @@ int main(int argc, char *argv[])
         ("stdin", "Read playlist from stdin")
         ("r,repeat", "Repeat playlist")
         ("lyrics", "Show the lyrics panel at startup")
+        ("lyrics-layout", "Lyrics beside the album art (space permitting) or over it (beside|over)",
+         cxxopts::value<std::string>()->default_value("beside"))
         ("b,blitter", "Image blitter for album art (default|ascii|half|quad|sextant|braille|pixel)",
          cxxopts::value<std::string>()->default_value("default"))
         ("verbose", "Display status and debug information")
@@ -1362,6 +1703,21 @@ int main(int argc, char *argv[])
     const bool file_mode = result.count("file") > 0;
     const bool verbose = result.count("verbose") > 0;
     const bool lyrics_at_start = result.count("lyrics") > 0;
+
+    LyricsLayout initial_lyrics_layout;
+    {
+        std::string layout = result["lyrics-layout"].as<std::string>();
+        std::transform(layout.begin(), layout.end(), layout.begin(), ::tolower);
+        if (layout == "beside")
+            initial_lyrics_layout = LyricsLayout::Beside;
+        else if (layout == "over")
+            initial_lyrics_layout = LyricsLayout::Over;
+        else
+        {
+            std::cerr << "Error: --lyrics-layout must be 'beside' or 'over'" << std::endl;
+            return EXIT_FAILURE;
+        }
+    }
 
     // Parse blitter selection
     std::string blitter_str = result["blitter"].as<std::string>();
@@ -1625,11 +1981,24 @@ int main(int argc, char *argv[])
 
     // Lyrics view state
     bool show_lyrics = lyrics_at_start;
+    LyricsLayout lyrics_layout = initial_lyrics_layout;
     int lyrics_anchor = INT_MIN;          // What the lyrics panel last showed (see LyricsAnchor)
+    const bool pixel_art = selected_blitter == NCBLIT_PIXEL;
+    auto lyricsGeometry = [&]() {
+        return ComputeLyricsGeometry(planes, show_lyrics, lyrics_layout);
+    };
     auto drawLyrics = [&]() {
+        if (!planes.art_plane)
+            return;
+        const LyricsGeometry g = lyricsGeometry();
+        // The art moves left to make room when the lyrics go beside it
+        int art_y, art_x;
+        ncplane_yx(planes.art_plane, &art_y, &art_x);
+        if (art_x != g.art_x)
+            ncplane_move_yx(planes.art_plane, art_y, g.art_x);
         lyrics_anchor = LyricsAnchor(lyrics, player.getPosition(), player.getDuration(),
-                                     LyricsContentRows(planes));
-        DrawLyricsView(planes, show_lyrics, lyrics, lyrics_anchor);
+                                     LyricsContentRows(g));
+        DrawLyricsView(planes, show_lyrics, lyrics, lyrics_anchor, g, pixel_art);
     };
 
     // Start playing automatically
@@ -1720,9 +2089,9 @@ int main(int argc, char *argv[])
             DrawStatusUpdate(planes.status_plane, player, playlist);
 
             // Move the lyrics on when the song reaches the next line
-            if (show_lyrics &&
+            if (show_lyrics && planes.art_plane &&
                 LyricsAnchor(lyrics, player.getPosition(), player.getDuration(),
-                             LyricsContentRows(planes)) != lyrics_anchor)
+                             LyricsContentRows(lyricsGeometry())) != lyrics_anchor)
             {
                 drawLyrics();
                 if (planes.help_plane)
@@ -1746,9 +2115,10 @@ int main(int argc, char *argv[])
             bool prev_show_help = show_help;
             bool prev_show_playlist = show_playlist;
             bool prev_show_lyrics = show_lyrics;
+            LyricsLayout prev_lyrics_layout = lyrics_layout;
 
             HandleCommand(ch, player, playlist, running, show_help, show_playlist, show_lyrics,
-                          playlist_cursor);
+                          lyrics_layout, playlist_cursor);
 
             // Update playlist scroll if playlist is visible
             if (show_playlist && planes.playlist_plane)
@@ -1763,7 +2133,7 @@ int main(int argc, char *argv[])
             // Full redraw needed if help toggled, playlist toggled, or track changed
             // For other commands (volume, seek, play/pause), status update is sufficient
             if (show_help != prev_show_help || show_playlist != prev_show_playlist ||
-                show_lyrics != prev_show_lyrics ||
+                show_lyrics != prev_show_lyrics || lyrics_layout != prev_lyrics_layout ||
                 ch == 'n' || ch == 'N' || ch == 'p' || ch == 'P' || ch == 'l' || ch == 'L')
             {
                 needs_full_redraw = true;

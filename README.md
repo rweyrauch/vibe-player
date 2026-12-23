@@ -157,7 +157,8 @@ Both players take the same options.
 | `--file <path>` | Play a single audio file |
 | `--repeat` | Restart the playlist when it ends |
 | `--no-interactive` | Play without keyboard controls (tui-player shows a minimal UI) |
-| `--lyrics` | Show the lyrics panel at startup (tui-player only) |
+| `--lyrics` | Show the lyrics at startup (tui-player only) |
+| `--lyrics-layout beside\|over` | Put the lyrics beside the album art (the default, when there is room) or over it (tui-player only) |
 
 tui-player looks best in a terminal of at least 80 × 24 with 256-color or true-color and good Unicode support.
 
@@ -180,6 +181,7 @@ Single keys, no Enter needed. Letter keys work in upper or lower case.
 | `j` / `k` | Move the playlist selection down / up | tui-player |
 | `Enter` | Play the selected playlist track | tui-player |
 | `y` | Show / hide the lyrics | tui-player |
+| `v` | Lyrics beside / over the album art | tui-player |
 | `Esc` | Close help, then the playlist or lyrics | tui-player |
 | `h` | Help: shown on screen in tui-player, printed to the terminal in vibe-player | Both |
 | `q` | Quit | Both |
@@ -194,13 +196,20 @@ In tui-player, the playback state is color-coded: green for playing, amber for p
 
 ## Lyrics
 
-tui-player shows lyrics in a panel over the album art (`y`, or `--lyrics` at startup). It looks for them in this order:
+tui-player shows lyrics with `y`, or at startup with `--lyrics`. They go in one of two places, and `v` switches between them:
+
+- **Beside the album art** (the default): the art moves left and the lyrics panel sits on its right. When the terminal is too narrow for both, the lyrics go over the art instead.
+- **Over the album art** (`--lyrics-layout over`): a few lines around the current one, on a darkened band across the middle of the cover, with the rest of the art left visible.
+
+Tracks without album art show the lyrics in a panel in the middle of the screen. Long lines wrap.
+
+tui-player looks for lyrics in this order:
 
 1. A `.lrc` file with the same name as the track, in the same folder (`Song.mp3` → `Song.lrc`)
 2. A synchronized lyrics (SYLT) frame in an MP3's ID3v2 tag, if its timestamps are in milliseconds
 3. The track's lyrics tag: USLT in MP3, `LYRICS` in FLAC and Ogg, `©lyr` in M4A
 
-Lyrics with LRC timestamps (`[01:23.45]`) follow the song: the current line is highlighted in the middle of the panel. Lyrics without timestamps scroll down at the pace of the song, and the panel says "not synced". Lyrics are not downloaded.
+Lyrics with LRC timestamps (`[01:23.45]`) follow the song: the current line is highlighted in the middle. Lyrics without timestamps scroll down at the pace of the song, and the panel says "not synced". Lyrics are not downloaded.
 
 ## Playlist formats
 
