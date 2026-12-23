@@ -16,10 +16,6 @@ public:
     // Save metadata to cache
     bool save(const std::string& library_path, const std::vector<TrackMetadata>& tracks);
 
-    // Check if cache is valid (files haven't changed)
-    bool isValid(const std::string& library_path,
-                 const std::vector<TrackMetadata>& cached_tracks);
-
     // Clear cache for a library path
     void clear(const std::string& library_path);
 

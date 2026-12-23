@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <stdexcept>
+#include <unordered_map>
 #include <iostream>
 #include <sys/stat.h>
 
@@ -19,10 +21,62 @@ static std::string sanitizeUtf8(const std::string &input)
     return SanitizeUtf8(input);
 }
 
+// JSON strings must be UTF-8, but a file name on Linux can be any bytes (e.g. an
+// old Latin-1 rip). Such a path is stored as hex so it survives the round trip.
+static std::string toHex(const std::string &bytes)
+{
+    static const char digits[] = "0123456789abcdef";
+    std::string hex;
+    hex.reserve(bytes.size() * 2);
+    for (unsigned char c : bytes)
+    {
+        hex += digits[c >> 4];
+        hex += digits[c & 0x0F];
+    }
+    return hex;
+}
+
+static std::optional<std::string> fromHex(const std::string &hex)
+{
+    if (hex.size() % 2 != 0)
+    {
+        return std::nullopt;
+    }
+    auto value = [](char c) -> int
+    {
+        if (c >= '0' && c <= '9')
+            return c - '0';
+        if (c >= 'a' && c <= 'f')
+            return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F')
+            return c - 'A' + 10;
+        return -1;
+    };
+    std::string bytes;
+    bytes.reserve(hex.size() / 2);
+    for (size_t i = 0; i < hex.size(); i += 2)
+    {
+        int hi = value(hex[i]);
+        int lo = value(hex[i + 1]);
+        if (hi < 0 || lo < 0)
+        {
+            return std::nullopt;
+        }
+        bytes += static_cast<char>((hi << 4) | lo);
+    }
+    return bytes;
+}
+
 nlohmann::json TrackMetadata::toJson() const
 {
     json j;
-    j["filepath"] = filepath;
+    const std::string readable_path = sanitizeUtf8(filepath);
+    j["filepath"] = readable_path;
+    if (readable_path != filepath)
+    {
+        // Not valid UTF-8: "filepath" is only for reading, this is the real path
+        j["filepath_hex"] = toHex(filepath);
+    }
     j["filename"] = filename;
 
     if (title)
@@ -81,6 +135,15 @@ std::optional<TrackMetadata> TrackMetadata::fromJson(const nlohmann::json &j)
     {
         TrackMetadata metadata;
         metadata.filepath = j.at("filepath").get<std::string>();
+        if (j.contains("filepath_hex"))
+        {
+            auto raw = fromHex(j["filepath_hex"].get<std::string>());
+            if (!raw)
+            {
+                throw std::runtime_error("invalid filepath_hex");
+            }
+            metadata.filepath = *raw;
+        }
         // Cleaned again on load: caches written by older versions kept control characters
         metadata.filename = SafeText(j.at("filename").get<std::string>());
 
@@ -127,13 +190,14 @@ std::optional<TrackMetadata> MetadataExtractor::extract(const std::string &filep
         return std::nullopt;
     }
 
-    // Sanitize filepath early to ensure all derived strings are clean
+    // Keep the real path (any bytes) so the file can be opened; strings derived
+    // from it for display and for the AI backends are sanitized to UTF-8
     std::string clean_filepath = sanitizeUtf8(filepath);
 
     TagLib::FileRef file(filepath.c_str());
 
     TrackMetadata metadata;
-    metadata.filepath = clean_filepath;
+    metadata.filepath = filepath;
     metadata.filename = SafeText(fs::path(clean_filepath).filename().string());
     metadata.file_mtime = getFileModificationTime(filepath);
 
@@ -207,11 +271,28 @@ std::optional<TrackMetadata> MetadataExtractor::extract(const std::string &filep
 std::vector<TrackMetadata> MetadataExtractor::extractFromDirectory(
     const std::string &directory_path,
     bool recursive,
-    bool verbose)
+    bool verbose,
+    const std::vector<TrackMetadata> *previous,
+    size_t *reused)
 {
     namespace fs = std::filesystem;
 
     std::vector<TrackMetadata> results;
+    if (reused)
+    {
+        *reused = 0;
+    }
+
+    // Earlier entries by path, for reuse when a file hasn't changed
+    std::unordered_map<std::string, const TrackMetadata *> earlier;
+    if (previous)
+    {
+        earlier.reserve(previous->size());
+        for (const auto &track : *previous)
+        {
+            earlier.emplace(track.filepath, &track);
+        }
+    }
     const std::vector<std::string> valid_extensions = {".wav", ".mp3", ".flac", ".ogg"};
 
     std::error_code ec;
@@ -247,9 +328,24 @@ std::vector<TrackMetadata> MetadataExtractor::extractFromDirectory(
             return;
         }
 
+        const std::string path = entry.path().string();
+        if (!earlier.empty())
+        {
+            auto found = earlier.find(path);
+            if (found != earlier.end() && found->second->file_mtime == getFileModificationTime(path))
+            {
+                results.push_back(*found->second);
+                if (reused)
+                {
+                    ++*reused;
+                }
+                return;
+            }
+        }
+
         try
         {
-            auto metadata = extract(entry.path().string(), verbose);
+            auto metadata = extract(path, verbose);
             if (metadata)
             {
                 results.push_back(*metadata);
@@ -257,7 +353,7 @@ std::vector<TrackMetadata> MetadataExtractor::extractFromDirectory(
         }
         catch (const std::exception &e)
         {
-            spdlog::warn("Skipping {}: {}", entry.path().string(), e.what());
+            spdlog::warn("Skipping {}: {}", path, e.what());
         }
     };
 
@@ -303,7 +399,7 @@ int64_t MetadataExtractor::getFileModificationTime(const std::string &filepath)
     struct stat st;
     if (stat(filepath.c_str(), &st) == 0)
     {
-        return static_cast<int64_t>(st.st_mtime);
+        return static_cast<int64_t>(st.st_mtim.tv_sec) * 1000000000 + st.st_mtim.tv_nsec;
     }
     return 0;
 }
