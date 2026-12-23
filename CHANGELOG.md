@@ -16,6 +16,16 @@ match the version in `CMakeLists.txt`.
 - GitHub Actions runs the tests on every pull request and push to `main`, in
   a Release build and with AddressSanitizer and UBSan.
 
+### Fixed
+
+- vibe-playlist's llama.cpp backend crashed with "Illegal instruction" on
+  CPUs older than the one the program was built on: llama.cpp was compiled
+  with `-march=native`, because the options meant to stop that had been
+  renamed. It is now built for x86-64-v3 (AVX2, FMA, F16C, BMI2), which every
+  x86-64 CPU since Intel Haswell (2013) and AMD Zen supports. The 1.0.0
+  package needed a CPU with AVX-VNNI (Intel 12th generation or later, or AMD
+  Zen 5).
+
 ## [1.0.0] - 2026-12-23
 
 The first packaged release.

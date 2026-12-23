@@ -92,10 +92,19 @@ set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
 set(LLAMA_CURL OFF CACHE BOOL "" FORCE)
-# Enable CPU optimizations but keep it portable
-set(LLAMA_NATIVE OFF CACHE BOOL "" FORCE)
-set(LLAMA_AVX2 ON CACHE BOOL "" FORCE)
-set(LLAMA_FMA ON CACHE BOOL "" FORCE)
+# Build ggml for a fixed CPU level, not the build machine's (GGML_NATIVE would
+# add -march=native, and the programs would then crash with "Illegal
+# instruction" on older CPUs). On x86-64 the level is x86-64-v3: AVX2, FMA,
+# F16C and BMI2, which every x86-64 CPU since Intel Haswell (2013) and AMD Zen
+# has. Other architectures ignore these options.
+set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+set(GGML_AVX ON CACHE BOOL "" FORCE)
+set(GGML_AVX2 ON CACHE BOOL "" FORCE)
+set(GGML_FMA ON CACHE BOOL "" FORCE)
+set(GGML_F16C ON CACHE BOOL "" FORCE)
+set(GGML_BMI2 ON CACHE BOOL "" FORCE)
+set(GGML_AVX_VNNI OFF CACHE BOOL "" FORCE)
+set(GGML_AVX512 OFF CACHE BOOL "" FORCE)
 
 FetchContent_MakeAvailable(cxxopts miniaudio json httplib spdlog notcurses taglib llama)
 
