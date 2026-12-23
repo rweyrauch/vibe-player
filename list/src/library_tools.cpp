@@ -8,6 +8,9 @@
 
 #include "library_tools.h"
 
+#include <cmath>
+#include <cstdint>
+
 #include <spdlog/spdlog.h>
 #include <algorithm>
 #include <map>
@@ -50,12 +53,32 @@ namespace
                 {"additionalProperties", false}}}};
     }
 
+    // Reads a number the model sent, clamped to [lo, hi]. Converting a double
+    // outside int's range straight to int is undefined, so clamp it as a
+    // double first; fractions are dropped.
+    int clampedInt(const json &value, int lo, int hi)
+    {
+        if (value.is_number_unsigned())
+        {
+            const auto v = value.get<uint64_t>();
+            return v > static_cast<uint64_t>(hi) ? hi : std::max(lo, static_cast<int>(v));
+        }
+        if (value.is_number_integer())
+        {
+            return static_cast<int>(std::clamp<int64_t>(value.get<int64_t>(), lo, hi));
+        }
+        const double v = value.get<double>();
+        if (std::isnan(v))
+            return lo;
+        return static_cast<int>(std::clamp(v, static_cast<double>(lo), static_cast<double>(hi)));
+    }
+
     size_t maxResults(const json &input)
     {
         int n = DEFAULT_MAX_RESULTS;
         if (input.contains("max_results") && input["max_results"].is_number())
         {
-            n = input["max_results"].get<int>();
+            n = clampedInt(input["max_results"], 1, MAX_MAX_RESULTS);
         }
         return static_cast<size_t>(std::clamp(n, 1, MAX_MAX_RESULTS));
     }
@@ -69,13 +92,18 @@ namespace
         return input[key].get<std::string>();
     }
 
-    int requiredInt(const json &input, const std::string &key)
+    // Years far outside any library's range search the same as the nearest
+    // of these, so clamping changes no result
+    constexpr int MIN_YEAR = -9999;
+    constexpr int MAX_YEAR = 9999;
+
+    int requiredYear(const json &input, const std::string &key)
     {
         if (!input.contains(key) || !input[key].is_number())
         {
             throw std::invalid_argument("'" + key + "' must be a number");
         }
-        return input[key].get<int>();
+        return clampedInt(input[key], MIN_YEAR, MAX_YEAR);
     }
 
     json trackJson(size_t index, const TrackMetadata &t)
@@ -260,8 +288,8 @@ json LibraryTools::execute(const std::string &tool_name,
         }
         if (tool_name == "search_by_year_range")
         {
-            return resultJson(search.searchByYearRange(requiredInt(input, "start_year"),
-                                                       requiredInt(input, "end_year"),
+            return resultJson(search.searchByYearRange(requiredYear(input, "start_year"),
+                                                       requiredYear(input, "end_year"),
                                                        maxResults(input)),
                               search);
         }

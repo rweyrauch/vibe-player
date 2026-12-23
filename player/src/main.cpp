@@ -59,51 +59,13 @@ void PrintHelp()
               << std::endl;
 }
 
-std::string TruncateString(const std::string &str, size_t maxLength)
-{
-    // If the string is already short enough, return it as-is
-    if (str.length() <= maxLength)
-    {
-        return str;
-    }
-
-    // If maxLength is too small to include ellipsis, just return the truncated string
-    if (maxLength < 3)
-    {
-        return str.substr(0, maxLength);
-    }
-
-    // Truncate and append ellipsis
-    return str.substr(0, maxLength - 3) + "...";
-}
-
-std::string FixFieldString(const std::string &text, size_t maxLength, char padChar = ' ')
+// Fits text into a status line field exactly `columns` terminal columns wide:
+// cut with "..." when too long, padded with spaces when short
+std::string FixFieldString(const std::string &text, size_t columns)
 {
     // Tags and file names are already cleaned when read; this keeps any stray
     // escape sequence from reaching the terminal
-    const std::string str = SafeText(text);
-
-    // If the string is longer than maxLength, truncate it
-    if (str.length() > maxLength)
-    {
-        // If maxLength is too small to include ellipsis, just return the truncated string
-        if (maxLength < 3)
-        {
-            return str.substr(0, maxLength);
-        }
-
-        // Truncate and append ellipsis
-        return str.substr(0, maxLength - 3) + "...";
-    }
-
-    // If the string is shorter than maxLength, pad it
-    if (str.length() < maxLength)
-    {
-        return str + std::string(maxLength - str.length(), padChar);
-    }
-
-    // If the string is exactly maxLength, return it as-is
-    return str;
+    return PadToColumns(SafeText(text), columns);
 }
 
 void InitializeLogger(bool verbose)

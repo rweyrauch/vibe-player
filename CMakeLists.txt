@@ -216,8 +216,11 @@ include(CPack)
 # project's code (not the fetched libraries), for running the tests under
 option(VIBE_PLAYER_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 if(VIBE_PLAYER_SANITIZE)
-    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
-    add_link_options(-fsanitize=address,undefined)
+    # float-cast-overflow (a double too large for the integer it is converted
+    # to) is not part of "undefined" in GCC, so it is named on its own
+    add_compile_options(-fsanitize=address,undefined,float-cast-overflow -fno-omit-frame-pointer
+                        -fno-sanitize-recover=undefined,float-cast-overflow)
+    add_link_options(-fsanitize=address,undefined,float-cast-overflow)
 endif()
 
 add_subdirectory(common)

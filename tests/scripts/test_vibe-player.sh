@@ -207,6 +207,26 @@ test_keys_pause_volume_and_seek() {
     [[ "$text" == *"00:1"[0-9]"/00:30"* ]] || fail "f did not seek forward 10 s"
 }
 
+# Long titles in other scripts are cut by columns, not bytes: the line stays
+# valid UTF-8 and the time sits in the same column as for an ASCII title
+test_status_line_fits_non_ascii_titles() {
+    have_script || { echo "    (skipped: no script command)"; return; }
+    wav m/ascii.wav 3000 "TITLE=$(printf 'e%.0s' {1..40})" ARTIST=Zoe
+    wav m/accents.wav 3000 "TITLE=$(printf '\xc3\xa9%.0s' {1..40})" ARTIST=$'Zo\xc3\xab'
+    local name line prefix columns=()
+    for name in ascii accents; do
+        on_terminal pause q -- --file "m/$name.wav"
+        expect_rc 0
+        line="$(plain "$OUT" | grep -a 'Vol:' | tail -n 1)"
+        printf '%s' "$line" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1 \
+            || fail "$name: the status line is not valid UTF-8: $line"
+        prefix="${line%%|00:*}"
+        columns+=("$(LC_ALL=C.UTF-8 bash -c 'printf %s "${#1}"' _ "$prefix")")
+    done
+    [[ "${columns[0]}" == "${columns[1]}" ]] \
+        || fail "the time moved from column ${columns[0]} to ${columns[1]} with accented tags"
+}
+
 test_arrow_keys_and_function_keys() {
     have_script || { echo "    (skipped: no script command)"; return; }
     wav m/long.wav 30000 TITLE=Long

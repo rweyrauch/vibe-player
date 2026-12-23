@@ -20,6 +20,7 @@ add_executable(vibe-player-tests
     unit/test_lyrics.cpp
     unit/test_prompt_builder.cpp
     unit/test_library_search.cpp
+    unit/test_library_tools.cpp
     unit/test_keyword_backend.cpp
     unit/test_playback.cpp
     unit/test_support.cpp

@@ -176,22 +176,18 @@ void Cleanup()
     }
 }
 
-std::string TruncateString(const std::string &str, size_t maxLength)
+// Shortens text to at most max_columns terminal columns, ending with "..."
+// when something was cut. Takes a signed width so that a negative one (a
+// terminal narrower than the label in front of the text) gives "".
+std::string TruncateString(const std::string &str, int max_columns)
 {
-    // If the string is already short enough, return it as-is
-    if (str.length() <= maxLength)
-    {
-        return str;
-    }
+    return max_columns > 0 ? FitToColumns(str, static_cast<size_t>(max_columns)) : std::string();
+}
 
-    // If maxLength is too small to include ellipsis, just return the truncated string
-    if (maxLength < 3)
-    {
-        return str.substr(0, maxLength);
-    }
-
-    // Truncate and append ellipsis
-    return str.substr(0, maxLength - 3) + "...";
+// The column that centers text in a row `cols` wide, or 0 if it is wider
+int CenteredColumn(unsigned int cols, const std::string &text)
+{
+    return std::max(0, (static_cast<int>(cols) - static_cast<int>(DisplayWidth(text))) / 2);
 }
 
 void InitializeLogger(bool verbose)
@@ -704,14 +700,14 @@ void DrawUI(UIPlanes& planes, AudioPlayer &player, const Playlist &playlist, boo
     std::string song_value;
     if (track.title)
     {
-        song_value = TruncateString(*track.title, max_status_width - song_label.length());
+        song_value = TruncateString(*track.title, max_status_width - static_cast<int>(song_label.length()));
     }
     else
     {
-        song_value = TruncateString(track.filename, max_status_width - song_label.length());
+        song_value = TruncateString(track.filename, max_status_width - static_cast<int>(song_label.length()));
     }
     std::string song_line = song_label + song_value;
-    int song_x = (cols - song_line.length()) / 2;
+    int song_x = CenteredColumn(cols, song_line);
 
     ncplane_set_fg_rgb8(planes.status_plane, 0xF0, 0xF0, 0xE8); // Soft cream
     ncplane_putstr_yx(planes.status_plane, 0, song_x, song_label.c_str());
@@ -724,14 +720,14 @@ void DrawUI(UIPlanes& planes, AudioPlayer &player, const Playlist &playlist, boo
     std::string artist_value;
     if (track.artist)
     {
-        artist_value = TruncateString(*track.artist, max_status_width - artist_label.length());
+        artist_value = TruncateString(*track.artist, max_status_width - static_cast<int>(artist_label.length()));
     }
     else
     {
         artist_value = "Unknown";
     }
     std::string artist_line = artist_label + artist_value;
-    int artist_x = (cols - artist_line.length()) / 2;
+    int artist_x = CenteredColumn(cols, artist_line);
 
     ncplane_set_fg_rgb8(planes.status_plane, 0x5F, 0xD4, 0xD4); // Turquoise
     ncplane_putstr_yx(planes.status_plane, 1, artist_x, artist_label.c_str());
@@ -752,14 +748,14 @@ void DrawUI(UIPlanes& planes, AudioPlayer &player, const Playlist &playlist, boo
     std::string album_value;
     if (track.album)
     {
-        album_value = TruncateString(*track.album, max_status_width - album_label.length());
+        album_value = TruncateString(*track.album, max_status_width - static_cast<int>(album_label.length()));
     }
     else
     {
         album_value = "Unknown";
     }
     std::string album_line = album_label + album_value;
-    int album_x = (cols - album_line.length()) / 2;
+    int album_x = CenteredColumn(cols, album_line);
 
     ncplane_set_fg_rgb8(planes.status_plane, 0xB4, 0xA7, 0xD6); // Soft lavender
     ncplane_putstr_yx(planes.status_plane, 2, album_x, album_label.c_str());
@@ -851,7 +847,7 @@ void DrawPlaylistView(struct ncplane* playlist_plane,
 
     // Calculate available space for tracks
     int content_height = rows - 2;  // Subtract top and bottom borders
-    int content_width = cols - 4;   // Subtract left border, padding, right border
+    int content_width = cols - 5;   // "│ ▶ " before the text, "│" after it
 
     // Get playlist tracks
     const auto& tracks = playlist.tracks();
@@ -878,11 +874,7 @@ void DrawPlaylistView(struct ncplane* playlist_plane,
             display_text = track.filename;
         }
 
-        // Truncate if needed
-        if (display_text.length() > static_cast<size_t>(content_width))
-        {
-            display_text = TruncateString(display_text, content_width);
-        }
+        display_text = TruncateString(display_text, content_width);
 
         // Determine styling
         bool is_cursor = (i == cursor_position);
