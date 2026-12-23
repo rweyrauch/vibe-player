@@ -157,6 +157,10 @@ set(CPACK_INSTALL_DEFAULT_DIRECTORY_PERMISSIONS
 
 # Package metadata
 set(CPACK_RESOURCE_FILE_README "${CMAKE_SOURCE_DIR}/README.md")
+set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_SOURCE_DIR}/LICENSE")
+
+# Debian packages carry their license as /usr/share/doc/<package>/copyright
+install(FILES LICENSE DESTINATION share/doc/vibe-player RENAME copyright COMPONENT vibe-player)
 
 # Package only this project's programs (install component "vibe-player"), not
 # what the fetched dependencies install: TagLib's and notcurses' headers,
