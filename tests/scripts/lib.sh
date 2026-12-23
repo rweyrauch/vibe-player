@@ -19,6 +19,10 @@ VIBE_PLAYER="${VIBE_PLAYER:-$BUILD_DIR/player/vibe-player}"
 TUI_PLAYER="${TUI_PLAYER:-$BUILD_DIR/tui_player/tui-player}"
 MAKE_TEST_MEDIA="${MAKE_TEST_MEDIA:-$BUILD_DIR/tests/make-test-media}"
 
+# The version --version should print, from project() in the top CMakeLists.txt
+PROJECT_VERSION="$(sed -n 's/^project(vibe-player VERSION \([0-9.]*\).*/\1/p' \
+    "$(dirname "${BASH_SOURCE[0]}")/../../CMakeLists.txt")"
+
 for program in "$VIBE_PLAYLIST" "$VIBE_PLAYER" "$TUI_PLAYER" "$MAKE_TEST_MEDIA"; do
     if [[ ! -x "$program" ]]; then
         echo "Missing program: $program (build first, or set the variables listed in lib.sh)" >&2

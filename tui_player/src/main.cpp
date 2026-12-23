@@ -1691,6 +1691,7 @@ int main(int argc, char *argv[])
         ("b,blitter", "Image blitter for album art (default|ascii|half|quad|sextant|braille|pixel)",
          cxxopts::value<std::string>()->default_value("default"))
         ("verbose", "Display status and debug information")
+        ("version", "Print the version")
         ("h,help", "Print usage");
     // clang-format on
 
@@ -1712,6 +1713,12 @@ int main(int argc, char *argv[])
     if (result.count("help"))
     {
         std::cout << options.help() << std::endl;
+        return EXIT_SUCCESS;
+    }
+
+    if (result.count("version"))
+    {
+        std::cout << "tui-player " VIBE_PLAYER_VERSION << std::endl;
         return EXIT_SUCCESS;
     }
 

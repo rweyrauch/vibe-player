@@ -10,6 +10,9 @@ add_library(vibe-player-common STATIC
 
 target_include_directories(vibe-player-common PUBLIC include)
 
+# The programs print this for --version.
+target_compile_definitions(vibe-player-common PUBLIC VIBE_PLAYER_VERSION="${PROJECT_VERSION}")
+
 target_link_libraries(vibe-player-common
     nlohmann_json::nlohmann_json
     spdlog::spdlog

@@ -295,6 +295,7 @@ int main(int argc, char *argv[])
         ("r,repeat", "Repeat playlist")
         ("no-interactive", "Disable interactive controls (auto-play only)")
         ("verbose", "Display status and debug information")
+        ("version", "Print the version")
         ("h,help", "Print usage");
     // clang-format on
 
@@ -316,6 +317,12 @@ int main(int argc, char *argv[])
     if (result.count("help"))
     {
         std::cout << options.help() << std::endl;
+        return EXIT_SUCCESS;
+    }
+
+    if (result.count("version"))
+    {
+        std::cout << "vibe-player " VIBE_PLAYER_VERSION << std::endl;
         return EXIT_SUCCESS;
     }
 

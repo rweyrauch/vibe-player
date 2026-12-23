@@ -129,6 +129,7 @@ static int Run(int argc, char *argv[])
         ("verbose", "Display AI prompts and debug information")
         ("s,shuffle", "Shuffle playlist")
         ("save", "Save playlist to file instead of stdout (.m3u or .m3u8 for M3U, otherwise one path per line)", cxxopts::value<std::string>())
+        ("version", "Print the version")
         ("h,help", "Print usage");
     // clang-format on
 
@@ -150,6 +151,12 @@ static int Run(int argc, char *argv[])
     if (result.count("help"))
     {
         std::cout << options.help() << std::endl;
+        return EXIT_SUCCESS;
+    }
+
+    if (result.count("version"))
+    {
+        std::cout << "vibe-playlist " VIBE_PLAYER_VERSION << std::endl;
         return EXIT_SUCCESS;
     }
 

@@ -180,6 +180,7 @@ Options:
 | `--save <file>` | Save to a file instead of stdout: M3U if the name ends in `.m3u` or `.m3u8`, otherwise one path per line |
 | `--force-scan` | Rescan metadata, ignoring the cache |
 | `--verbose` | Enable debug logging |
+| `--version` | Print the version |
 
 ### Playing playlists
 
@@ -199,6 +200,7 @@ Options:
 | `--file <path>` | Play a single audio file | Both |
 | `--repeat` | Restart the playlist when it ends | Both |
 | `--verbose` | Enable debug logging | Both |
+| `--version` | Print the version | Both |
 | `--no-interactive` | Play without keyboard controls | vibe-player |
 | `--lyrics` | Show the lyrics at startup | tui-player |
 | `--lyrics-layout beside\|over` | Put the lyrics beside the album art (the default, when there is room) or over it | tui-player |

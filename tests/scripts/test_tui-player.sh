@@ -19,7 +19,7 @@ make_tracks() {
 test_help_lists_every_option() {
     run "$TUI_PLAYER" --help
     expect_rc 0
-    for option in --file --stdin --repeat --lyrics --lyrics-layout --blitter --verbose --help; do
+    for option in --file --stdin --repeat --lyrics --lyrics-layout --blitter --verbose --version --help; do
         expect_out_has "$option"
     done
     expect_out_lacks "--no-interactive"
@@ -92,6 +92,12 @@ test_messages_show_file_names_safely() {
     run "$TUI_PLAYER" $'evil\e]0;owned\a.m3u'
     expect_rc 1
     expect_err_lacks $'\e'
+}
+
+test_version_prints_project_version() {
+    run "$TUI_PLAYER" --version
+    expect_rc 0
+    expect_out_eq "tui-player $PROJECT_VERSION"
 }
 
 run_tests "$@"
