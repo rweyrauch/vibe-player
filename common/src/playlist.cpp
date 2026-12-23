@@ -4,6 +4,7 @@
  */
 
 #include "playlist.h"
+#include "text_util.h"
 #include <fstream>
 #include <sstream>
 #include <iostream>
@@ -341,8 +342,8 @@ void Playlist::extractAllMetadata()
 
                 namespace fs = std::filesystem;
                 fs::path p(resolved_path);
-                minimal.filename = p.filename().string();
-                minimal.title = p.stem().string();
+                minimal.filename = SafeText(p.filename().string());
+                minimal.title = SafeText(p.stem().string());
                 minimal.duration_ms = 0;
                 minimal.file_mtime = 0;
 

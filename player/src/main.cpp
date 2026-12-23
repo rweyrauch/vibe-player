@@ -7,6 +7,7 @@
 #include "metadata.h"
 #include "playlist.h"
 #include "playback.h"
+#include "text_util.h"
 
 #include <csignal>
 #include <cstring>
@@ -74,8 +75,12 @@ std::string TruncateString(const std::string &str, size_t maxLength)
     return str.substr(0, maxLength - 3) + "...";
 }
 
-std::string FixFieldString(const std::string &str, size_t maxLength, char padChar = ' ')
+std::string FixFieldString(const std::string &text, size_t maxLength, char padChar = ' ')
 {
+    // Tags and file names are already cleaned when read; this keeps any stray
+    // escape sequence from reaching the terminal
+    const std::string str = SafeText(text);
+
     // If the string is longer than maxLength, truncate it
     if (str.length() > maxLength)
     {
