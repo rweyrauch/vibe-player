@@ -25,7 +25,7 @@ test_help_lists_every_option() {
     run "$VIBE_PLAYLIST" --help
     expect_rc 0
     for option in --directory --file --library --prompt --like --ai-backend --claude-model --chatgpt-model \
-        --ai-model --ai-context-size --ai-threads --tracks --duration --force-scan --verbose --version --shuffle --save --help; do
+        --ai-model --ai-context-size --ai-threads --genre --artist --year --tracks --duration --force-scan --verbose --version --shuffle --save --help; do
         expect_out_has "$option"
     done
     expect_out_lacks "(default: claude) (default: claude)"
@@ -34,7 +34,7 @@ test_help_lists_every_option() {
 test_no_arguments_is_an_error() {
     run "$VIBE_PLAYLIST"
     expect_rc 1
-    expect_err_has "Please specify --directory, --file, or --prompt or --like with --library"
+    expect_err_has "Please specify --directory, --file, or --library with --prompt, --like, --genre, --artist or --year"
 }
 
 test_unknown_option_is_an_error() {
@@ -193,6 +193,69 @@ test_like_errors() {
     run "$VIBE_PLAYLIST" --library lib --like plain.wav --ai-backend keyword
     expect_rc 1
     expect_err_has "has no artist or genre tag"
+}
+
+test_filters_pick_tracks_without_ai() {
+    make_library
+    run "$VIBE_PLAYLIST" --library lib --genre rock
+    expect_rc 0
+    expect_out_eq "$PWD/lib/rock/romeo.wav
+$PWD/lib/rock/wild_side.wav"
+    expect_err_has "2 of 5 tracks match"
+    run "$VIBE_PLAYLIST" --library lib --genre rock --year 1970-1979
+    expect_rc 0
+    expect_out_eq "$PWD/lib/rock/wild_side.wav"
+    # Several of one kind: any of them
+    run "$VIBE_PLAYLIST" --library lib --artist "miles davis" --artist "billie eilish"
+    expect_rc 0
+    expect_out_eq "$PWD/lib/jazz/so_what.wav
+$PWD/lib/pop/bad_guy.wav"
+    run "$VIBE_PLAYLIST" --library lib --year 1950s --year 2010-
+    expect_out_eq "$PWD/lib/jazz/so_what.wav
+$PWD/lib/jazz/take_five.wav
+$PWD/lib/pop/bad_guy.wav"
+    run "$VIBE_PLAYLIST" --library lib --year=-1959
+    expect_out_eq "$PWD/lib/jazz/so_what.wav
+$PWD/lib/jazz/take_five.wav"
+    # With a comma in the name, with a folder, and with a length
+    wav lib/soul/september.wav 300 TITLE=September ARTIST="Earth, Wind & Fire" GENRE=Soul DATE=1978
+    run "$VIBE_PLAYLIST" --library lib --artist "Earth, Wind & Fire"
+    expect_out_eq "$PWD/lib/soul/september.wav"
+    run "$VIBE_PLAYLIST" --directory lib --genre jazz --tracks 1
+    expect_out_eq "$PWD/lib/jazz/so_what.wav"
+}
+
+test_filters_narrow_what_a_backend_sees() {
+    make_library
+    run "$VIBE_PLAYLIST" --library lib --prompt "lou reed" --year 1980s --ai-backend keyword --tracks 2
+    expect_rc 0
+    # Tracks added to reach the length have to pass the filter too
+    expect_out_eq "$PWD/lib/rock/romeo.wav"
+    expect_err_has "Not enough tracks"
+    # The song to find more like doesn't have to pass it
+    run "$VIBE_PLAYLIST" --library lib --like lib/rock/romeo.wav --year 1970s --ai-backend keyword
+    expect_rc 0
+    expect_out_eq "$PWD/lib/rock/romeo.wav
+$PWD/lib/rock/wild_side.wav"
+}
+
+test_filter_errors() {
+    make_library
+    run "$VIBE_PLAYLIST" --library lib --genre polka
+    expect_rc 1
+    expect_err_has "No tracks match"
+    run "$VIBE_PLAYLIST" --library lib --year 85
+    expect_rc 1
+    expect_err_has "--year must be"
+    run "$VIBE_PLAYLIST" --library lib --artist "?"
+    expect_rc 1
+    expect_err_has "--artist needs a name"
+    run "$VIBE_PLAYLIST" lib/pop/bad_guy.wav --genre pop
+    expect_rc 1
+    expect_err_has "can't be used with a single file"
+    run "$VIBE_PLAYLIST" --library lib
+    expect_rc 1
+    expect_err_has "Please specify"
 }
 
 test_tracks_sets_the_number_of_tracks() {

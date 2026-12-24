@@ -18,10 +18,6 @@
 
 #include "metadata.h"
 
-// Text without what doesn't matter in a search: case, accents and apostrophes.
-// The input must be valid UTF-8.
-std::string FoldText(const std::string &text);
-
 // A track matches when each word of the query is somewhere in its artist, title,
 // album or file name.
 class PlaylistSearch

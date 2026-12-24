@@ -3,6 +3,7 @@ vibe-player (1.2.0) unstable; urgency=medium
   * Add a live spectrum of the music to tui-player, on the e key and with
     --spectrum.
   * Set the length of a playlist in vibe-playlist, with --tracks or --duration.
+  * Pick tracks by genre, artist and year in vibe-playlist, without AI.
 
  -- Rick Weyrauch <rpweyrauch@gmail.com>  Thu, 24 Dec 2026 12:00:00 -0500
 

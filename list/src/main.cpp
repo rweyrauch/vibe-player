@@ -16,6 +16,7 @@
 #include "ai_backend_chatgpt.h"
 #include "ai_backend_keyword.h"
 #include "playlist_length.h"
+#include "tag_filter.h"
 
 #include <algorithm>
 #include <charconv>
@@ -115,6 +116,49 @@ static bool IsSameFile(const std::string &a, const std::string &b)
     return a == b || std::filesystem::equivalent(a, b, ec);
 }
 
+// Reads the filter options, each of which can be given more than once. Prints an
+// error and returns nothing if one makes no sense.
+static std::optional<TagFilter> ReadFilter(const cxxopts::ParseResult &result)
+{
+    TagFilter filter;
+    // Not as<std::vector>(), which splits "Earth, Wind & Fire" at the comma
+    for (const cxxopts::KeyValue &option : result.arguments())
+    {
+        if ((option.key() == "genre" && !filter.addGenre(option.value())) ||
+            (option.key() == "artist" && !filter.addArtist(option.value())))
+        {
+            std::cerr << "Error: --" << option.key() << " needs a name with letters or digits" << std::endl;
+            return std::nullopt;
+        }
+        if (option.key() == "year" && !filter.addYears(option.value()))
+        {
+            std::cerr << "Error: --year must be a year, a range such as 1980-1989 or 2010-, or a decade such as 1980s"
+                      << std::endl;
+            return std::nullopt;
+        }
+    }
+    return filter;
+}
+
+// Leaves only the tracks that pass the filter. Prints an error and returns false
+// if there are none.
+static bool ApplyFilter(const TagFilter &filter, std::vector<TrackMetadata> &tracks)
+{
+    if (filter.empty())
+    {
+        return true;
+    }
+    const size_t total = tracks.size();
+    tracks = filter.apply(tracks);
+    if (tracks.empty())
+    {
+        std::cerr << "Error: No tracks match --genre, --artist and --year" << std::endl;
+        return false;
+    }
+    std::cerr << tracks.size() << " of " << total << " tracks match the filters" << std::endl;
+    return true;
+}
+
 static int Run(int argc, char *argv[])
 {
     // Parse command line arguments using cxxopts
@@ -126,7 +170,7 @@ static int Run(int argc, char *argv[])
         ("d,directory", "Generate playlist from directory", cxxopts::value<std::string>())
         ("f,file", "Generate playlist from single file", cxxopts::value<std::string>())
         ("input", "Audio file (same as --file)", cxxopts::value<std::string>())
-        ("l,library", "Music library path for AI playlist generation", cxxopts::value<std::string>())
+        ("l,library", "Music library to choose tracks from", cxxopts::value<std::string>())
         ("p,prompt", "Generate AI playlist from description", cxxopts::value<std::string>())
         ("like", "Generate AI playlist of songs like this audio file", cxxopts::value<std::string>())
         ("ai-backend", "AI backend: 'claude', 'chatgpt', 'llamacpp' or 'keyword'", cxxopts::value<std::string>()->default_value("claude"))
@@ -135,6 +179,9 @@ static int Run(int argc, char *argv[])
         ("ai-model", "Path to GGUF model file (required for llamacpp backend)", cxxopts::value<std::string>())
         ("ai-context-size", "Context size for llama.cpp", cxxopts::value<int>()->default_value("4096"))
         ("ai-threads", "Number of threads for llama.cpp", cxxopts::value<int>()->default_value("4"))
+        ("genre", "Only tracks of this genre, such as rock (can be repeated for more genres)", cxxopts::value<std::string>())
+        ("artist", "Only tracks by this artist (can be repeated for more artists)", cxxopts::value<std::string>())
+        ("year", "Only tracks from this year, range or decade, such as 1985, 1980-1989, 2010- or 1980s (can be repeated)", cxxopts::value<std::string>())
         ("tracks", "Number of tracks in the playlist", cxxopts::value<std::string>())
         ("duration", "Approximate playing time: minutes, or for example 1h30m", cxxopts::value<std::string>())
         ("force-scan", "Force rescan library metadata (ignore cache)")
@@ -230,6 +277,17 @@ static int Run(int argc, char *argv[])
         }
     }
 
+    const std::optional<TagFilter> filter = ReadFilter(result);
+    if (!filter)
+    {
+        return EXIT_FAILURE;
+    }
+    if (!filter->empty() && (result.contains("file") || result.contains("input")))
+    {
+        std::cerr << "Error: --genre, --artist and --year can't be used with a single file" << std::endl;
+        return EXIT_FAILURE;
+    }
+
     const bool shuffle = result.contains("shuffle");
     const bool force_scan = result.contains("force-scan");
     const bool verbose = result.contains("verbose");
@@ -276,6 +334,12 @@ static int Run(int argc, char *argv[])
         if (library_metadata.empty())
         {
             std::cerr << "Error: No audio files found in library" << std::endl;
+            return EXIT_FAILURE;
+        }
+
+        // The backend, and what is added to reach a length, only see these
+        if (!ApplyFilter(*filter, library_metadata))
+        {
             return EXIT_FAILURE;
         }
 
@@ -479,6 +543,10 @@ static int Run(int argc, char *argv[])
         }
 
         spdlog::info("Found {} audio file(s) in directory", playlist_tracks.size());
+        if (!ApplyFilter(*filter, playlist_tracks))
+        {
+            return EXIT_FAILURE;
+        }
         cut_after_shuffling = has_length; // so that each run picks other tracks
     }
     else if (result.contains("file") || result.contains("input"))
@@ -500,9 +568,24 @@ static int Run(int argc, char *argv[])
             return EXIT_FAILURE;
         }
     }
+    else if (result.contains("library") && !filter->empty())
+    {
+        // Everything in the library that passes the filter, without AI
+        playlist_tracks = GetLibraryMetadata(result["library"].as<std::string>(), force_scan, verbose);
+        if (playlist_tracks.empty())
+        {
+            std::cerr << "Error: No audio files found in library" << std::endl;
+            return EXIT_FAILURE;
+        }
+        if (!ApplyFilter(*filter, playlist_tracks))
+        {
+            return EXIT_FAILURE;
+        }
+        cut_after_shuffling = has_length;
+    }
     else
     {
-        std::cerr << "Error: Please specify --directory, --file, or --prompt or --like with --library" << std::endl;
+        std::cerr << "Error: Please specify --directory, --file, or --library with --prompt, --like, --genre, --artist or --year" << std::endl;
         std::cerr << options.help() << std::endl;
         return EXIT_FAILURE;
     }

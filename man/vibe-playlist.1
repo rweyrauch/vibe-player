@@ -19,6 +19,12 @@ vibe-playlist \- make music playlists from a folder, a file or a description
 .BI \-\-library " dir"
 .BI \-\-like " file"
 .RI [ options ]
+.br
+.B vibe-playlist
+.BI \-\-library " dir"
+.RB { \-\-genre | \-\-artist | \-\-year }
+.I value
+.RI [ options ]
 .SH DESCRIPTION
 .B vibe-playlist
 writes a playlist for
@@ -27,7 +33,8 @@ or
 .BR tui-player (1).
 It takes every audio file in a folder, a single file, or the tracks in a music
 library that match a description such as
-.RI \(dq "upbeat 80s rock for a road trip" \(dq.
+.RI \(dq "upbeat 80s rock for a road trip" \(dq
+or that have a certain genre, artist or year.
 .PP
 To match a description, it reads the tags of every track in the library and
 asks an AI backend to choose tracks.
@@ -58,6 +65,12 @@ Required with
 .B \-\-prompt
 and
 .BR \-\-like .
+With only
+.BR \-\-genre ,
+.B \-\-artist
+or
+.BR \-\-year ,
+the playlist has every track that matches, without using AI.
 .TP
 .BR \-p ", " \-\-prompt " \fItext\fR"
 Describe the playlist you want.
@@ -136,6 +149,33 @@ The default is 4.
 .B \-\-force\-scan
 Read the tags of every track in the library again, ignoring the cache.
 .TP
+.BI \-\-genre " name"
+Only take tracks of this genre.
+The words of the name have to be in the tag, so
+.B rock
+also finds Indie Rock.
+Case, accents and punctuation don't matter.
+Tracks without the tag never match.
+.IP
+This and the next two options can be repeated, to accept any of several values.
+Different options all have to match.
+With
+.B \-\-prompt
+or
+.BR \-\-like ,
+they narrow the library before the backend chooses from it.
+.TP
+.BI \-\-artist " name"
+Only take tracks by this artist, in the same way.
+.TP
+.BI \-\-year " years"
+Only take tracks from a year
+.RB ( 1985 ),
+a range
+.RB ( 1980\-1989 ", " 2010\- " or " \-1969 )
+or a decade
+.RB ( 1980s ).
+.TP
 .BI \-\-tracks " n"
 Make a playlist of
 .I n
@@ -148,7 +188,7 @@ The song given with
 counts too.
 With
 .BR \-\-directory ,
-the playlist is only cut, after shuffling.
+or without AI, the playlist is only cut, after shuffling.
 .TP
 .BI \-\-duration " time"
 The same for the playing time:
@@ -227,7 +267,16 @@ vibe-playlist \-\-library ~/Music \-\-prompt "mellow jazz for a rainy day" \e
 .EE
 .RE
 .PP
-Choose tracks offline:
+Play 30 rock tracks from the 1980s, without AI:
+.PP
+.RS
+.EX
+vibe-playlist \-\-library ~/Music \-\-genre rock \-\-year 1980s \-\-shuffle \e
+    \-\-tracks 30 | tui-player \-\-stdin
+.EE
+.RE
+.PP
+Choose tracks for a description offline:
 .PP
 .RS
 .EX

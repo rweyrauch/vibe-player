@@ -1,5 +1,6 @@
 # Common library (shared code)
 add_library(vibe-player-common STATIC
+    src/fold_text.cpp
     src/player.cpp
     src/track_stream.cpp
     src/metadata.cpp
@@ -21,4 +22,5 @@ target_link_libraries(vibe-player-common
     nlohmann_json::nlohmann_json
     spdlog::spdlog
     tag
+    unistring # to search without regard to case and accents; notcurses needs it too
 )
