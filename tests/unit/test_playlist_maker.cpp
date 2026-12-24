@@ -403,6 +403,10 @@ TEST(PostJson, SurvivesStoppingWhileItSends)
     ASSERT_EQ(listen(listener, 5), 0);
     ASSERT_EQ(getsockname(listener, any_address, &size), 0);
 
+    // More than the network buffers hold, so that it is still sending when stopped
+    std::string body;
+    body.resize(50'000'000, 'x');
+
     // httplib::Server, in the other test, and Python turn the signal off
     const auto before = std::signal(SIGPIPE, SIG_DFL);
     {
@@ -414,7 +418,7 @@ TEST(PostJson, SurvivesStoppingWhileItSends)
                              {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
             stop.request_stop(); });
-        EXPECT_FALSE(PostJson(client, "/", {}, std::string(50'000'000, 'x'), stop.get_token()));
+        EXPECT_FALSE(PostJson(client, "/", {}, body, stop.get_token()));
         canceler.join();
         raise(SIGPIPE); // Also one that is still waiting at the end
     }
