@@ -46,6 +46,8 @@
 #include <mpeg/id3v2/frames/attachedpictureframe.h>
 #include <flac/flacfile.h>
 #include <flac/flacpicture.h>
+#include <ogg/vorbis/vorbisfile.h>
+#include <ogg/xiphcomment.h>
 #include <mp4/mp4file.h>
 #include <mp4/mp4tag.h>
 #include <mp4/mp4coverart.h>
@@ -263,6 +265,18 @@ struct ncvisual *LoadAlbumArt(const std::string &filepath)
     std::vector<unsigned char> image_data;
     std::string mime_type;
 
+    // FLAC and Ogg files share a picture format
+    auto use_first_picture = [&](const TagLib::List<TagLib::FLAC::Picture *> &pictures)
+    {
+        if (!pictures.isEmpty())
+        {
+            const auto *picture = pictures.front();
+            const auto data = picture->data();
+            image_data.assign(data.data(), data.data() + data.size());
+            mime_type = picture->mimeType().to8Bit();
+        }
+    };
+
     // Try MP3/ID3v2
     if (ext == ".mp3")
     {
@@ -288,14 +302,16 @@ struct ncvisual *LoadAlbumArt(const std::string &filepath)
         TagLib::FLAC::File file(filepath.c_str());
         if (file.isValid())
         {
-            auto pictureList = file.pictureList();
-            if (!pictureList.isEmpty())
-            {
-                auto picture = pictureList.front();
-                auto data = picture->data();
-                image_data.assign(data.data(), data.data() + data.size());
-                mime_type = picture->mimeType().to8Bit();
-            }
+            use_first_picture(file.pictureList());
+        }
+    }
+    // Try Ogg Vorbis
+    else if (ext == ".ogg")
+    {
+        TagLib::Ogg::Vorbis::File file(filepath.c_str());
+        if (file.isValid() && file.tag())
+        {
+            use_first_picture(file.tag()->pictureList());
         }
     }
     // Try MP4/M4A
@@ -2167,6 +2183,7 @@ static int Run(int argc, char *argv[])
 
             // Extract and load new album art
             planes.album_art_visual = LoadAlbumArt(playlist.current().filepath);
+            spdlog::info("Album art: {}", planes.album_art_visual ? "loaded" : "none");
 
             // Size the art area for this cover's shape (or the square default
             // when there is none), as at startup and on resize

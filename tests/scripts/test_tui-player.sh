@@ -160,6 +160,14 @@ test_pixel_art_does_not_hide_what_is_over_it() {
     ! drew_art_with_characters || fail "the art shows through the playlist"
 }
 
+test_shows_album_art_from_ogg_files() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    # 20 seconds of silence with a checkered PNG cover
+    on_terminal n --blitter half --file "$SCRIPTS_DIR/../media/cover.ogg"
+    expect_rc 0
+    drew_art_with_characters || fail "the cover was not drawn"
+}
+
 test_selected_track_stays_visible_when_the_window_shrinks() {
     command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
     local i

@@ -11,6 +11,10 @@ match the version in `CMakeLists.txt`.
 
 ## [Unreleased]
 
+### Added
+
+- tui-player shows the album art embedded in Ogg Vorbis files.
+
 ## [1.0.2] - 2026-12-23
 
 ### Added
