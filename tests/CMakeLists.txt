@@ -31,6 +31,7 @@ add_executable(vibe-player-tests
     unit/test_playback.cpp
     unit/test_track_stream.cpp
     unit/test_session.cpp
+    unit/test_settings.cpp
     unit/test_support.cpp
 )
 target_link_libraries(vibe-player-tests

@@ -54,7 +54,7 @@ have_script() {
 test_help_lists_every_option() {
     run "$VIBE_PLAYER" --help
     expect_rc 0
-    for option in --file --stdin --repeat --resume --no-interactive --verbose --version --help; do
+    for option in --file --stdin --repeat --volume --resume --no-interactive --verbose --version --help; do
         expect_out_has "$option"
     done
 }
@@ -402,6 +402,47 @@ test_version_prints_project_version() {
     run "$VIBE_PLAYER" --version
     expect_rc 0
     expect_out_eq "vibe-player $PROJECT_VERSION"
+}
+
+test_settings_file() {
+    make_tracks
+    # Settings only tui-player has are fine
+    settings "# usual" "volume = 40" "repeat = all" "theme = nord"
+    # On repeat, it would go on until the time is up
+    run --timeout 3 "$VIBE_PLAYER" --no-interactive list.txt
+    expect_rc 124
+    run "$VIBE_PLAYER" --no-interactive --repeat=false list.txt
+    expect_rc 0
+    if command -v script >/dev/null; then
+        wav m/long.wav 30000 TITLE=Long
+        on_terminal q -- --file m/long.wav
+        [[ "$(plain "$OUT")" == *"Vol: 40%"* ]] || fail "the volume is not from the settings"
+        on_terminal q -- --volume 70 --file m/long.wav
+        [[ "$(plain "$OUT")" == *"Vol: 70%"* ]] || fail "--volume did not override the settings"
+    fi
+}
+
+test_reports_mistakes_in_settings() {
+    make_tracks
+    local file="$HOME/.config/vibe-player/settings.conf"
+    settings "volume = 40" "volum = 50"
+    run "$VIBE_PLAYER" list.txt
+    expect_rc 1
+    expect_err_has "Error in $file: line 2: there is no setting 'volum'"
+    run "$VIBE_PLAYER" --version
+    expect_rc 0
+    settings "volume = loud"
+    run "$VIBE_PLAYER" list.txt
+    expect_rc 1
+    expect_err_has "Error: volume in $file must be a whole number from 0 to 100"
+    settings "repeat = twice"
+    run "$VIBE_PLAYER" list.txt
+    expect_rc 1
+    expect_err_has "Error: repeat in $file must be off, all or one"
+    settings
+    run "$VIBE_PLAYER" --volume 101 list.txt
+    expect_rc 1
+    expect_err_has "Error: --volume must be a whole number from 0 to 100"
 }
 
 run_tests "$@"

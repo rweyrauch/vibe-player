@@ -11,6 +11,7 @@
 #include "playlist.h"
 #include "playback.h"
 #include "session.h"
+#include "settings.h"
 #include "terminal.h"
 #include "text_util.h"
 
@@ -351,6 +352,7 @@ static int Run(int argc, char *argv[])
         ("f,file", "Play a single audio file", cxxopts::value<std::string>())
         ("stdin", "Read playlist from stdin")
         ("r,repeat", "Repeat playlist")
+        ("volume", "Volume to start with, 0 to 100 (default: 25)", cxxopts::value<std::string>())
         ("resume", "Continue where either player last quit")
         ("no-interactive", "Disable interactive controls (auto-play only)")
         ("verbose", "Display status and debug information")
@@ -375,7 +377,7 @@ static int Run(int argc, char *argv[])
 
     if (result.contains("help"))
     {
-        std::cout << options.help() << std::endl;
+        std::cout << options.help() << "\nYour usual options can go in ~/.config/vibe-player/settings.conf" << std::endl;
         return EXIT_SUCCESS;
     }
 
@@ -392,7 +394,6 @@ static int Run(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
-    RepeatMode repeat = result.contains("repeat") ? RepeatMode::All : RepeatMode::Off;
     const bool stdin_mode = result.contains("stdin");
     const bool file_mode = result.contains("file");
     const bool resume = result.contains("resume");
@@ -411,6 +412,36 @@ static int Run(int argc, char *argv[])
         std::cerr << "Error: --resume continues a playlist, so it can't be used with --file" << std::endl;
         return EXIT_FAILURE;
     }
+
+    // The usual options are in the settings file; those given here go first
+    std::string settings_error;
+    const std::optional<Settings> settings = Settings::load(settings_error);
+    if (!settings)
+    {
+        std::cerr << "Error in " << settings_error << std::endl;
+        return EXIT_FAILURE;
+    }
+    const auto given = [&result](const char *name)
+    { return result.contains(name) ? std::optional(result[name].as<std::string>()) : std::nullopt; };
+    const auto given_switch = [&result](const char *name, const char *on, const char *off)
+    { return result.contains(name) ? std::optional<std::string>(result[name].as<bool>() ? on : off) : std::nullopt; };
+
+    const OptionValue volume_option = settings->choose("volume", given("volume"), "25");
+    const std::optional<float> volume = ParseVolume(volume_option.value);
+    if (!volume)
+    {
+        std::cerr << "Error: " << volume_option.source << " must be a whole number from 0 to 100" << std::endl;
+        return EXIT_FAILURE;
+    }
+    const OptionValue repeat_option = settings->choose("repeat", given_switch("repeat", "all", "off"), "off");
+    const std::optional<RepeatMode> usual_repeat = ParseRepeat(repeat_option.value);
+    if (!usual_repeat)
+    {
+        std::cerr << "Error: " << repeat_option.source << " must be off, all or one" << std::endl;
+        return EXIT_FAILURE;
+    }
+    // There is no key here to stop repeating one track, so that is left out
+    RepeatMode repeat = *usual_repeat == RepeatMode::All ? RepeatMode::All : RepeatMode::Off;
 
     // Initialize logger
     InitializeLogger(verbose);
@@ -508,6 +539,7 @@ static int Run(int argc, char *argv[])
     const size_t resume_index = playlist.currentIndex();
 
     AudioPlayer player;
+    player.setVolume(*volume);
 
     // Setup signal handlers
     atexit(Cleanup);
@@ -530,10 +562,9 @@ static int Run(int argc, char *argv[])
         {
             player.seek(session->position_ms);
         }
-        // There is no key here to stop repeating one track, so that is left out
-        if (session->repeat == RepeatMode::All)
+        if (!result.contains("repeat"))
         {
-            repeat = RepeatMode::All;
+            repeat = session->repeat == RepeatMode::All ? RepeatMode::All : RepeatMode::Off;
         }
     }
 

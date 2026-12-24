@@ -11,6 +11,7 @@
 #include "playlist.h"
 #include "playback.h"
 #include "session.h"
+#include "settings.h"
 #include "log_tail.h"
 #include "lyrics.h"
 #include "playlist_view.h"
@@ -2127,14 +2128,15 @@ static int Run(int argc, char *argv[])
         ("f,file", "Play a single audio file", cxxopts::value<std::string>())
         ("stdin", "Read playlist from stdin")
         ("r,repeat", "Repeat playlist")
+        ("volume", "Volume to start with, 0 to 100 (default: 25)", cxxopts::value<std::string>())
         ("resume", "Continue where either player last quit")
         ("lyrics", "Show the lyrics panel at startup")
-        ("lyrics-layout", "Lyrics beside the album art (space permitting) or over it (beside|over)",
-         cxxopts::value<std::string>()->default_value("beside"))
-        ("b,blitter", "Image blitter for album art (default|ascii|half|quad|sextant|braille|pixel)",
-         cxxopts::value<std::string>()->default_value("default"))
-        ("theme", "Colors: the terminal's own, or a built-in theme (terminal|dark|light|nord|gruvbox|solarized-light)",
-         cxxopts::value<std::string>()->default_value(kTerminalTheme))
+        ("lyrics-layout", "Lyrics beside the album art (space permitting) or over it (beside|over) (default: beside)",
+         cxxopts::value<std::string>())
+        ("b,blitter", "Image blitter for album art (default|ascii|half|quad|sextant|braille|pixel) (default: default)",
+         cxxopts::value<std::string>())
+        ("theme", "Colors: the terminal's own, or a built-in theme (terminal|dark|light|nord|gruvbox|solarized-light) (default: terminal)",
+         cxxopts::value<std::string>())
         ("verbose", "Display status and debug information")
         ("version", "Print the version")
         ("h,help", "Print usage");
@@ -2157,7 +2159,7 @@ static int Run(int argc, char *argv[])
 
     if (result.contains("help"))
     {
-        std::cout << options.help() << std::endl;
+        std::cout << options.help() << "\nYour usual options can go in ~/.config/vibe-player/settings.conf" << std::endl;
         return EXIT_SUCCESS;
     }
 
@@ -2174,12 +2176,10 @@ static int Run(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
-    RepeatMode repeat = result.contains("repeat") ? RepeatMode::All : RepeatMode::Off;
     const bool stdin_mode = result.contains("stdin");
     const bool file_mode = result.contains("file");
     const bool resume = result.contains("resume");
     const bool verbose = result.contains("verbose");
-    const bool lyrics_at_start = result.contains("lyrics");
 
     // A playlist file, --stdin and --file each name what to play: refuse more
     // than one rather than silently ignoring all but the first
@@ -2194,9 +2194,47 @@ static int Run(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
+    // The usual options are in the settings file; those given here go first
+    std::string settings_error;
+    const std::optional<Settings> settings = Settings::load(settings_error);
+    if (!settings)
+    {
+        std::cerr << "Error in " << settings_error << std::endl;
+        return EXIT_FAILURE;
+    }
+    const auto given = [&result](const char *name)
+    { return result.contains(name) ? std::optional(result[name].as<std::string>()) : std::nullopt; };
+    const auto given_switch = [&result](const char *name, const char *on, const char *off)
+    { return result.contains(name) ? std::optional<std::string>(result[name].as<bool>() ? on : off) : std::nullopt; };
+
+    const OptionValue volume_option = settings->choose("volume", given("volume"), "25");
+    const std::optional<float> volume = ParseVolume(volume_option.value);
+    if (!volume)
+    {
+        std::cerr << "Error: " << volume_option.source << " must be a whole number from 0 to 100" << std::endl;
+        return EXIT_FAILURE;
+    }
+    const OptionValue repeat_option = settings->choose("repeat", given_switch("repeat", "all", "off"), "off");
+    const std::optional<RepeatMode> usual_repeat = ParseRepeat(repeat_option.value);
+    if (!usual_repeat)
+    {
+        std::cerr << "Error: " << repeat_option.source << " must be off, all or one" << std::endl;
+        return EXIT_FAILURE;
+    }
+    RepeatMode repeat = *usual_repeat;
+
+    const OptionValue lyrics_option = settings->choose("lyrics", given_switch("lyrics", "on", "off"), "off");
+    const std::optional<bool> lyrics_at_start = ParseSwitch(lyrics_option.value);
+    if (!lyrics_at_start)
+    {
+        std::cerr << "Error: " << lyrics_option.source << " must be on or off" << std::endl;
+        return EXIT_FAILURE;
+    }
+
     LyricsLayout initial_lyrics_layout = LyricsLayout::Beside;
     {
-        std::string layout = result["lyrics-layout"].as<std::string>();
+        const OptionValue option = settings->choose("lyrics-layout", given("lyrics-layout"), "beside");
+        std::string layout = option.value;
         std::transform(layout.begin(), layout.end(), layout.begin(), ::tolower);
         if (layout == "beside")
             initial_lyrics_layout = LyricsLayout::Beside;
@@ -2204,27 +2242,28 @@ static int Run(int argc, char *argv[])
             initial_lyrics_layout = LyricsLayout::Over;
         else
         {
-            std::cerr << "Error: --lyrics-layout must be 'beside' or 'over'" << std::endl;
+            std::cerr << "Error: " << option.source << " must be 'beside' or 'over'" << std::endl;
             return EXIT_FAILURE;
         }
     }
 
     // Parse blitter selection
-    std::string blitter_str = result["blitter"].as<std::string>();
-    std::optional<ncblitter_e> parsed_blitter = ParseBlitter(blitter_str);
+    const OptionValue blitter_option = settings->choose("blitter", given("blitter"), "default");
+    std::optional<ncblitter_e> parsed_blitter = ParseBlitter(blitter_option.value);
     if (!parsed_blitter)
     {
-        std::cerr << "Error: --blitter must be default, ascii, half, quad, sextant, braille or pixel"
+        std::cerr << "Error: " << blitter_option.source << " must be default, ascii, half, quad, sextant, braille or pixel"
                   << std::endl;
         return EXIT_FAILURE;
     }
 
-    std::string theme_name = result["theme"].as<std::string>();
+    const OptionValue theme_option = settings->choose("theme", given("theme"), kTerminalTheme);
+    std::string theme_name = theme_option.value;
     std::transform(theme_name.begin(), theme_name.end(), theme_name.begin(), ::tolower);
     const std::optional<Theme> builtin_theme = BuiltInTheme(theme_name);
     if (!builtin_theme && theme_name != kTerminalTheme)
     {
-        std::cerr << "Error: --theme must be " << kTerminalTheme;
+        std::cerr << "Error: " << theme_option.source << " must be " << kTerminalTheme;
         for (const std::string &name : BuiltInThemes())
         {
             std::cerr << (name == BuiltInThemes().back() ? " or " : ", ") << name;
@@ -2326,6 +2365,7 @@ static int Run(int argc, char *argv[])
     const size_t resume_index = playlist.currentIndex();
 
     AudioPlayer player;
+    player.setVolume(*volume);
 
     // Setup signal handlers
     atexit(Cleanup);
@@ -2560,7 +2600,7 @@ static int Run(int argc, char *argv[])
     LogTail log(LogPath());
 
     // Lyrics view state
-    bool show_lyrics = lyrics_at_start;
+    bool show_lyrics = *lyrics_at_start;
     LyricsLayout lyrics_layout = initial_lyrics_layout;
     int lyrics_anchor = INT_MIN;          // What the lyrics panel last showed (see LyricsAnchor)
     // Without graphics support, the pixel blitter falls back to characters
