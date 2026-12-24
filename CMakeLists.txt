@@ -136,6 +136,8 @@ include_directories(${miniaudio_SOURCE_DIR}/extras)
 include_directories(${taglib_SOURCE_DIR}/taglib)
 include_directories(${taglib_SOURCE_DIR}/taglib/toolkit)
 include_directories(${taglib_SOURCE_DIR}/taglib/mpeg/id3v2)
+include_directories(${taglib_SOURCE_DIR}/taglib/ogg)
+include_directories(${taglib_SOURCE_DIR}/taglib/flac)
 include_directories(${taglib_BINARY_DIR})
 include_directories(${notcurses_SOURCE_DIR}/include)
 
