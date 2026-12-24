@@ -16,6 +16,11 @@ match the version in `CMakeLists.txt`.
 - `tidy` build target that checks the code with clang-tidy, using the checks in
   `.clang-tidy`. GitHub Actions runs it, and any finding is an error.
 
+### Changed
+
+- tui-player draws album art with real pixels by default in terminals with the
+  Kitty graphics protocol, such as kitty. `--blitter half` gives the old look.
+
 ### Fixed
 
 - vibe-player and tui-player aborted with a core dump when a playlist or
@@ -39,6 +44,11 @@ match the version in `CMakeLists.txt`.
   accepts prompts with invalid UTF-8, and writes M3U for `.M3U` in capitals too.
 - The volume is shown rounded (75%, not 74%).
 - Lyrics with old Mac line endings are split into lines.
+- With `--blitter pixel`, the album art hid the help, the playlist and lyrics
+  over the art. The art is now drawn with characters while one of them covers it.
+- Parts of the album art showed through the playlist.
+- With `--blitter pixel` in a terminal without graphics, lyrics over the album
+  art are tinted by the art again.
 
 ## [1.0.1] - 2026-12-23
 

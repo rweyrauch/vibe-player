@@ -98,7 +98,10 @@ test_messages_show_file_names_safely() {
 on_terminal() {
     local keys="$1"
     shift
-    run --timeout 25 python3 "$SCRIPTS_DIR/run_on_terminal.py" 100 40 "$keys" -- "$TUI_PLAYER" "$@"
+    # notcurses and AddressSanitizer both want to set the signal stack, which makes
+    # sanitizer builds abort when the player quits
+    ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}use_sigaltstack=0" \
+        run --timeout 25 python3 "$SCRIPTS_DIR/run_on_terminal.py" 100 40 "$keys" -- "$TUI_PLAYER" "$@"
 }
 
 # The states drawn, oldest first
@@ -122,6 +125,39 @@ test_held_keys_do_not_pile_up() {
     on_terminal "$(printf '+-%.0s' {1..30})s" --file m/long.wav
     expect_rc 0
     [[ "$(states)" == *"Stopped"* ]] || fail "still handling old keys; states: $(states)"
+}
+
+test_default_blitter_depends_on_the_terminal() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    wav m/long.wav 30000 TITLE=Long
+    local log="$HOME/.cache/tui-player/tui-player.log"
+    KITTY_GRAPHICS=1 on_terminal q --file m/long.wav
+    expect_rc 0
+    grep -q "Selected blitter: pixel (requested: default)" "$log" || fail "kitty: not pixel by default"
+    rm -f "$log"
+    KITTY_GRAPHICS=1 on_terminal q --blitter half --file m/long.wav
+    grep -q "Selected blitter: half-block (2x1)" "$log" || fail "kitty: --blitter half was not used"
+    rm -f "$log"
+    on_terminal q --file m/long.wav
+    grep -q "Selected blitter: default" "$log" || fail "no graphics: pixel used by default"
+}
+
+# Whether the screen had half blocks on it, which are only used for album art
+drew_art_with_characters() {
+    grep -aqE '▀|▄' <<<"$OUT"
+}
+
+test_pixel_art_does_not_hide_what_is_over_it() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    python3 "$SCRIPTS_DIR/make_mp3_with_cover.py" cover.mp3
+    KITTY_GRAPHICS=1 on_terminal n --file cover.mp3
+    expect_rc 0
+    ! drew_art_with_characters || fail "uncovered art should be drawn with pixels"
+    KITTY_GRAPHICS=1 on_terminal h --file cover.mp3
+    drew_art_with_characters || fail "art under the help should be drawn with characters"
+    # The playlist covers all of the art, which must not show through
+    KITTY_GRAPHICS=1 on_terminal l --file cover.mp3
+    ! drew_art_with_characters || fail "the art shows through the playlist"
 }
 
 test_rejects_extra_arguments() {

@@ -214,7 +214,7 @@ Options:
 | `--no-interactive` | Play without keyboard controls | vibe-player |
 | `--lyrics` | Show the lyrics at startup | tui-player |
 | `--lyrics-layout beside\|over` | Put the lyrics beside the album art (the default, when there is room) or over it | tui-player |
-| `--blitter <type>` | How to draw the album art: `default`, `ascii`, `half`, `quad`, `sextant`, `braille` or `pixel` (needs a terminal with Sixel or Kitty graphics) | tui-player |
+| `--blitter <type>` | How to draw the album art: `default`, `ascii`, `half`, `quad`, `sextant`, `braille` or `pixel` (needs a terminal with Sixel or Kitty graphics). The default is `pixel` in terminals with Kitty graphics, such as kitty, and `half` in others | tui-player |
 
 tui-player looks best in a terminal of at least 80 × 24 with 256-color or true-color and good Unicode support.
 
