@@ -11,20 +11,17 @@
 #include "playlist.h"
 #include "text_util.h"
 #include "ai_backend.h"
-#include "ai_backend_claude.h"
-#include "ai_backend_llamacpp.h"
-#include "ai_backend_chatgpt.h"
-#include "ai_backend_keyword.h"
 #include "playlist_length.h"
+#include "playlist_maker.h"
+#include "reporter.h"
 #include "tag_filter.h"
 #include "variety.h"
 
-#include <algorithm>
-#include <charconv>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <optional>
-#include <random>
 #include <string>
 #include <vector>
 
@@ -70,53 +67,6 @@ void InitializeLogger(bool verbose)
     }
 }
 
-std::vector<TrackMetadata> GetLibraryMetadata(
-    const std::string &library_path,
-    bool force_rescan = false,
-    bool verbose = false)
-{
-    MetadataCache cache;
-
-    // Scan and cache under one spelling of the path, so "Music", "Music/" and
-    // "./Music" reuse the same cache entries
-    const std::string library_root = MetadataCache::normalizeLibraryPath(library_path);
-
-    // The cache is refreshed on every run: the library is walked again, and only
-    // files that are new or whose modification time changed have their tags read
-    std::optional<std::vector<TrackMetadata>> cached;
-    if (!force_rescan)
-    {
-        cached = cache.load(library_root);
-    }
-
-    if (cached)
-        spdlog::info("Refreshing cached metadata ({} tracks)...", cached->size());
-    else
-        spdlog::info("Scanning library and extracting metadata...");
-    size_t reused = 0;
-    auto metadata = MetadataExtractor::extractFromDirectory(library_root, true, verbose,
-                                                            cached ? &*cached : nullptr, &reused);
-
-    spdlog::info("Library has {} tracks ({} from cache, {} read)", metadata.size(), reused,
-                 metadata.size() - reused);
-
-    // Every entry came from the cache and none were dropped: nothing to write
-    const bool unchanged = cached && reused == metadata.size() && cached->size() == metadata.size();
-    if (!unchanged && !cache.save(library_root, metadata))
-    {
-        spdlog::warn("Failed to save metadata cache");
-    }
-
-    return metadata;
-}
-
-// Whether two paths are one file, also when one goes through a symbolic link
-static bool IsSameFile(const std::string &a, const std::string &b)
-{
-    std::error_code ec;
-    return a == b || std::filesystem::equivalent(a, b, ec);
-}
-
 // Reads the filter options, each of which can be given more than once. Prints an
 // error and returns nothing if one makes no sense.
 static std::optional<TagFilter> ReadFilter(const cxxopts::ParseResult &result)
@@ -139,25 +89,6 @@ static std::optional<TagFilter> ReadFilter(const cxxopts::ParseResult &result)
         }
     }
     return filter;
-}
-
-// Leaves only the tracks that pass the filter. Prints an error and returns false
-// if there are none.
-static bool ApplyFilter(const TagFilter &filter, std::vector<TrackMetadata> &tracks)
-{
-    if (filter.empty())
-    {
-        return true;
-    }
-    const size_t total = tracks.size();
-    tracks = filter.apply(tracks);
-    if (tracks.empty())
-    {
-        std::cerr << "Error: No tracks match --genre, --artist and --year" << std::endl;
-        return false;
-    }
-    std::cerr << tracks.size() << " of " << total << " tracks match the filters" << std::endl;
-    return true;
 }
 
 static int Run(int argc, char *argv[])
@@ -304,7 +235,6 @@ static int Run(int argc, char *argv[])
         variety.max_per_artist = *max_per_artist;
     }
 
-    const bool shuffle = result.contains("shuffle");
     const bool force_scan = result.contains("force-scan");
     const bool verbose = result.contains("verbose");
     const bool save_to_file = result.contains("save");
@@ -312,19 +242,15 @@ static int Run(int argc, char *argv[])
     // Initialize logger
     InitializeLogger(verbose);
 
-    std::vector<TrackMetadata> playlist_tracks;
-    // Without AI, tracks are left out after shuffling, so that each run picks others
-    bool choose_after_shuffling = false;
-    const auto limit_artists = [&]()
-    {
-        const size_t before = playlist_tracks.size();
-        playlist_tracks = LimitPerArtist(playlist_tracks, variety.max_per_artist);
-        if (const size_t left_out = before - playlist_tracks.size(); left_out > 0)
-        {
-            std::cerr << "Left out " << left_out << (left_out == 1 ? " track" : " tracks") << " over the limit per artist"
-                      << std::endl;
-        }
-    };
+    PlaylistRequest request;
+    request.length = length;
+    request.variety = variety;
+    request.shuffle = result.contains("shuffle");
+    request.verbose = verbose;
+
+    const Reporter reporter; // to stderr
+    std::vector<TrackMetadata> library; // what to choose from
+    std::unique_ptr<AIBackend> backend;
 
     // AI Playlist mode
     if (result.contains("prompt") || result.contains("like"))
@@ -336,224 +262,49 @@ static int Run(int argc, char *argv[])
             return EXIT_FAILURE;
         }
 
-        std::string library_path = result["library"].as<std::string>();
         // The API requests are JSON, which has to be valid UTF-8
-        const std::string prompt_text =
-            result.contains("prompt") ? SanitizeUtf8(result["prompt"].as<std::string>()) : "";
-        std::string backend_type = result["ai-backend"].as<std::string>();
+        if (result.contains("prompt"))
+        {
+            request.prompt = SanitizeUtf8(result["prompt"].as<std::string>());
+        }
 
         // The song to find more like. It doesn't have to be in the library.
-        std::optional<TrackMetadata> like;
         if (result.contains("like"))
         {
             const std::string like_path = MetadataCache::normalizeLibraryPath(result["like"].as<std::string>());
-            like = MetadataExtractor::extract(like_path, verbose);
-            if (!like)
+            request.like = MetadataExtractor::extract(like_path, verbose);
+            if (!request.like)
             {
                 std::cerr << "Error: Failed to extract metadata from file: " << SafeText(like_path) << std::endl;
                 return EXIT_FAILURE;
             }
         }
 
-        // Get or generate metadata
-        auto library_metadata = GetLibraryMetadata(library_path, force_scan, verbose);
-
-        if (library_metadata.empty())
+        library = LoadLibrary(result["library"].as<std::string>(), force_scan, verbose);
+        if (library.empty())
         {
             std::cerr << "Error: No audio files found in library" << std::endl;
             return EXIT_FAILURE;
         }
 
         // The backend, and what is added to reach a length, only see these
-        if (!ApplyFilter(*filter, library_metadata))
+        if (!ApplyFilter(*filter, library, reporter))
         {
             return EXIT_FAILURE;
         }
 
-        // Create backend based on flag
-        std::unique_ptr<AIBackend> backend;
-        StreamCallback stream_cb = nullptr;
-
-        if (backend_type == "claude")
+        BackendOptions backend_options;
+        backend_options.type = result["ai-backend"].as<std::string>();
+        backend_options.claude_model = result["claude-model"].as<std::string>();
+        backend_options.chatgpt_model = result["chatgpt-model"].as<std::string>();
+        backend_options.llama_model_path = result.contains("ai-model") ? result["ai-model"].as<std::string>() : "";
+        backend_options.llama_context_size = result["ai-context-size"].as<int>();
+        backend_options.llama_threads = result["ai-threads"].as<int>();
+        backend = CreateBackend(backend_options, reporter);
+        if (!backend)
         {
-            // Check for API key
-            const char *api_key = std::getenv("ANTHROPIC_API_KEY");
-            if (!api_key || strlen(api_key) == 0)
-            {
-                std::cerr << "Error: ANTHROPIC_API_KEY environment variable not set" << std::endl;
-                std::cerr << "Set it with: export ANTHROPIC_API_KEY=your_key_here" << std::endl;
-                return EXIT_FAILURE;
-            }
-
-            // Get model selection
-            std::string model_selection = result["claude-model"].as<std::string>();
-
-            // Check if it's a preset or a full model ID
-            if (model_selection == "fast" || model_selection == "balanced" ||
-                model_selection == "best" || model_selection == "haiku" ||
-                model_selection == "sonnet" || model_selection == "opus")
-            {
-                ClaudeModel model = ClaudeBackend::parseModelPreset(model_selection);
-                backend = std::make_unique<ClaudeBackend>(api_key, model);
-            }
-            else
-            {
-                // Use as full model ID
-                backend = std::make_unique<ClaudeBackend>(api_key, model_selection);
-            }
-        }
-        else if (backend_type == "llamacpp")
-        {
-            // Check for model path
-            if (!result.contains("ai-model"))
-            {
-                std::cerr << "Error: --ai-model required for llamacpp backend" << std::endl;
-                std::cerr << "Example: --ai-model=/path/to/model.gguf" << std::endl;
-                return EXIT_FAILURE;
-            }
-
-            std::string model_path = result["ai-model"].as<std::string>();
-            auto llamacpp_backend = std::make_unique<LlamaCppBackend>(model_path);
-
-            // Configure llama.cpp
-            LlamaConfig config;
-            config.context_size = result["ai-context-size"].as<int>();
-            config.threads = result["ai-threads"].as<int>();
-            if (config.context_size <= 0)
-            {
-                std::cerr << "Error: --ai-context-size must be a positive number of tokens" << std::endl;
-                return EXIT_FAILURE;
-            }
-            if (config.threads <= 0)
-            {
-                std::cerr << "Error: --ai-threads must be a positive number" << std::endl;
-                return EXIT_FAILURE;
-            }
-            llamacpp_backend->setConfig(config);
-
-            // Setup streaming callback for progress
-            stream_cb = [](const std::string &chunk, bool is_final)
-            {
-                if (!is_final)
-                {
-                    spdlog::debug(chunk);
-                }
-                else
-                {
-                    spdlog::debug("\n");
-                }
-            };
-
-            backend = std::move(llamacpp_backend);
-        }
-        else if (backend_type == "chatgpt")
-        {
-            // Check for API key
-            const char *api_key = std::getenv("OPENAI_API_KEY");
-            if (!api_key || strlen(api_key) == 0)
-            {
-                std::cerr << "Error: OPENAI_API_KEY environment variable not set" << std::endl;
-                std::cerr << "Set it with: export OPENAI_API_KEY=your_key_here" << std::endl;
-                return EXIT_FAILURE;
-            }
-
-            // Get model selection
-            std::string model_selection = result["chatgpt-model"].as<std::string>();
-
-            // Check if it's a preset or a full model ID
-            if (model_selection == "fast" || model_selection == "balanced" ||
-                model_selection == "best" || model_selection == "mini" ||
-                model_selection == "terra" || model_selection == "sol" ||
-                model_selection == "astra")
-            {
-                ChatGPTModel model = ChatGPTBackend::parseModelPreset(model_selection);
-                backend = std::make_unique<ChatGPTBackend>(api_key, model);
-            }
-            else
-            {
-                // Use as full model ID
-                backend = std::make_unique<ChatGPTBackend>(api_key, model_selection);
-            }
-        }
-        else if (backend_type == "keyword")
-        {
-            // Keyword matching backend - no configuration needed
-            backend = std::make_unique<KeywordBackend>();
-        }
-        else
-        {
-            std::cerr << "Error: Invalid AI backend '" << backend_type << "'" << std::endl;
-            std::cerr << "Valid options: 'claude', 'chatgpt', 'llamacpp', or 'keyword'" << std::endl;
             return EXIT_FAILURE;
         }
-
-        // Validate backend
-        std::string error_msg;
-        if (!backend->validate(error_msg))
-        {
-            std::cerr << "Error: " << error_msg << std::endl;
-            return EXIT_FAILURE;
-        }
-
-        backend->setVariety(variety);
-        if (has_length)
-        {
-            backend->setTrackCount(TracksToAskFor(length, library_metadata));
-        }
-
-        // Generate playlist
-        auto track_indices = backend->generate(prompt_text, library_metadata, stream_cb, verbose, like ? &*like : nullptr);
-
-        if (!track_indices)
-        {
-            std::cerr << "Error: Failed to generate AI playlist" << std::endl;
-            return EXIT_FAILURE;
-        }
-
-        // Convert indices to track metadata
-        for (const auto &idx_str : *track_indices)
-        {
-            size_t idx = 0;
-            const char *end = idx_str.data() + idx_str.size();
-            auto [ptr, ec] = std::from_chars(idx_str.data(), end, idx);
-            if (ec != std::errc() || ptr != end || idx >= library_metadata.size())
-            {
-                spdlog::warn("Ignoring invalid track index from backend: '{}'", idx_str);
-                continue;
-            }
-            if (like && IsSameFile(library_metadata[idx].filepath, like->filepath))
-            {
-                continue; // It goes first, below
-            }
-            playlist_tracks.push_back(library_metadata[idx]);
-        }
-
-        if (playlist_tracks.empty())
-        {
-            std::cerr << "Error: AI generated empty playlist" << std::endl;
-            return EXIT_FAILURE;
-        }
-
-        if (like)
-        {
-            playlist_tracks.insert(playlist_tracks.begin(), *like);
-        }
-
-        limit_artists(); // The song given with --like is first, so it stays
-        if (has_length)
-        {
-            playlist_tracks = CutToLength(playlist_tracks, length, like ? 1 : 0);
-            const size_t kept = playlist_tracks.size();
-            playlist_tracks = FillToLength(std::move(playlist_tracks), length, library_metadata, variety.max_per_artist);
-            if (playlist_tracks.size() > kept)
-            {
-                const size_t added = playlist_tracks.size() - kept;
-                std::cerr << "Added " << added << (added == 1 ? " similar track" : " similar tracks")
-                          << " to reach the length" << std::endl;
-            }
-        }
-
-        spdlog::info("Generated AI playlist with {} tracks", playlist_tracks.size());
     }
     else if (result.contains("directory"))
     {
@@ -563,20 +314,19 @@ static int Run(int argc, char *argv[])
         std::string dir_path = MetadataCache::normalizeLibraryPath(result["directory"].as<std::string>());
 
         spdlog::info("Scanning directory and extracting metadata...");
-        playlist_tracks = MetadataExtractor::extractFromDirectory(dir_path, true, verbose);
+        library = MetadataExtractor::extractFromDirectory(dir_path, true, verbose);
 
-        if (playlist_tracks.empty())
+        if (library.empty())
         {
             std::cerr << "No audio files found in directory: " << SafeText(dir_path) << std::endl;
             return EXIT_FAILURE;
         }
 
-        spdlog::info("Found {} audio file(s) in directory", playlist_tracks.size());
-        if (!ApplyFilter(*filter, playlist_tracks))
+        spdlog::info("Found {} audio file(s) in directory", library.size());
+        if (!ApplyFilter(*filter, library, reporter))
         {
             return EXIT_FAILURE;
         }
-        choose_after_shuffling = true;
     }
     else if (result.contains("file") || result.contains("input"))
     {
@@ -589,7 +339,7 @@ static int Run(int argc, char *argv[])
         auto metadata = MetadataExtractor::extract(file_path, verbose);
         if (metadata)
         {
-            playlist_tracks.push_back(*metadata);
+            library.push_back(*metadata);
         }
         else
         {
@@ -600,17 +350,16 @@ static int Run(int argc, char *argv[])
     else if (result.contains("library") && !filter->empty())
     {
         // Everything in the library that passes the filter, without AI
-        playlist_tracks = GetLibraryMetadata(result["library"].as<std::string>(), force_scan, verbose);
-        if (playlist_tracks.empty())
+        library = LoadLibrary(result["library"].as<std::string>(), force_scan, verbose);
+        if (library.empty())
         {
             std::cerr << "Error: No audio files found in library" << std::endl;
             return EXIT_FAILURE;
         }
-        if (!ApplyFilter(*filter, playlist_tracks))
+        if (!ApplyFilter(*filter, library, reporter))
         {
             return EXIT_FAILURE;
         }
-        choose_after_shuffling = true;
     }
     else
     {
@@ -619,68 +368,21 @@ static int Run(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
-    // Apply shuffle if requested
-    if (shuffle)
+    const std::optional<std::vector<TrackMetadata>> tracks = MakePlaylist(backend.get(), library, request, reporter);
+    if (!tracks)
     {
-        std::random_device rd;
-        std::mt19937 g(rd());
-        // The song given with --like stays first
-        std::shuffle(playlist_tracks.begin() + (result.contains("like") ? 1 : 0), playlist_tracks.end(), g);
-        spdlog::info("Playlist shuffled");
-    }
-
-    if (choose_after_shuffling)
-    {
-        limit_artists();
-        if (has_length)
-        {
-            playlist_tracks = CutToLength(playlist_tracks, length);
-        }
-    }
-
-    if (variety.spread_artists)
-    {
-        playlist_tracks = SpreadArtists(playlist_tracks, result.contains("like") ? 1 : 0);
-        if (HasArtistTwiceInARow(playlist_tracks))
-        {
-            std::cerr << "Warning: Too many tracks by one artist to keep them all apart" << std::endl;
-        }
-    }
-
-    if (has_length)
-    {
-        if (playlist_tracks.empty())
-        {
-            std::cerr << "Error: No tracks fit in " << DescribePlayingTime(length.duration_ms) << std::endl;
-            return EXIT_FAILURE;
-        }
-        if (IsTooShort(playlist_tracks, length))
-        {
-            std::cerr << "Warning: Not enough tracks to reach the length" << std::endl;
-        }
-        std::cerr << "Playlist: " << playlist_tracks.size() << (playlist_tracks.size() == 1 ? " track, " : " tracks, ")
-                  << DescribePlayingTime(PlayingTime(playlist_tracks)) << std::endl;
+        return EXIT_FAILURE;
     }
 
     // Create playlist object
-    Playlist playlist = Playlist::fromTracks(playlist_tracks);
+    Playlist playlist = Playlist::fromTracks(*tracks);
 
     // Output playlist
     if (save_to_file)
     {
         std::string filename = result["save"].as<std::string>();
 
-        // Determine format from extension or default to text
-        PlaylistFormat format = PlaylistFormat::TEXT;
-        std::string lower = filename;
-        std::transform(lower.begin(), lower.end(), lower.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        if (lower.ends_with(".m3u") || lower.ends_with(".m3u8"))
-        {
-            format = PlaylistFormat::M3U;
-        }
-
-        if (playlist.saveToFile(filename, format))
+        if (playlist.saveToFile(filename, FormatForFile(filename)))
         {
             spdlog::info("Playlist saved to: {}", filename);
         }

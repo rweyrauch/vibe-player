@@ -20,11 +20,13 @@
 #include <vector>
 
 // How long a playlist should be: a number of tracks or a playing time. The
-// other one is 0.
+// other one is 0, and both are for any length.
 struct PlaylistLength
 {
     size_t tracks = 0;
     int64_t duration_ms = 0;
+
+    bool empty() const { return tracks == 0 && duration_ms == 0; }
 };
 
 // Reads a number of tracks, from 1 to 10000

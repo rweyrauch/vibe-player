@@ -8,13 +8,13 @@
 
 #include "ai_backend_claude.h"
 #include "ai_prompt_builder.h"
+#include "http_post.h"
 #include "library_search.h"
 #include "library_tools.h"
 
 #include <httplib.h>
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
-#include <iostream>
 #include <thread>
 #include <chrono>
 #include <algorithm>
@@ -94,7 +94,7 @@ std::optional<std::vector<std::string>> ClaudeBackend::generate(
     const TrackMetadata* like) {
     UsageMeter meter(model_);
     auto playlist = runToolLoop(user_prompt, library_metadata, like, meter);
-    meter.report(); // Also after an error: the requests before it still cost something
+    meter.report(reporter_); // Also after an error: the requests before it still cost something
     return playlist;
 }
 
@@ -105,7 +105,7 @@ std::optional<std::vector<std::string>> ClaudeBackend::runToolLoop(
     UsageMeter& meter) const {
 
     if (library_metadata.empty()) {
-        std::cerr << "Error: No tracks in library" << std::endl;
+        reporter_.error("No tracks in library");
         return std::nullopt;
     }
 
@@ -160,22 +160,24 @@ std::optional<std::vector<std::string>> ClaudeBackend::runToolLoop(
         };
 
         spdlog::debug("Sending request to Claude API");
-        auto response = client.Post("/v1/messages", headers,
-                                   request_body.dump(), "application/json");
+        auto response = PostJson(client, "/v1/messages", headers, request_body.dump(), stop_);
+        if (stop_.stop_requested()) {
+            return std::nullopt;
+        }
 
         if (!response || response->status != 200) {
             if (response) {
                 spdlog::error("Claude API returned status {}", response->status);
-                std::cerr << "Error: Claude API returned status " << response->status << std::endl;
+                reporter_.error("Claude API returned status " + std::to_string(response->status));
                 if (response->status >= 400) {
                     spdlog::error("Error response: {}", response->body);
                     const std::string reason = AIPromptBuilder::describeApiError(response->body);
                     if (!reason.empty())
-                        std::cerr << "Error: " << reason << std::endl;
+                        reporter_.error(reason);
                 }
             } else {
                 spdlog::error("Failed to connect to Claude API");
-                std::cerr << "Error: Failed to connect to Claude API" << std::endl;
+                reporter_.error("Failed to connect to Claude API");
             }
             return std::nullopt;
         }
@@ -186,7 +188,7 @@ std::optional<std::vector<std::string>> ClaudeBackend::runToolLoop(
             response_json = json::parse(response->body);
         } catch (const std::exception& e) {
             spdlog::error("Failed to parse API response: {}", e.what());
-            std::cerr << "Error parsing API response: " << e.what() << std::endl;
+            reporter_.error(std::string("Failed to parse API response: ") + e.what());
             return std::nullopt;
         }
 
@@ -255,27 +257,27 @@ std::optional<std::vector<std::string>> ClaudeBackend::runToolLoop(
             }
 
             spdlog::error("Could not extract playlist from final response:\n{}", text_content);
-            std::cerr << "Error: Could not parse playlist from response (full reply in ~/.cache/vibe-playlist/vibe-playlist.log)" << std::endl;
+            reporter_.error("Could not parse playlist from response (full reply in ~/.cache/vibe-playlist/vibe-playlist.log)");
             return std::nullopt;
 
         } else if (stop_reason == "max_tokens") {
             spdlog::error("Claude response hit the max_tokens limit");
-            std::cerr << "Error: Claude's response was cut off (max_tokens reached)" << std::endl;
+            reporter_.error("Claude's response was cut off (max_tokens reached)");
             return std::nullopt;
 
         } else if (stop_reason == "refusal") {
             spdlog::error("Claude declined the request (stop_reason: refusal)");
-            std::cerr << "Error: Claude declined to generate this playlist" << std::endl;
+            reporter_.error("Claude declined to generate this playlist");
             return std::nullopt;
 
         } else {
             spdlog::error("Unexpected stop_reason: {}", stop_reason);
-            std::cerr << "Error: Unexpected API response" << std::endl;
+            reporter_.error("Unexpected API response");
             return std::nullopt;
         }
     }
 
     spdlog::error("Exceeded maximum tool use turns");
-    std::cerr << "Error: Tool search took too many turns" << std::endl;
+    reporter_.error("Tool search took too many turns");
     return std::nullopt;
 }

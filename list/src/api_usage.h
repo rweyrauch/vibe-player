@@ -12,6 +12,8 @@
 #ifndef API_USAGE_H
 #define API_USAGE_H
 
+#include "reporter.h"
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -48,8 +50,8 @@ public:
     // One line for the user; empty if no request was answered
     std::string summary() const;
 
-    // Prints the summary to stderr, if there is one
-    void report() const;
+    // Reports the summary, if there is one
+    void report(const Reporter &reporter) const;
 
 private:
     std::string model_;

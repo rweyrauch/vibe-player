@@ -39,6 +39,7 @@ Sanitizer build: add `-DCMAKE_BUILD_TYPE=RelWithDebInfo -DVIBE_PLAYER_SANITIZE=O
 - Each program's `main.cpp` has its option parsing and main loop. `tui_player/src/main.cpp` also has all the drawing and key handling.
 - Logic that can be tested without a terminal goes in a library: `vibe-player-common`, `vibe-playlist-core` or `tui-player-core`. The unit tests link these. Prefer a small new file there over more code in a `main.cpp`.
 - `common/`: `AudioPlayer` (the audio device) plays from a `TrackStream` (gapless decoding). `playback.h` has the track changes that both players share, including skipping files that can't be loaded.
+- `list/src/playlist_maker.h` makes playlists, with a backend or without. `main.cpp` only reads the options and writes the result.
 - `list/`: each AI backend implements `AIBackend`. Claude and ChatGPT search the library through the tools in `library_tools`. `llamacpp` puts tracks in the prompt, and `keyword` uses no model.
 - `list/src/api_usage.cpp` has the price table. When you change model IDs or prices, update `kPricesFrom` too.
 
@@ -51,6 +52,7 @@ Sanitizer build: add `-DCMAKE_BUILD_TYPE=RelWithDebInfo -DVIBE_PLAYER_SANITIZE=O
 - File paths may not be valid UTF-8. Keep them byte for byte, and only sanitize copies for display.
 - `vibe-playlist` writes the playlist to stdout, for piping into a player. Everything else goes to stderr or the log.
 - In tui-player, take colors from `theme` by what they are for. Don't write color values in the drawing code.
+- In `list/`, tell the user something through `Reporter`, not `std::cerr`, except in `main.cpp`. Backends must end soon when their stop token asks for it.
 - API keys come only from the environment. Never log them or put them in a file.
 - Lyrics come only from `.lrc` files and tags. Don't add downloading.
 

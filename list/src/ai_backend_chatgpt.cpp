@@ -8,13 +8,13 @@
 
 #include "ai_backend_chatgpt.h"
 #include "ai_prompt_builder.h"
+#include "http_post.h"
 #include "library_tools.h"
 #include "library_search.h"
 
 #include <httplib.h>
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
-#include <iostream>
 #include <algorithm>
 #include <sstream>
 #include <utility>
@@ -102,7 +102,7 @@ std::optional<std::vector<std::string>> ChatGPTBackend::generate(
 {
     UsageMeter meter(model_);
     auto playlist = runToolLoop(user_prompt, library_metadata, like, meter);
-    meter.report(); // Also after an error: the requests before it still cost something
+    meter.report(reporter_); // Also after an error: the requests before it still cost something
     return playlist;
 }
 
@@ -115,7 +115,7 @@ std::optional<std::vector<std::string>> ChatGPTBackend::runToolLoop(
 
     if (library_metadata.empty())
     {
-        std::cerr << "Error: No tracks in library" << std::endl;
+        reporter_.error("No tracks in library");
         spdlog::error("Error: No tracks in library");
         return std::nullopt;
     }
@@ -162,27 +162,30 @@ std::optional<std::vector<std::string>> ChatGPTBackend::runToolLoop(
             {"max_output_tokens", 16000}};
 
         spdlog::debug("Sending request to OpenAI Responses API");
-        auto response = client.Post("/v1/responses", headers,
-                                    request_body.dump(), "application/json");
+        auto response = PostJson(client, "/v1/responses", headers, request_body.dump(), stop_);
+        if (stop_.stop_requested())
+        {
+            return std::nullopt;
+        }
 
         if (!response || response->status != 200)
         {
             if (response)
             {
                 spdlog::error("OpenAI API returned status {}", response->status);
-                std::cerr << "Error: OpenAI API returned status " << response->status << std::endl;
+                reporter_.error("OpenAI API returned status " + std::to_string(response->status));
                 if (response->status >= 400)
                 {
                     spdlog::error("Error response: {}", response->body);
                     const std::string reason = AIPromptBuilder::describeApiError(response->body);
                     if (!reason.empty())
-                        std::cerr << "Error: " << reason << std::endl;
+                        reporter_.error(reason);
                 }
             }
             else
             {
                 spdlog::error("Failed to connect to OpenAI API");
-                std::cerr << "Error: Failed to connect to OpenAI API" << std::endl;
+                reporter_.error("Failed to connect to OpenAI API");
             }
             return std::nullopt;
         }
@@ -196,7 +199,7 @@ std::optional<std::vector<std::string>> ChatGPTBackend::runToolLoop(
         catch (const std::exception &e)
         {
             spdlog::error("Failed to parse API response: {}", e.what());
-            std::cerr << "Error parsing API response: " << e.what() << std::endl;
+            reporter_.error(std::string("Failed to parse API response: ") + e.what());
             return std::nullopt;
         }
 
@@ -206,7 +209,7 @@ std::optional<std::vector<std::string>> ChatGPTBackend::runToolLoop(
         if (!response_json.contains("output") || !response_json["output"].is_array())
         {
             spdlog::error("No output in API response");
-            std::cerr << "Error: Invalid API response format" << std::endl;
+            reporter_.error("Invalid API response format");
             return std::nullopt;
         }
 
@@ -280,11 +283,11 @@ std::optional<std::vector<std::string>> ChatGPTBackend::runToolLoop(
         }
 
         spdlog::error("Could not extract playlist from final response:\n{}", final_text);
-        std::cerr << "Error: Could not parse playlist from response (full reply in ~/.cache/vibe-playlist/vibe-playlist.log)" << std::endl;
+        reporter_.error("Could not parse playlist from response (full reply in ~/.cache/vibe-playlist/vibe-playlist.log)");
         return std::nullopt;
     }
 
     spdlog::error("Exceeded maximum turns in function calling loop");
-    std::cerr << "Error: ChatGPT exceeded maximum function calling turns" << std::endl;
+    reporter_.error("ChatGPT exceeded maximum function calling turns");
     return std::nullopt;
 }

@@ -12,7 +12,6 @@
 
 #include <llama.h>
 #include <spdlog/spdlog.h>
-#include <iostream>
 #include <filesystem>
 #include <algorithm>
 #include <cstring>
@@ -23,11 +22,12 @@ namespace
 {
 // llama.cpp and ggml log every step of loading a model (over a thousand lines)
 // to stderr unless given a handler. Send their messages to our log instead:
-// errors also go to stderr, warnings to the log, and the rest to the log only
+// errors also go to the user, warnings to the log, and the rest to the log only
 // with --verbose. Messages can arrive in pieces (GGML_LOG_LEVEL_CONT), so
 // collect them into whole lines first.
 std::mutex g_llama_log_mutex;
 std::string g_llama_log_line;
+Reporter g_llama_reporter;
 ggml_log_level g_llama_log_level = GGML_LOG_LEVEL_INFO;
 
 void EmitLlamaLogLine(ggml_log_level level, const std::string &line)
@@ -40,7 +40,7 @@ void EmitLlamaLogLine(ggml_log_level level, const std::string &line)
     {
     case GGML_LOG_LEVEL_ERROR:
         spdlog::error("llama.cpp: {}", line);
-        std::cerr << "llama.cpp: " << SafeText(line) << std::endl;
+        g_llama_reporter.error("llama.cpp: " + SafeText(line));
         break;
     case GGML_LOG_LEVEL_WARN:
         spdlog::warn("llama.cpp: {}", line);
@@ -120,12 +120,19 @@ bool LlamaCppBackend::initializeModel()
     // Load model
     llama_model_params model_params = llama_model_default_params();
     model_params.n_gpu_layers = 0; // CPU only for now
+    model_params.progress_callback = [](float /*progress*/, void *stop)
+    { return !static_cast<const std::stop_token *>(stop)->stop_requested(); };
+    model_params.progress_callback_user_data = &stop_;
 
     model_ = llama_model_load_from_file(model_path_.c_str(), model_params);
+    if (!model_ && stop_.stop_requested())
+    {
+        return false;
+    }
     if (!model_)
     {
         spdlog::error("Failed to load model from {}", model_path_);
-        std::cerr << "Error: Failed to load model from " << model_path_ << std::endl;
+        reporter_.error("Failed to load model from " + SafeText(model_path_));
         return false;
     }
 
@@ -144,11 +151,15 @@ bool LlamaCppBackend::initializeModel()
     if (!ctx_)
     {
         spdlog::error("Failed to create llama context");
-        std::cerr << "Error: Failed to create llama context" << std::endl;
+        reporter_.error("Failed to create llama context");
         llama_model_free(model_);
         model_ = nullptr;
         return false;
     }
+
+    // stop_ is a member, so this also sees the token of a later generate()
+    llama_set_abort_callback(
+        ctx_, [](void *stop) { return static_cast<const std::stop_token *>(stop)->stop_requested(); }, &stop_);
 
     spdlog::info("llama.cpp backend initialized successfully");
     initialized_ = true;
@@ -223,8 +234,8 @@ std::string LlamaCppBackend::generateText(const std::string &prompt, const Strea
     // Check if prompt fits in context
     if ((int)tokens.size() >= config_.context_size)
     {
-        std::cerr << "Error: Prompt too long (" << tokens.size()
-                  << " tokens, max " << config_.context_size << ")" << std::endl;
+        reporter_.error("Prompt too long (" + std::to_string(tokens.size()) + " tokens, max " +
+                        std::to_string(config_.context_size) + ")");
         return "";
     }
 
@@ -235,7 +246,7 @@ std::string LlamaCppBackend::generateText(const std::string &prompt, const Strea
     llama_batch_ext *batch = llama_batch_ext_init(ctx_);
     if (!batch)
     {
-        std::cerr << "Error: Failed to allocate batch" << std::endl;
+        reporter_.error("Failed to allocate batch");
         return "";
     }
 
@@ -266,6 +277,10 @@ std::string LlamaCppBackend::generateText(const std::string &prompt, const Strea
             llama_batch_ext_set_output_logits(batch, idx, true);
 
             const int32_t rc = llama_process(ctx_, LLAMA_PROCESS_TYPE_DECODE, batch);
+            if (stop_.stop_requested())
+            {
+                return false;
+            }
             if (rc != 0)
             {
                 spdlog::error("llama_process failed with code {}", rc);
@@ -279,7 +294,10 @@ std::string LlamaCppBackend::generateText(const std::string &prompt, const Strea
     // Evaluate the prompt
     if (!decode_tokens(tokens.data(), tokens.size()))
     {
-        std::cerr << "Error: Failed to evaluate prompt" << std::endl;
+        if (!stop_.stop_requested())
+        {
+            reporter_.error("Failed to evaluate prompt");
+        }
         llama_batch_ext_free(batch);
         return "";
     }
@@ -328,7 +346,7 @@ std::string LlamaCppBackend::generateText(const std::string &prompt, const Strea
         int n = llama_token_to_piece(vocab, new_token, buf, sizeof(buf), 0, true);
         if (n < 0)
         {
-            std::cerr << "Error: Failed to convert token to text" << std::endl;
+            reporter_.error("Failed to convert token to text");
             break;
         }
 
@@ -344,14 +362,17 @@ std::string LlamaCppBackend::generateText(const std::string &prompt, const Strea
         // Check if we've reached context limit
         if (n_cur >= n_ctx)
         {
-            std::cerr << "Warning: Reached context limit" << std::endl;
+            reporter_.warning("Reached context limit");
             break;
         }
 
         // Evaluate the new token at the next position
         if (!decode_tokens(&new_token, 1))
         {
-            std::cerr << "Error: Failed to decode" << std::endl;
+            if (!stop_.stop_requested())
+            {
+                reporter_.error("Failed to decode");
+            }
             break;
         }
 
@@ -388,9 +409,14 @@ std::optional<std::vector<std::string>> LlamaCppBackend::generate(
     const TrackMetadata *like)
 {
 
+    {
+        const std::lock_guard<std::mutex> lock(g_llama_log_mutex);
+        g_llama_reporter = reporter_;
+    }
+
     if (library_metadata.empty())
     {
-        std::cerr << "Error: No tracks in library" << std::endl;
+        reporter_.error("No tracks in library");
         return std::nullopt;
     }
 
@@ -413,8 +439,7 @@ std::optional<std::vector<std::string>> LlamaCppBackend::generate(
     // Flush logs before potentially crashing operation
     spdlog::default_logger()->flush();
 
-    // Show progress on stderr: stdout carries the playlist
-    std::cerr << "Generating playlist with llama.cpp..." << std::endl;
+    reporter_.info("Generating playlist with llama.cpp...");
 
     // Generate text with streaming
     spdlog::debug("About to call generateText()");
@@ -428,32 +453,37 @@ std::optional<std::vector<std::string>> LlamaCppBackend::generate(
     catch (const std::exception &e)
     {
         spdlog::error("Exception in generateText: {}", e.what());
-        std::cerr << "Error: Exception during generation: " << e.what() << std::endl;
+        reporter_.error(std::string("Exception during generation: ") + e.what());
         return std::nullopt;
     }
     catch (...)
     {
         spdlog::error("Unknown exception in generateText");
-        std::cerr << "Error: Unknown exception during generation" << std::endl;
+        reporter_.error("Unknown exception during generation");
+        return std::nullopt;
+    }
+
+    if (stop_.stop_requested())
+    {
         return std::nullopt;
     }
 
     if (response_text.empty())
     {
         spdlog::error("llama.cpp failed to generate response");
-        std::cerr << "Error: Failed to generate response" << std::endl;
+        reporter_.error("Failed to generate response");
         return std::nullopt;
     }
 
     spdlog::debug("llama.cpp response:\n{}", response_text);
 
     // Parse response
-    auto playlist = AIPromptBuilder::parseJsonResponse(response_text, sampled_indices);
+    auto playlist = AIPromptBuilder::parseJsonResponse(response_text, sampled_indices, reporter_);
 
     if (playlist.empty())
     {
         spdlog::error("Generated empty playlist");
-        std::cerr << "Error: Generated empty playlist" << std::endl;
+        reporter_.error("Generated empty playlist");
         return std::nullopt;
     }
 

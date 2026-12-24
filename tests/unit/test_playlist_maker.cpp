@@ -1,0 +1,264 @@
+/*
+ * vibe-player
+ * tests/unit/test_playlist_maker.cpp
+ *
+ * Making playlists with a backend and without, its messages, and canceling.
+ *
+ * Copyright (c) 2026 Rick Weyrauch
+ * SPDX-License-Identifier: MIT
+ */
+
+#include "ai_backend_keyword.h"
+#include "http_post.h"
+#include "playlist_maker.h"
+#include "test_support.h"
+
+#include <gtest/gtest.h>
+
+#include <atomic>
+#include <chrono>
+#include <set>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+namespace
+{
+using Strings = std::vector<std::string>;
+
+// Eight tracks: four by A, two by B, two by C
+std::vector<TrackMetadata> Library()
+{
+    std::vector<TrackMetadata> library;
+    const std::string artists = "AAAABBCC";
+    library.reserve(artists.size());
+    for (const char artist : artists)
+    {
+        TrackMetadata t;
+        t.title = std::string(1, artist) + std::to_string(library.size());
+        t.artist = std::string(1, artist);
+        t.genre = "Rock";
+        t.filename = *t.title + ".mp3";
+        t.filepath = "/lib/" + t.filename;
+        t.duration_ms = 240'000;
+        library.push_back(t);
+    }
+    return library;
+}
+
+std::string Titles(const std::optional<std::vector<TrackMetadata>> &tracks)
+{
+    std::string titles;
+    for (const TrackMetadata &track : tracks.value_or(std::vector<TrackMetadata>()))
+        titles += (titles.empty() ? "" : " ") + track.title.value_or("?");
+    return titles;
+}
+
+// Chooses the tracks it is told to
+class FakeBackend : public AIBackend
+{
+public:
+    explicit FakeBackend(std::optional<Strings> answer) : answer_(std::move(answer)) {}
+
+    std::optional<Strings> generate(const std::string & /*prompt*/, const std::vector<TrackMetadata> & /*library*/,
+                                    StreamCallback /*callback*/, bool /*verbose*/, const TrackMetadata * /*like*/) override
+    {
+        asked_for = track_count_;
+        reporter_.info("working");
+        while (wait_for_stop && !stop_.stop_requested())
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return answer_;
+    }
+    std::string name() const override { return "fake"; }
+    bool validate(std::string & /*error*/) const override { return true; }
+
+    size_t asked_for = 0;
+    bool wait_for_stop = false;
+
+private:
+    std::optional<Strings> answer_;
+};
+
+// Collects messages, each with E, W or I in front
+struct Messages
+{
+    Strings texts;
+    Reporter reporter{[this](MessageKind kind, const std::string &text)
+                      { texts.push_back((kind == MessageKind::Error     ? "E "
+                                         : kind == MessageKind::Warning ? "W "
+                                                                        : "I ") + text); }};
+};
+} // namespace
+
+TEST(PlaylistMaker, TakesWhatTheBackendChooses)
+{
+    Messages messages;
+    FakeBackend backend(Strings{"5", "0", "99", "x", "7"}); // two of them make no sense
+    EXPECT_EQ(Titles(MakePlaylist(&backend, Library(), {}, messages.reporter)), "B5 A0 C7");
+    EXPECT_EQ(messages.texts, (Strings{"I working"}));
+    EXPECT_EQ(backend.asked_for, 0u);
+}
+
+TEST(PlaylistMaker, EnforcesLengthAndVariety)
+{
+    Messages messages;
+    FakeBackend backend(Strings{"0", "1", "2", "4"});
+    PlaylistRequest request;
+    request.length.tracks = 6;
+    request.variety = {2, true};
+    const auto tracks = MakePlaylist(&backend, Library(), request, messages.reporter);
+    ASSERT_TRUE(tracks);
+    EXPECT_EQ(tracks->size(), 6u);
+    EXPECT_FALSE(HasArtistTwiceInARow(*tracks));
+    EXPECT_EQ(backend.asked_for, 8u);
+    EXPECT_EQ(messages.texts, (Strings{"I working", "I Left out 1 track over the limit per artist",
+                                       "I Added 3 similar tracks to reach the length", "I Playlist: 6 tracks, 24 min"}));
+
+    // The same backend without a length again
+    MakePlaylist(&backend, Library(), {}, messages.reporter);
+    EXPECT_EQ(backend.asked_for, 0u);
+}
+
+TEST(PlaylistMaker, PutsTheSongToFindMoreLikeFirst)
+{
+    Messages messages;
+    FakeBackend backend(Strings{"1", "0", "4"});
+    PlaylistRequest request;
+    request.like = Library()[0];
+    EXPECT_EQ(Titles(MakePlaylist(&backend, Library(), request, messages.reporter)), "A0 A1 B4");
+    request.shuffle = true;
+    for (int i = 0; i < 10; ++i)
+        EXPECT_TRUE(Titles(MakePlaylist(&backend, Library(), request, messages.reporter)).starts_with("A0 "));
+}
+
+TEST(PlaylistMaker, WorksWithoutABackend)
+{
+    Messages messages;
+    PlaylistRequest request;
+    EXPECT_EQ(Titles(MakePlaylist(nullptr, Library(), request, messages.reporter)), "A0 A1 A2 A3 B4 B5 C6 C7");
+    EXPECT_TRUE(messages.texts.empty());
+    request.variety.max_per_artist = 1;
+    request.length.tracks = 9;
+    EXPECT_EQ(Titles(MakePlaylist(nullptr, Library(), request, messages.reporter)), "A0 B4 C6");
+    EXPECT_EQ(messages.texts, (Strings{"I Left out 5 tracks over the limit per artist",
+                                       "W Not enough tracks to reach the length", "I Playlist: 3 tracks, 12 min"}));
+}
+
+TEST(PlaylistMaker, ReportsErrors)
+{
+    Messages messages;
+    FakeBackend broken(std::nullopt), empty(Strings{});
+    EXPECT_FALSE(MakePlaylist(&broken, Library(), {}, messages.reporter));
+    EXPECT_FALSE(MakePlaylist(&empty, Library(), {}, messages.reporter));
+    KeywordBackend keyword; // also passes its own messages on
+    PlaylistRequest polka;
+    polka.prompt = "polka";
+    EXPECT_FALSE(MakePlaylist(&keyword, Library(), polka, messages.reporter));
+    EXPECT_EQ(messages.texts, (Strings{"I working", "E Failed to generate AI playlist", "I working",
+                                       "E AI generated empty playlist", "E No tracks matched the keywords",
+                                       "E Failed to generate AI playlist"}));
+}
+
+TEST(PlaylistMaker, CanBeStopped)
+{
+    Messages messages;
+    FakeBackend backend(Strings{"0"});
+    backend.wait_for_stop = true;
+    std::stop_source stop;
+    std::thread canceler([&]
+                         {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        stop.request_stop(); });
+    EXPECT_FALSE(MakePlaylist(&backend, Library(), {}, messages.reporter, stop.get_token()));
+    canceler.join();
+    EXPECT_EQ(messages.texts, (Strings{"I working"})); // no error
+}
+
+TEST(PlaylistMaker, CreatesBackends)
+{
+    const ScopedEnv claude_key("ANTHROPIC_API_KEY", "test-key"), chatgpt_key("OPENAI_API_KEY", "");
+    Messages messages;
+    BackendOptions options;
+    const auto claude = CreateBackend(options, messages.reporter);
+    ASSERT_TRUE(claude);
+    EXPECT_NE(claude->name().find("haiku"), std::string::npos);
+    options.claude_model = "some-model";
+    EXPECT_EQ(CreateBackend(options, messages.reporter)->name(), "Claude API (some-model)");
+    options.type = "keyword";
+    EXPECT_TRUE(CreateBackend(options, messages.reporter));
+    EXPECT_TRUE(messages.texts.empty());
+
+    for (const char *type : {"chatgpt", "llamacpp", "abacus"})
+    {
+        options.type = type;
+        EXPECT_FALSE(CreateBackend(options, messages.reporter)) << type;
+    }
+    ASSERT_EQ(messages.texts.size(), 3u);
+    EXPECT_TRUE(messages.texts[0].starts_with("E OPENAI_API_KEY environment variable not set"));
+    EXPECT_TRUE(messages.texts[1].starts_with("E --ai-model required"));
+    EXPECT_TRUE(messages.texts[2].starts_with("E Invalid AI backend 'abacus'"));
+}
+
+TEST(PlaylistMaker, ChoosesTheFormatByName)
+{
+    EXPECT_EQ(FormatForFile("a.M3U"), PlaylistFormat::M3U);
+    EXPECT_EQ(FormatForFile("a.m3u8"), PlaylistFormat::M3U);
+    EXPECT_EQ(FormatForFile("m3u"), PlaylistFormat::TEXT);
+}
+
+// With a server on this computer, which needs no network
+TEST(PostJson, AnswersOrEndsWhenStopped)
+{
+    httplib::Server server;
+    std::atomic<bool> let_go{false};
+    std::atomic<int> waiting{0};
+    server.Post("/echo", [](const httplib::Request &request, httplib::Response &response)
+                { response.set_content(request.body, "application/json"); });
+    server.Post("/slow", [&](const httplib::Request &, httplib::Response &)
+                {
+        ++waiting;
+        while (!let_go)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1)); });
+    const int port = server.bind_to_any_port("127.0.0.1");
+    ASSERT_GT(port, 0);
+    std::thread listening([&] { server.listen_after_bind(); });
+    server.wait_until_ready();
+
+    httplib::Client client("127.0.0.1", port);
+    client.set_read_timeout(60, 0);
+    std::stop_source unused;
+    for (const std::stop_token &stop : {std::stop_token(), unused.get_token()})
+    {
+        const auto answer = PostJson(client, "/echo", {}, "[1]", stop);
+        ASSERT_TRUE(answer);
+        EXPECT_EQ(answer->body, "[1]");
+    }
+
+    // Stopped while the server thinks
+    std::stop_source during;
+    std::thread canceler([&]
+                         {
+        while (waiting == 0)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        during.request_stop(); });
+    EXPECT_FALSE(PostJson(client, "/slow", {}, "[]", during.get_token()));
+    canceler.join();
+    EXPECT_FALSE(let_go);
+
+    // Stopped just as the request starts, and before it
+    for (int i = 0; i < 20; ++i)
+    {
+        std::stop_source early;
+        std::thread racer([&] { early.request_stop(); });
+        EXPECT_FALSE(PostJson(client, "/slow", {}, "[]", early.get_token()));
+        racer.join();
+        EXPECT_FALSE(PostJson(client, "/slow", {}, "[]", early.get_token()));
+    }
+
+    let_go = true;
+    // The client can be used again
+    EXPECT_TRUE(PostJson(client, "/echo", {}, "[2]", unused.get_token()));
+    server.stop();
+    listening.join();
+}

@@ -10,11 +10,14 @@
 #define AI_BACKEND_H
 
 #include "metadata.h"
+#include "reporter.h"
 #include "variety.h"
+#include <stop_token>
 #include <string>
 #include <vector>
 #include <optional>
 #include <functional>
+#include <utility>
 
 // Callback for streaming progress: (text_chunk, is_final)
 // When is_final is false, text_chunk contains incremental tokens
@@ -44,6 +47,12 @@ public:
     // Asks for a playlist that keeps to these rules. The result might still not.
     void setVariety(const VarietyRules &rules) { variety_ = rules; }
 
+    // Where to send messages for the user, instead of to stderr
+    void setReporter(Reporter reporter) { reporter_ = std::move(reporter); }
+
+    // Has generate() end early, without a playlist, when another thread requests it
+    void setStopToken(std::stop_token stop) { stop_ = std::move(stop); }
+
     // Backend name for display/logging
     virtual std::string name() const = 0;
 
@@ -54,6 +63,8 @@ public:
 protected:
     size_t track_count_ = 0; // 0 if the backend decides
     VarietyRules variety_;
+    Reporter reporter_;
+    std::stop_token stop_;
 };
 
 #endif // AI_BACKEND_H

@@ -10,6 +10,7 @@
 #define AI_PROMPT_BUILDER_H
 
 #include "metadata.h"
+#include "reporter.h"
 #include "variety.h"
 #include <string>
 #include <vector>
@@ -73,7 +74,8 @@ public:
     // Returns vector of string indices for consistency with existing API
     static std::vector<std::string> parseJsonResponse(
         const std::string &response_text,
-        const std::vector<size_t> &sampled_indices);
+        const std::vector<size_t> &sampled_indices,
+        const Reporter &reporter = Reporter());
 };
 
 #endif // AI_PROMPT_BUILDER_H

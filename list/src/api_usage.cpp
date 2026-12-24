@@ -13,7 +13,6 @@
 #include <array>
 #include <cctype>
 #include <iomanip>
-#include <iostream>
 #include <sstream>
 #include <string_view>
 #include <utility>
@@ -199,12 +198,12 @@ std::string UsageMeter::summary() const
     return out.str();
 }
 
-void UsageMeter::report() const
+void UsageMeter::report(const Reporter &reporter) const
 {
     const std::string text = summary();
     if (!text.empty())
     {
         spdlog::info("{}", text);
-        std::cerr << text << std::endl;
+        reporter.info(text);
     }
 }
