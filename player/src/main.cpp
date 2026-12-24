@@ -10,6 +10,7 @@
 #include "metadata.h"
 #include "playlist.h"
 #include "playback.h"
+#include "session.h"
 #include "terminal.h"
 #include "text_util.h"
 
@@ -350,6 +351,7 @@ static int Run(int argc, char *argv[])
         ("f,file", "Play a single audio file", cxxopts::value<std::string>())
         ("stdin", "Read playlist from stdin")
         ("r,repeat", "Repeat playlist")
+        ("resume", "Continue where either player last quit")
         ("no-interactive", "Disable interactive controls (auto-play only)")
         ("verbose", "Display status and debug information")
         ("version", "Print the version")
@@ -390,9 +392,10 @@ static int Run(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
-    const RepeatMode repeat = result.contains("repeat") ? RepeatMode::All : RepeatMode::Off;
+    RepeatMode repeat = result.contains("repeat") ? RepeatMode::All : RepeatMode::Off;
     const bool stdin_mode = result.contains("stdin");
     const bool file_mode = result.contains("file");
+    const bool resume = result.contains("resume");
     const bool interactive = !result.contains("no-interactive");
     const bool verbose = result.contains("verbose");
 
@@ -403,12 +406,19 @@ static int Run(int argc, char *argv[])
         std::cerr << "Error: Give only one of a playlist file, --stdin or --file" << std::endl;
         return EXIT_FAILURE;
     }
+    if (resume && file_mode)
+    {
+        std::cerr << "Error: --resume continues a playlist, so it can't be used with --file" << std::endl;
+        return EXIT_FAILURE;
+    }
 
     // Initialize logger
     InitializeLogger(verbose);
 
     // Load playlist
     std::optional<Playlist> playlist_opt;
+    std::string source;             // the playlist file, for the saved session
+    std::optional<Session> session; // to go on with
 
     if (stdin_mode)
     {
@@ -449,6 +459,7 @@ static int Run(int argc, char *argv[])
         // Playlist file mode
         std::string playlist_file = result["playlist"].as<std::string>();
         playlist_opt = Playlist::fromFile(playlist_file);
+        source = std::filesystem::absolute(playlist_file).lexically_normal().string();
         if (!playlist_opt)
         {
             std::cerr << "Error: Failed to load playlist from file: " << SafeText(playlist_file) << std::endl;
@@ -457,9 +468,21 @@ static int Run(int argc, char *argv[])
     }
     else
     {
-        std::cerr << "Error: Please specify a playlist file, --stdin, or --file" << std::endl;
-        std::cout << options.help() << std::endl;
-        return EXIT_FAILURE;
+        session = ChooseSession(resume, /*may_ask=*/interactive);
+        if (!session)
+        {
+            if (!resume)
+            {
+                std::cout << options.help() << std::endl;
+            }
+            return EXIT_FAILURE;
+        }
+        source = session->source;
+        playlist_opt = Playlist::fromPaths(session->paths);
+        if (!playlist_opt)
+        {
+            return EXIT_FAILURE;
+        }
     }
 
     Playlist playlist = *playlist_opt;
@@ -473,22 +496,46 @@ static int Run(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
+    // Go to where the session was, if it is of this playlist
+    if (resume && !session)
+    {
+        session = LoadSession();
+    }
+    if (session && !MatchSession(*session, source, playlist))
+    {
+        session.reset();
+    }
+    const size_t resume_index = playlist.currentIndex();
+
     AudioPlayer player;
 
     // Setup signal handlers
     atexit(Cleanup);
     signal(SIGINT, SignalHandler);
     signal(SIGTERM, SignalHandler);
+    signal(SIGHUP, SignalHandler); // The terminal was closed
 
     // Load the first track that can be played
     size_t skipped_at_start = 0;
-    if (!LoadFirstPlayable(player, playlist, false, &skipped_at_start))
+    if (!LoadFirstPlayable(player, playlist, session.has_value(), &skipped_at_start))
     {
         std::cerr << "Error: None of the tracks could be loaded (details in ~/.cache/vibe-player/vibe-player.log)"
                   << std::endl;
         return EXIT_FAILURE;
     }
     ReportSkipped(skipped_at_start);
+    if (session)
+    {
+        if (playlist.currentIndex() == resume_index)
+        {
+            player.seek(session->position_ms);
+        }
+        // There is no key here to stop repeating one track, so that is left out
+        if (session->repeat == RepeatMode::All)
+        {
+            repeat = RepeatMode::All;
+        }
+    }
 
     std::cout << "\nVibe Player - " << playlist.size() << " track(s)";
     if (interactive)
@@ -504,6 +551,8 @@ static int Run(int argc, char *argv[])
 
     // Main event loop
     bool running = true;
+    bool ended = false; // the playlist has been played to its end
+    size_t saved_index = playlist.currentIndex();
 
     if (interactive)
     {
@@ -533,10 +582,31 @@ static int Run(int argc, char *argv[])
         {
             // Playlist has ended, exit
             running = false;
+            ended = true;
+        }
+        else if (!file_mode && playlist.currentIndex() != saved_index)
+        {
+            // Also save at each new track, in case the player can't at the end
+            saved_index = playlist.currentIndex();
+            SaveSession(CurrentSession(source, playlist, player, repeat));
         }
 
         // Sleep briefly to avoid busy waiting
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+
+    // Remember where to go on next time. A single file leaves the last playlist's
+    // session alone.
+    if (!file_mode)
+    {
+        if (ended)
+        {
+            ClearSession();
+        }
+        else
+        {
+            SaveSession(CurrentSession(source, playlist, player, repeat));
+        }
     }
     std::cout << std::endl;
 

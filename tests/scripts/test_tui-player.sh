@@ -19,7 +19,7 @@ make_tracks() {
 test_help_lists_every_option() {
     run "$TUI_PLAYER" --help
     expect_rc 0
-    for option in --file --stdin --repeat --lyrics --lyrics-layout --blitter --verbose --version --help; do
+    for option in --file --stdin --repeat --resume --lyrics --lyrics-layout --blitter --verbose --version --help; do
         expect_out_has "$option"
     done
     expect_out_lacks "--no-interactive"
@@ -198,6 +198,39 @@ test_shuffle_and_repeat_keys() {
     grep -aq "Repeat all" <<<"$OUT" || fail "--repeat is not shown"
     on_terminal zz list.txt
     ! grep -aq "Shuffle" <<<"$OUT" || fail "shuffle still on after a second press"
+}
+
+test_resumes_where_it_quit() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    local i
+    for i in One Two Three; do
+        wav "m/$i.wav" 30000 "TITLE=$i"
+        echo "m/$i.wav"
+    done >trip.txt
+    on_terminal nzrrfq trip.txt
+    expect_rc 0
+    local session="$HOME/.local/state/vibe-player/session"
+    grep -qx "index 1" "$session" || fail "the track was not saved"
+    on_terminal x --resume
+    expect_rc 0
+    grep -aqE "00:1[0-9]" <<<"$OUT" || fail "did not go on at the same position"
+    grep -aq "Track 2 of 3  |  Shuffle  |  Repeat one" <<<"$OUT" || fail "track, shuffle or repeat not restored"
+    # The other player goes on from the same place
+    run "$VIBE_PLAYER"
+    expect_err_has "or --resume to continue trip.txt, track 2 of 3 at 0:1"
+}
+
+test_session_is_saved_when_stopped_by_a_signal() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    wav m/one.wav 30000 TITLE=One
+    echo m/one.wav >trip.txt
+    local signal session="$HOME/.local/state/vibe-player/session"
+    for signal in HUP TERM INT; do
+        rm -f "$session"
+        END_SIGNAL=$signal on_terminal x trip.txt
+        expect_rc 0
+        grep -q "^position [1-9]" "$session" || fail "not saved after SIG$signal"
+    done
 }
 
 test_logs_only_problems_by_default() {

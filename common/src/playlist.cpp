@@ -455,6 +455,26 @@ void Playlist::setShuffle(bool shuffle)
     position_ = 0;
 }
 
+void Playlist::setPlayOrder(const std::vector<size_t> &order)
+{
+    std::vector<size_t> sorted = order;
+    std::ranges::sort(sorted);
+    for (size_t i = 0; i < sorted.size(); ++i)
+    {
+        if (sorted[i] != i)
+        {
+            return;
+        }
+    }
+    if (!order.empty() && order.size() != size())
+    {
+        return;
+    }
+    const size_t current = currentIndex();
+    order_ = order;
+    setIndex(current);
+}
+
 void Playlist::bringForward(size_t index)
 {
     if (order_.empty() || index >= size() || index == currentIndex())

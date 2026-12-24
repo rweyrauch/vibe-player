@@ -10,6 +10,7 @@
 #include "metadata.h"
 #include "playlist.h"
 #include "playback.h"
+#include "session.h"
 #include "log_tail.h"
 #include "lyrics.h"
 #include "track_info.h"
@@ -1993,6 +1994,7 @@ static int Run(int argc, char *argv[])
         ("f,file", "Play a single audio file", cxxopts::value<std::string>())
         ("stdin", "Read playlist from stdin")
         ("r,repeat", "Repeat playlist")
+        ("resume", "Continue where either player last quit")
         ("lyrics", "Show the lyrics panel at startup")
         ("lyrics-layout", "Lyrics beside the album art (space permitting) or over it (beside|over)",
          cxxopts::value<std::string>()->default_value("beside"))
@@ -2040,6 +2042,7 @@ static int Run(int argc, char *argv[])
     RepeatMode repeat = result.contains("repeat") ? RepeatMode::All : RepeatMode::Off;
     const bool stdin_mode = result.contains("stdin");
     const bool file_mode = result.contains("file");
+    const bool resume = result.contains("resume");
     const bool verbose = result.contains("verbose");
     const bool lyrics_at_start = result.contains("lyrics");
 
@@ -2048,6 +2051,11 @@ static int Run(int argc, char *argv[])
     if ((stdin_mode ? 1 : 0) + (file_mode ? 1 : 0) + (result.contains("playlist") ? 1 : 0) > 1)
     {
         std::cerr << "Error: Give only one of a playlist file, --stdin or --file" << std::endl;
+        return EXIT_FAILURE;
+    }
+    if (resume && file_mode)
+    {
+        std::cerr << "Error: --resume continues a playlist, so it can't be used with --file" << std::endl;
         return EXIT_FAILURE;
     }
 
@@ -2081,6 +2089,8 @@ static int Run(int argc, char *argv[])
 
     // Load playlist
     std::optional<Playlist> playlist_opt;
+    std::string source;             // the playlist file, for the saved session
+    std::optional<Session> session; // to go on with
 
     if (stdin_mode)
     {
@@ -2118,6 +2128,7 @@ static int Run(int argc, char *argv[])
         // Playlist file mode
         std::string playlist_file = result["playlist"].as<std::string>();
         playlist_opt = Playlist::fromFile(playlist_file);
+        source = std::filesystem::absolute(playlist_file).lexically_normal().string();
         if (!playlist_opt)
         {
             std::cerr << "Error: Failed to load playlist from file: " << SafeText(playlist_file) << std::endl;
@@ -2126,9 +2137,21 @@ static int Run(int argc, char *argv[])
     }
     else
     {
-        std::cerr << "Error: Please specify a playlist file, --stdin, or --file" << std::endl;
-        std::cout << options.help() << std::endl;
-        return EXIT_FAILURE;
+        session = ChooseSession(resume, /*may_ask=*/true);
+        if (!session)
+        {
+            if (!resume)
+            {
+                std::cout << options.help() << std::endl;
+            }
+            return EXIT_FAILURE;
+        }
+        source = session->source;
+        playlist_opt = Playlist::fromPaths(session->paths);
+        if (!playlist_opt)
+        {
+            return EXIT_FAILURE;
+        }
     }
 
     Playlist playlist = *playlist_opt;
@@ -2142,19 +2165,43 @@ static int Run(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
+    // Go to where the session was, if it is of this playlist
+    if (resume && !session)
+    {
+        session = LoadSession();
+    }
+    if (session && !MatchSession(*session, source, playlist))
+    {
+        session.reset();
+    }
+    const size_t resume_index = playlist.currentIndex();
+
     AudioPlayer player;
 
     // Setup signal handlers
     atexit(Cleanup);
     signal(SIGINT, SignalHandler);
     signal(SIGTERM, SignalHandler);
+    signal(SIGHUP, SignalHandler); // The terminal was closed
 
     // Load the first track that can be played
-    if (!LoadFirstPlayable(player, playlist, false))
+    if (!LoadFirstPlayable(player, playlist, session.has_value()))
     {
         std::cerr << "Error: None of the tracks could be loaded (details in ~/.cache/tui-player/tui-player.log)"
                   << std::endl;
         return EXIT_FAILURE;
+    }
+
+    if (session)
+    {
+        if (playlist.currentIndex() == resume_index)
+        {
+            player.seek(session->position_ms);
+        }
+        if (!result.contains("repeat"))
+        {
+            repeat = session->repeat;
+        }
     }
 
     // Clear screen before starting TUI
@@ -2169,6 +2216,12 @@ static int Run(int argc, char *argv[])
         std::cerr << "Error: Failed to initialize notcurses" << std::endl;
         return EXIT_FAILURE;
     }
+
+    // notcurses has put its own handlers in place, which end the program at once.
+    // Keep them for crashes, but quit normally on these, to save the session.
+    signal(SIGINT, SignalHandler);
+    signal(SIGTERM, SignalHandler);
+    signal(SIGHUP, SignalHandler);
 
     // The terminal's graphics support is only known once notcurses has started
     const ncblitter_e selected_blitter = ResolveBlitter(nc, *parsed_blitter);
@@ -2330,6 +2383,8 @@ static int Run(int argc, char *argv[])
 
     // Main event loop
     bool running = true;
+    bool ended = false; // the playlist has been played to its end
+    size_t saved_index = playlist.currentIndex();
     bool show_help = false;
 
     // Song info pop-up, and its contents once read for the current track
@@ -2552,6 +2607,27 @@ static int Run(int argc, char *argv[])
         {
             // Playlist has ended, exit
             running = false;
+            ended = true;
+        }
+        else if (!file_mode && playlist.currentIndex() != saved_index)
+        {
+            // Also save at each new track, in case the player can't at the end
+            saved_index = playlist.currentIndex();
+            SaveSession(CurrentSession(source, playlist, player, repeat));
+        }
+    }
+
+    // Remember where to go on next time. A single file leaves the last playlist's
+    // session alone.
+    if (!file_mode)
+    {
+        if (ended)
+        {
+            ClearSession();
+        }
+        else
+        {
+            SaveSession(CurrentSession(source, playlist, player, repeat));
         }
     }
 

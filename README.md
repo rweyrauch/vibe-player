@@ -37,6 +37,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 - Plays playlists from a file or stdin, or a single audio file
 - Keyboard controls: play, pause, seek, volume, next track
 - Repeat mode
+- Resumes where you left off, also in the other player
 - Gapless playback: tracks with the same sample rate and number of channels follow each other without a pause, for live and continuous albums
 - One-line status display with track metadata
 - Formats: WAV, MP3, FLAC, OGG
@@ -48,6 +49,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 - Shows album art embedded in MP3, FLAC, Ogg Vorbis and M4A files
 - Shows lyrics in time with the song, from `.lrc` files or the file's tags (see [Lyrics](#lyrics))
 - Shows title, artist, album, playback state, a progress bar, volume and track number
+- Resumes where you left off, also in the other player
 - Shuffles with `z`, and repeats the playlist or one track with `r`
 - Pops up more about the song with `i`, including its full file name
 - Follows its own log on screen with `t`
@@ -213,12 +215,25 @@ Options:
 | `--stdin` | Read the playlist from stdin | Both |
 | `--file <path>` | Play a single audio file | Both |
 | `--repeat` | Restart the playlist when it ends | Both |
+| `--resume` | Continue where either player last quit (see [Resuming](#resuming)) | Both |
 | `--verbose` | Log everything, not only warnings and errors | Both |
 | `--version` | Print the version | Both |
 | `--no-interactive` | Play without keyboard controls | vibe-player |
 | `--lyrics` | Show the lyrics at startup | tui-player |
 | `--lyrics-layout beside\|over` | Put the lyrics beside the album art (the default, when there is room) or over it | tui-player |
 | `--blitter <type>` | How to draw the album art: `default`, `ascii`, `half`, `quad`, `sextant`, `braille` or `pixel` (needs a terminal with Sixel or Kitty graphics). The default is `pixel` in terminals with Kitty graphics, such as kitty, and `half` in others | tui-player |
+
+### Resuming
+
+Both players remember the playlist, track and position when you quit, and also whether shuffle and repeat were on. Either player can go on from there:
+
+```bash
+./tui-player                       # asks whether to continue
+./tui-player --resume              # continues without asking
+./tui-player --resume trip.m3u     # continues if trip.m3u was playing last, otherwise starts it
+```
+
+Only the last playlist is remembered, in `~/.local/state/vibe-player/session`. It is forgotten once the playlist has played to its end. Files played with `--file` aren't remembered, and leave the last playlist's place alone.
 
 tui-player looks best in a terminal of at least 80 × 24 with 256-color or true-color and good Unicode support.
 

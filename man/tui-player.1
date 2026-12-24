@@ -8,6 +8,11 @@ tui-player \- play music playlists with album art and lyrics in the terminal
 .br
 .B tui-player
 .RI [ options ]
+.B \-\-resume
+.RI [ playlist ]
+.br
+.B tui-player
+.RI [ options ]
 .B \-\-stdin
 .br
 .B tui-player
@@ -67,6 +72,18 @@ Start the playlist again when it ends.
 The
 .B r
 key changes this while playing.
+.TP
+.B \-\-resume
+Continue where either player last quit: the same playlist, track, position,
+shuffled order and repeat.
+With a playlist, continue only if it is the one that was playing, and otherwise
+start at its beginning.
+Without
+.B \-\-resume
+and without a playlist, the player asks whether to continue.
+Files played with
+.B \-\-file
+are not remembered.
 .TP
 .B \-\-lyrics
 Show the lyrics at startup.
@@ -172,6 +189,10 @@ Close the log, the help or the song info, then the playlist or the lyrics.
 .B q
 Quit.
 .SH FILES
+.TP
+.I ~/.local/state/vibe-player/session
+What was playing when a player last quit.
+It is removed once the playlist has played to its end.
 .TP
 .I ~/.cache/tui-player/tui-player.log
 The log.

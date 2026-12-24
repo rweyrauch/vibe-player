@@ -8,6 +8,11 @@ vibe-player \- play music playlists in the terminal
 .br
 .B vibe-player
 .RI [ options ]
+.B \-\-resume
+.RI [ playlist ]
+.br
+.B vibe-player
+.RI [ options ]
 .B \-\-stdin
 .br
 .B vibe-player
@@ -43,6 +48,21 @@ The keyboard controls still work, because keys are read from the terminal.
 .TP
 .BR \-r ", " \-\-repeat
 Start the playlist again when it ends.
+.TP
+.B \-\-resume
+Continue where either player last quit: the same playlist, track, position,
+shuffled order and repeat.
+Repeating one track, which only
+.BR tui-player (1)
+can do, is not carried over.
+With a playlist, continue only if it is the one that was playing, and otherwise
+start at its beginning.
+Without
+.B \-\-resume
+and without a playlist, the player asks whether to continue.
+Files played with
+.B \-\-file
+are not remembered.
 .TP
 .B \-\-no\-interactive
 Play the playlist without keyboard controls.
@@ -87,6 +107,10 @@ Print the list of keys.
 .BR q " or " Ctrl+C
 Quit.
 .SH FILES
+.TP
+.I ~/.local/state/vibe-player/session
+What was playing when a player last quit.
+It is removed once the playlist has played to its end.
 .TP
 .I ~/.cache/vibe-player/vibe-player.log
 The log.

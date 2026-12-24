@@ -54,7 +54,7 @@ have_script() {
 test_help_lists_every_option() {
     run "$VIBE_PLAYER" --help
     expect_rc 0
-    for option in --file --stdin --repeat --no-interactive --verbose --version --help; do
+    for option in --file --stdin --repeat --resume --no-interactive --verbose --version --help; do
         expect_out_has "$option"
     done
 }
@@ -174,6 +174,87 @@ test_rejects_conflicting_sources() {
     expect_rc 1
     run "$VIBE_PLAYER" --stdin --file m/one.wav
     expect_rc 1
+}
+
+SESSION=.local/state/vibe-player/session
+
+# Plays the second of two 30-second tracks for a moment and quits
+leave_a_session() {
+    wav m/one.wav 30000 TITLE=One
+    wav m/two.wav 30000 TITLE=Two
+    printf '%s\n' m/one.wav m/two.wav >trip.txt
+    on_terminal n f q -- trip.txt
+    expect_rc 0
+}
+
+test_resumes_where_it_quit() {
+    have_script || { echo "    (skipped: no script command)"; return; }
+    leave_a_session
+    grep -qx "index 1" "$HOME/$SESSION" || fail "the track was not saved"
+
+    # Without --resume it is only mentioned
+    run "$VIBE_PLAYER"
+    expect_rc 1
+    expect_err_has "or --resume to continue trip.txt, track 2 of 2 at 0:1"
+
+    # From another folder, and without naming the playlist
+    mkdir -p elsewhere
+    (cd elsewhere && on_terminal q -- --resume; printf '%s' "$OUT" >"$WORK/resumed")
+    grep -aqE "Two.*00:1[0-9]" "$WORK/resumed" || fail "did not go on in the second track"
+    on_terminal q -- --resume trip.txt
+    grep -aqE "Two.*00:1[0-9]" <<<"$OUT" || fail "did not go on in the named playlist"
+}
+
+test_asks_before_resuming() {
+    have_script || { echo "    (skipped: no script command)"; return; }
+    leave_a_session
+    on_terminal $'\n' pause q --
+    expect_rc 0
+    grep -aq "Continue trip.txt, track 2 of 2" <<<"$OUT" || fail "did not ask"
+    grep -aqE "Two.*00:1[0-9]" <<<"$OUT" || fail "did not go on after yes"
+    on_terminal $'n\n' --
+    ! grep -aq "Playing" <<<"$OUT" || fail "played after no"
+    [[ -f "$HOME/$SESSION" ]] || fail "saying no should keep the session"
+}
+
+test_other_playlists_start_at_the_beginning() {
+    have_script || { echo "    (skipped: no script command)"; return; }
+    leave_a_session
+    wav m/three.wav 30000 TITLE=Three
+    echo m/three.wav >other.txt
+    on_terminal q -- --resume other.txt
+    grep -aqE "Three.*00:00" <<<"$OUT" || fail "did not start at the beginning"
+}
+
+test_session_is_kept_and_cleared() {
+    have_script || { echo "    (skipped: no script command)"; return; }
+    leave_a_session
+    cp "$HOME/$SESSION" before
+    on_terminal q -- --file m/one.wav
+    cmp -s before "$HOME/$SESSION" || fail "--file changed the session"
+
+    make_tracks
+    run "$VIBE_PLAYER" --no-interactive list.txt
+    expect_rc 0
+    [[ ! -e "$HOME/$SESSION" ]] || fail "still there after playing to the end"
+    run "$VIBE_PLAYER" --resume
+    expect_rc 1
+    expect_err_has "There is nothing to resume"
+    run "$VIBE_PLAYER" --resume --file m/one.wav
+    expect_rc 1
+    expect_err_has "can't be used with --file"
+}
+
+test_session_is_saved_when_stopped_by_a_signal() {
+    wav m/one.wav 30000 TITLE=One
+    echo m/one.wav >trip.txt
+    local signal
+    for signal in HUP TERM INT; do
+        rm -f "$HOME/$SESSION"
+        # --foreground: the signal goes to the player only
+        timeout --foreground -s "$signal" 1.5 "$VIBE_PLAYER" --no-interactive trip.txt >/dev/null 2>&1 </dev/null
+        grep -q "^position [1-9]" "$HOME/$SESSION" || fail "not saved after SIG$signal"
+    done
 }
 
 test_needs_something_to_play() {
