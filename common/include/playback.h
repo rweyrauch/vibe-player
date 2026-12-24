@@ -30,10 +30,11 @@ bool LoadFirstPlayable(AudioPlayer &player, Playlist &playlist, bool wrap, size_
 // Returns true if the track changed.
 bool JumpToTrack(AudioPlayer &player, Playlist &playlist, size_t index, int step, size_t *skipped = nullptr);
 
-// Once the current track has played to its end, starts the next track that can
-// be loaded (after the last track, the first when repeat is set). Returns true
-// when there is nothing left to play; returns false without doing anything if
-// the track hasn't ended.
+// Call this often while playing. Moves on to the next track that can be loaded
+// once the current one has played to its end (after the last track, the first
+// when repeat is set). Tracks with the same audio format follow each other
+// without a gap: the player goes on by itself, and this updates the playlist.
+// Returns true when there is nothing left to play.
 bool AdvanceIfFinished(AudioPlayer &player, Playlist &playlist, bool repeat, size_t *skipped = nullptr);
 
 #endif // PLAYBACK_H

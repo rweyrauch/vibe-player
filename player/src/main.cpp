@@ -319,14 +319,12 @@ bool HandleCommand(int ch,
 // Returns true when there is nothing left to play.
 bool CheckAutoAdvance(AudioPlayer &player, Playlist &playlist, bool repeat)
 {
-    if (!player.hasFinished())
-    {
-        return false;
-    }
+    const bool finished = player.hasFinished();
+    const size_t index = playlist.currentIndex();
     size_t skipped = 0;
     const bool done = AdvanceIfFinished(player, playlist, repeat, &skipped);
     ReportSkipped(skipped);
-    if (!done)
+    if (!done && (finished || playlist.currentIndex() != index))
     {
         std::cout << "\n";
     }

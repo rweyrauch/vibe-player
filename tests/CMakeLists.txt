@@ -25,6 +25,7 @@ add_executable(vibe-player-tests
     unit/test_library_tools.cpp
     unit/test_keyword_backend.cpp
     unit/test_playback.cpp
+    unit/test_track_stream.cpp
     unit/test_support.cpp
 )
 target_link_libraries(vibe-player-tests
@@ -35,7 +36,9 @@ target_link_libraries(vibe-player-tests
 )
 # The unit tests make media files with the same code as make-test-media
 target_include_directories(vibe-player-tests PRIVATE tools unit ${TAGLIB_RIFF_INCLUDES})
-target_compile_definitions(vibe-player-tests PRIVATE MAKE_TEST_MEDIA_NO_MAIN)
+target_compile_definitions(vibe-player-tests PRIVATE
+    MAKE_TEST_MEDIA_NO_MAIN
+    TEST_MEDIA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/media")
 target_sources(vibe-player-tests PRIVATE tools/make_test_media.cpp)
 # In the sanitizer build, ignore leaks in audio libraries miniaudio loads and
 # unloads at run time (see lsan.supp)

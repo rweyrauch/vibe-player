@@ -19,6 +19,10 @@ match the version in `CMakeLists.txt`.
   the folder it is in, its place on the album, year, genre, composer, audio
   format and size.
 - `t` in tui-player shows the end of its log and follows it as it grows.
+- Gapless playback in vibe-player and tui-player, for live and continuous
+  albums. Tracks follow each other without a pause when they have the same sample
+  rate and number of channels. The silence that MP3 encoders add at both ends of
+  a track is left out, also for files that don't say how much there is.
 
 ### Changed
 

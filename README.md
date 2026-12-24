@@ -37,6 +37,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 - Plays playlists from a file or stdin, or a single audio file
 - Keyboard controls: play, pause, seek, volume, next track
 - Repeat mode
+- Gapless playback: tracks with the same sample rate and number of channels follow each other without a pause, for live and continuous albums
 - One-line status display with track metadata
 - Formats: WAV, MP3, FLAC, OGG
 

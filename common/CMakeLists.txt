@@ -1,6 +1,7 @@
 # Common library (shared code)
 add_library(vibe-player-common STATIC
     src/player.cpp
+    src/track_stream.cpp
     src/metadata.cpp
     src/metadata_cache.cpp
     src/playlist.cpp
