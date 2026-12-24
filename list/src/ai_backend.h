@@ -47,6 +47,13 @@ public:
     // Asks for a playlist that keeps to these rules. The result might still not.
     void setVariety(const VarietyRules &rules) { variety_ = rules; }
 
+    // Has generate() change this playlist as the prompt asks, instead of making a new
+    // one. These are places in the library it gets, in play order; none for a new one.
+    void setCurrentPlaylist(std::vector<size_t> tracks) { current_ = std::move(tracks); }
+
+    // Whether it understands a prompt that says what to change
+    virtual bool canRefine() const { return true; }
+
     // Where to send messages for the user, instead of to stderr
     void setReporter(Reporter reporter) { reporter_ = std::move(reporter); }
 
@@ -63,6 +70,7 @@ public:
 protected:
     size_t track_count_ = 0; // 0 if the backend decides
     VarietyRules variety_;
+    std::vector<size_t> current_; // the playlist to change; empty for a new one
     Reporter reporter_;
     std::stop_token stop_;
 };

@@ -6,6 +6,7 @@ vibe-player (1.2.0) unstable; urgency=medium
   * Pick tracks by genre, artist and year in vibe-playlist, without AI.
   * Limit the tracks per artist in vibe-playlist with --max-per-artist, and keep
     them apart with --spread-artists.
+  * Change an existing playlist with AI in vibe-playlist, with --refine.
 
  -- Rick Weyrauch <rpweyrauch@gmail.com>  Thu, 24 Dec 2026 12:00:00 -0500
 

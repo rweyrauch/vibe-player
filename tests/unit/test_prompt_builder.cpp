@@ -171,6 +171,53 @@ TEST(ToolSearch, UserMessageDescribesTheSongToFindMoreLike)
     EXPECT_NE(both.find("<request>\nbut slower\n"), std::string::npos);
 }
 
+TEST(ToolSearch, RefineMessageHasThePlaylistInOrder)
+{
+    auto lib = Library(10);
+    lib[7].title = "Two\nlines";
+    const std::string msg = AIPromptBuilder::toolSearchRefineMessage("but slower", lib, {7, 2});
+    EXPECT_NE(msg.find("<playlist>\n{\"artist\":\"Filler Band\",\"index\":7,\"title\":\"Two\\nlines\"}\n"
+                       "{\"artist\":\"Filler Band\",\"index\":2,\"title\":\"Track 2\"}\n</playlist>"),
+              std::string::npos)
+        << msg;
+    EXPECT_NE(msg.find("<request>\nbut slower\n</request>"), std::string::npos);
+    EXPECT_NE(msg.find("about as long as it is now"), std::string::npos);
+    const std::string with_length = AIPromptBuilder::toolSearchRefineMessage("but slower", lib, {7, 2}, 5, {2, false});
+    EXPECT_NE(with_length.find("Choose 5 tracks"), std::string::npos);
+    EXPECT_NE(with_length.find("at most 2 tracks by the same artist"), std::string::npos);
+    EXPECT_EQ(with_length.find("about as long as it is now"), std::string::npos);
+}
+
+TEST(BuildPrompt, RefiningShowsTheWholePlaylistAndTracksLikeIt)
+{
+    auto lib = Library(200);
+    lib[190].genre = lib[5].genre = "Jazz";
+    lib[190].artist = "Miles Davis";
+    lib[5].artist = "Bill Evans";
+    PromptConfig config;
+    config.max_tracks_in_prompt = 3;
+    config.current = {190, 20, 21, 22, 10};
+    std::vector<size_t> sampled;
+    const std::string prompt = AIPromptBuilder::buildPrompt("but slower", lib, sampled, config);
+    ASSERT_EQ(sampled.size(), 8u); // The playlist, and three others
+    for (const size_t index : config.current)
+        EXPECT_TRUE(std::ranges::count(sampled, index)) << index;
+    EXPECT_NE(prompt.find("but slower"), std::string::npos);
+
+    // The playlist is given in play order, by the numbers in the list
+    std::string numbers = "in this order: ";
+    for (const size_t index : config.current)
+        numbers += (index == 190 ? "" : ", ") + std::to_string(std::ranges::find(sampled, index) - sampled.begin() + 1);
+    EXPECT_NE(prompt.find(numbers + "\n"), std::string::npos) << prompt;
+
+    // With room for them, tracks like those in the playlist come before the others
+    config.max_tracks_in_prompt = 20;
+    config.current = {190};
+    AIPromptBuilder::buildPrompt("but slower", lib, sampled, config);
+    EXPECT_EQ(sampled.size(), 21u);
+    EXPECT_TRUE(std::ranges::count(sampled, 5u));
+}
+
 TEST(BuildPrompt, LargeLibrariesShowTracksLikeTheSong)
 {
     auto lib = Library(200);

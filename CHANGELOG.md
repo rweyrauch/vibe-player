@@ -23,6 +23,8 @@ match the version in `CMakeLists.txt`.
   chooses from.
 - `--max-per-artist` in vibe-playlist limits the tracks by one artist, and
   `--spread-artists` avoids two in a row, whatever chose the tracks.
+- `--refine` in vibe-playlist changes a playlist you already have as `--prompt`
+  says, such as "but slower". It works with Claude, ChatGPT and llama.cpp.
 
 ## [1.1.0] - 2026-12-23
 

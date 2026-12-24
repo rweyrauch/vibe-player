@@ -27,6 +27,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 
 - Builds playlists from a directory, a single file, or a text prompt
 - Finds more songs like one you give it
+- Changes a playlist you already have, as you ask
 - Picks tracks by genre, artist and year, without AI
 - AI backends: Claude, ChatGPT, llama.cpp (local), or plain keyword matching
 - The Claude and ChatGPT backends search the whole library using tool calls; llama.cpp is shown 50 tracks, chosen to match words in the prompt
@@ -189,6 +190,9 @@ Playlist from a directory:
 ./vibe-playlist --library ~/Music --like song.mp3
 ./vibe-playlist --library ~/Music --like song.mp3 --prompt "but slower"
 
+# Change a playlist you already have
+./vibe-playlist --library ~/Music --refine old.m3u --prompt "but slower" --save new.m3u
+
 # By genre, artist or year, without AI
 ./vibe-playlist --library ~/Music --genre rock --year 1980-1989 --shuffle
 
@@ -210,6 +214,7 @@ Options:
 | `--library <path>` | Music library to search (required with `--prompt` and `--like`; also for the [filters](#filters)) |
 | `--prompt <text>` | Describe the playlist you want |
 | `--like <file>` | Find more songs like this one. Add `--prompt` to say what should be different |
+| `--refine <playlist>` | Change this playlist as `--prompt` says (see [Refining](#refining-a-playlist)) |
 | `--ai-backend <type>` | `claude`, `chatgpt`, `llamacpp` or `keyword` (default: `claude`) |
 | `--claude-model <model>` | `fast`, `balanced`, `best` or a full model ID (default: `fast`) |
 | `--chatgpt-model <model>` | `fast`, `balanced`, `best` or a full model ID (default: `fast`) |
@@ -228,6 +233,21 @@ Options:
 | `--force-scan` | Rescan metadata, ignoring the cache |
 | `--verbose` | Log everything, not only warnings and errors |
 | `--version` | Print the version |
+
+#### Refining a playlist
+
+`--refine` starts from a playlist file instead of from nothing. The AI gets its tracks and your `--prompt`, keeps what still fits, and replaces the rest from your library:
+
+```bash
+./vibe-playlist --library ~/Music --refine party.m3u --prompt "less disco, and end quietly" --save party2.m3u
+./vibe-playlist --library ~/Music --refine party2.m3u --prompt "make it longer" --duration 2h --save party3.m3u
+```
+
+vibe-playlist then says how many tracks were kept, removed and added. The playlist you give isn't changed, unless you save to the same file with `--save`. Don't redirect the output to that file with `>`: the shell empties it before vibe-playlist can read it.
+
+- It works with `claude`, `chatgpt` and `llamacpp`. The `keyword` backend can't tell what a change means.
+- The playlist can have up to 500 tracks. Tracks in it don't have to be in the library. Files that can't be read are left out, with a warning.
+- The length and variety options work as usual. The filters also apply to the tracks already in the playlist. Without `--tracks` or `--duration`, the AI is asked to keep it about as long as it was.
 
 #### Filters
 
@@ -460,7 +480,7 @@ The Claude and ChatGPT backends give the model search tools (by artist, genre, a
 | - | ------ | ------- | --------- | ------- |
 | Setup | `ANTHROPIC_API_KEY` | `OPENAI_API_KEY` | A GGUF model file (1-5 GB) | None |
 | Runs offline | No | No | Yes | Yes |
-| Library coverage | Whole library | Whole library | 50 tracks per request | Whole library |
+| Library coverage | Whole library | Whole library | 50 tracks per request, and the playlist to refine | Whole library |
 | Cost | API usage | API usage | Free | Free |
 
 The `keyword` backend matches words in the prompt against track metadata, without any model. It also understands decades, such as "80s" and "1980s".

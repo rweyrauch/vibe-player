@@ -17,6 +17,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <filesystem>
 #include <set>
 #include <string>
 #include <thread>
@@ -61,10 +62,12 @@ class FakeBackend : public AIBackend
 public:
     explicit FakeBackend(std::optional<Strings> answer) : answer_(std::move(answer)) {}
 
-    std::optional<Strings> generate(const std::string & /*prompt*/, const std::vector<TrackMetadata> & /*library*/,
+    std::optional<Strings> generate(const std::string & /*prompt*/, const std::vector<TrackMetadata> &library,
                                     StreamCallback /*callback*/, bool /*verbose*/, const TrackMetadata * /*like*/) override
     {
         asked_for = track_count_;
+        library_size = library.size();
+        current = current_;
         reporter_.info("working");
         while (wait_for_stop && !stop_.stop_requested())
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -74,6 +77,8 @@ public:
     bool validate(std::string & /*error*/) const override { return true; }
 
     size_t asked_for = 0;
+    size_t library_size = 0;
+    std::vector<size_t> current;
     bool wait_for_stop = false;
 
 private:
@@ -130,6 +135,88 @@ TEST(PlaylistMaker, PutsTheSongToFindMoreLikeFirst)
     request.shuffle = true;
     for (int i = 0; i < 10; ++i)
         EXPECT_TRUE(Titles(MakePlaylist(&backend, Library(), request, messages.reporter)).starts_with("A0 "));
+}
+
+TEST(PlaylistMaker, RefinesAPlaylist)
+{
+    Messages messages;
+    const std::vector<TrackMetadata> library = Library();
+    TrackMetadata outside = library[0];
+    outside.title = "X";
+    outside.filepath = "/elsewhere/X.mp3";
+    PlaylistRequest request;
+    request.prompt = "but slower";
+    request.refine = {library[4], outside, library[1], library[4]};
+
+    // The track that isn't in the library gets the next place after it
+    FakeBackend backend(Strings{"4", "8", "6"});
+    EXPECT_EQ(Titles(MakePlaylist(&backend, library, request, messages.reporter)), "B4 X C6");
+    EXPECT_EQ(backend.current, (std::vector<size_t>{4, 8, 1}));
+    EXPECT_EQ(backend.library_size, 9u);
+    EXPECT_EQ(messages.texts, (Strings{"I working", "I Kept 2 tracks, removed 1, added 1"}));
+
+    // What the backend took out doesn't come back to reach the length
+    request.length.tracks = 9;
+    const std::string titles = Titles(MakePlaylist(&backend, library, request, messages.reporter));
+    EXPECT_TRUE(titles.starts_with("B4 X C6 ")) << titles;
+    EXPECT_EQ(titles.find("A1"), std::string::npos) << titles;
+
+    // The same backend makes a new playlist after that
+    MakePlaylist(&backend, library, {}, messages.reporter);
+    EXPECT_TRUE(backend.current.empty());
+    EXPECT_EQ(backend.library_size, 8u);
+}
+
+TEST(PlaylistMaker, SaysWhenItCannotRefine)
+{
+    Messages messages;
+    PlaylistRequest request;
+    request.prompt = "rock";
+    request.refine = {Library()[0]};
+    KeywordBackend keyword;
+    EXPECT_FALSE(MakePlaylist(&keyword, Library(), request, messages.reporter));
+    request.refine.resize(501);
+    FakeBackend backend(Strings{"0"});
+    EXPECT_FALSE(MakePlaylist(&backend, Library(), request, messages.reporter));
+    EXPECT_EQ(messages.texts,
+              (Strings{"E The keyword backend can't change a playlist: use claude, chatgpt or llamacpp",
+                       "E The playlist is too long to change with AI: it has 501 tracks, and the most is 500"}));
+}
+
+TEST(PlaylistMaker, FindsTheTracksToRefine)
+{
+    namespace fs = std::filesystem;
+    const TempDir dir;
+    WriteFile(dir.file("music/a.mp3"), "x");
+    WriteFile(dir.file("music/b.mp3"), "x");
+    fs::create_symlink(dir.file("music"), dir.file("link"));
+
+    // The library was scanned through a symbolic link
+    std::vector<TrackMetadata> library = Library();
+    library.resize(2);
+    library[0].filepath = dir.file("link/a.mp3");
+    library[1].filepath = dir.file("link/b.mp3");
+    library[1].genre = "Jazz";
+    const auto playlist = Playlist::fromPaths({"music/b.mp3", "link/a.mp3", "gone.mp3"}, dir.path().string());
+    ASSERT_TRUE(playlist);
+
+    Messages messages;
+    TagFilter filter;
+    const auto tracks = TracksToRefine(*playlist, library, filter, messages.reporter);
+    ASSERT_EQ(Titles(tracks), "A1 A0");
+    EXPECT_EQ((*tracks)[0].filepath, library[1].filepath);
+    ASSERT_TRUE(filter.addGenre("jazz"));
+    EXPECT_EQ(Titles(TracksToRefine(*playlist, library, filter, messages.reporter)), "A1");
+    TagFilter polka;
+    ASSERT_TRUE(polka.addGenre("polka"));
+    EXPECT_FALSE(TracksToRefine(*playlist, library, polka, messages.reporter));
+    const auto gone = Playlist::fromPaths({"/gone.mp3"});
+    EXPECT_FALSE(TracksToRefine(*gone, library, {}, messages.reporter));
+    const std::string left_out = "W Left out 1 track of the playlist that can't be read";
+    EXPECT_EQ(messages.texts,
+              (Strings{left_out, left_out, "I Left out 1 track of the playlist that the filters don't match", left_out,
+                       "E No tracks in the playlist match --genre, --artist and --year", left_out,
+                       "E None of the tracks in the playlist can be read"}));
 }
 
 TEST(PlaylistMaker, WorksWithoutABackend)

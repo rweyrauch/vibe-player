@@ -22,6 +22,12 @@ vibe-playlist \- make music playlists from a folder, a file or a description
 .br
 .B vibe-playlist
 .BI \-\-library " dir"
+.BI \-\-refine " playlist"
+.BI \-\-prompt " text"
+.RI [ options ]
+.br
+.B vibe-playlist
+.BI \-\-library " dir"
 .RB { \-\-genre | \-\-artist | \-\-year }
 .I value
 .RI [ options ]
@@ -83,6 +89,20 @@ Add
 to say what should be different, such as
 .RI \(dq "but slower" \(dq.
 .TP
+.BI \-\-refine " playlist"
+Change this playlist file as
+.B \-\-prompt
+says, such as
+.RI \(dq "but slower" \(dq,
+and write the result as a new playlist.
+Tracks that still fit are kept, and the others are replaced from the library.
+How many were kept, removed and added is shown on standard error.
+The playlist can have up to 500 tracks, which don't have to be in the library.
+The filters also apply to them.
+Doesn't work with the
+.B keyword
+backend.
+.TP
 .BI \-\-ai\-backend " backend"
 Which backend chooses the tracks for
 .B \-\-prompt
@@ -105,7 +125,8 @@ Needs
 A local model in a GGUF file, given with
 .BR \-\-ai\-model .
 Runs offline.
-Only 50 tracks of the library are offered to the model in each request.
+Only 50 tracks of the library are offered to the model in each request, besides
+those of the playlist to refine.
 .TP
 .B keyword
 Matches the words of the description against artist, genre, year, album and

@@ -106,6 +106,22 @@ TEST(PlaylistFromFile, ResolvesRelativePathsAgainstThePlaylistFolder)
     EXPECT_GT(p->tracks()[0].duration_ms, 0);
 }
 
+TEST(PlaylistFromFile, GivesTheFilesItNames)
+{
+    TempDir dir;
+    WriteFile(dir.file("music/song.wav"), "x");
+    fs::create_symlink(dir.file("music"), dir.file("link"));
+    WriteFile(dir.file("p.txt"), "link/song.wav\n/no/such/file.mp3\n");
+    const auto p = Playlist::fromFile(dir.file("p.txt"));
+    ASSERT_TRUE(p);
+    EXPECT_EQ(p->resolvedPaths(),
+              (std::vector<std::string>{fs::canonical(dir.file("music/song.wav")).string(), "/no/such/file.mp3"}));
+
+    TrackMetadata track;
+    track.filepath = "/no/such/file.mp3";
+    EXPECT_EQ(Playlist::fromTracks({track}).resolvedPaths(), (std::vector<std::string>{"/no/such/file.mp3"}));
+}
+
 TEST(PlaylistFromFile, ExpandsHomeDirectory)
 {
     TempDir dir;

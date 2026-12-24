@@ -106,26 +106,12 @@ namespace
         return clampedInt(input[key], MIN_YEAR, MAX_YEAR);
     }
 
-    json trackJson(size_t index, const TrackMetadata &t)
-    {
-        json j = {{"index", index}, {"title", t.title ? *t.title : t.filename}};
-        if (t.artist)
-            j["artist"] = *t.artist;
-        if (t.album)
-            j["album"] = *t.album;
-        if (t.genre)
-            j["genre"] = *t.genre;
-        if (t.year)
-            j["year"] = *t.year;
-        return j;
-    }
-
     json resultJson(const SearchResult &result, const LibrarySearch &search)
     {
         json tracks = json::array();
         for (size_t idx : result.track_indices)
         {
-            tracks.push_back(trackJson(idx, search.track(idx)));
+            tracks.push_back(LibraryTools::trackJson(idx, search.track(idx)));
         }
         return {
             {"total_matches", result.total_matches},
@@ -200,6 +186,20 @@ namespace
         }
         return result;
     }
+}
+
+json LibraryTools::trackJson(size_t index, const TrackMetadata &t)
+{
+    json j = {{"index", index}, {"title", t.title ? *t.title : t.filename}};
+    if (t.artist)
+        j["artist"] = *t.artist;
+    if (t.album)
+        j["album"] = *t.album;
+    if (t.genre)
+        j["genre"] = *t.genre;
+    if (t.year)
+        j["year"] = *t.year;
+    return j;
 }
 
 json LibraryTools::toolSpecs()

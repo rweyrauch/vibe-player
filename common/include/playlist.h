@@ -72,6 +72,9 @@ public:
     // Access
     const std::vector<TrackMetadata>& tracks() const { return tracks_; }
     const std::vector<std::string>& paths() const { return paths_; }
+    // The files themselves: relative paths and symbolic links are followed. One
+    // that doesn't exist stays as it is written.
+    std::vector<std::string> resolvedPaths() const;
 
     // Metadata extraction
     void extractAllMetadata();
