@@ -15,8 +15,10 @@
 
 #include <csignal>
 #include <cerrno>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <unistd.h>
 
 #include <algorithm>
@@ -440,7 +442,7 @@ void DrawStatusUpdate(struct ncplane* status_plane, AudioPlayer &player, const P
              pos / 60000, (pos / 1000) % 60,
              (dur / 1000) / 60, (dur / 1000) % 60);
     std::string state_line = state + time_buf;
-    int state_x = (term_cols - state_line.length()) / 2;
+    int state_x = CenteredColumn(term_cols, state_line);
 
     ncplane_set_fg_rgb8(status_plane, (state_color >> 16) & 0xFF,
                         (state_color >> 8) & 0xFF, state_color & 0xFF);
@@ -484,14 +486,16 @@ void DrawStatusUpdate(struct ncplane* status_plane, AudioPlayer &player, const P
 
     // Line 6: Volume and track info - centered
     char info_buf[64];
+    // Rounded: steps of 0.05 leave the volume a hair under a whole percent
+    const int volume_percent = static_cast<int>(std::lround(vol * 100));
     if (playlist.size() > 1)
     {
         snprintf(info_buf, sizeof(info_buf), "Volume: %3d%%  |  Track %zu of %zu",
-                 (int)(vol * 100), playlist.currentIndex() + 1, playlist.size());
+                 volume_percent, playlist.currentIndex() + 1, playlist.size());
     }
     else
     {
-        snprintf(info_buf, sizeof(info_buf), "Volume: %3d%%", (int)(vol * 100));
+        snprintf(info_buf, sizeof(info_buf), "Volume: %3d%%", volume_percent);
     }
     int info_x = (term_cols - strlen(info_buf)) / 2;
     ncplane_set_fg_rgb8(status_plane, 0xC4, 0xA7, 0xD6); // Soft purple
@@ -1665,6 +1669,47 @@ bool CheckAutoAdvance(AudioPlayer &player, Playlist &playlist, bool repeat)
     return AdvanceIfFinished(player, playlist, repeat);
 }
 
+// Returns the next key typed, waiting until deadline (on CLOCK_MONOTONIC; null
+// for no wait), or 0 if there is none. Terminals with the kitty keyboard
+// protocol also report keys being released, which must not count as another
+// press.
+static char32_t ReadKeyPress(struct notcurses *context, const struct timespec *deadline)
+{
+    const struct timespec no_wait = {0, 0};
+    for (;;)
+    {
+        ncinput ni = {};
+        const char32_t ch = notcurses_get(context, deadline ? deadline : &no_wait, &ni);
+        if (ch == static_cast<char32_t>(-1) || ch == NCKEY_EOF)
+        {
+            // Input failed or ended, and will report that again at once every
+            // time: don't spin
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            return 0;
+        }
+        if (ch == 0 || ni.evtype != NCTYPE_RELEASE)
+        {
+            return ch;
+        }
+    }
+}
+
+static char32_t WaitForKey(struct notcurses *context, int timeout_ms)
+{
+    // notcurses_get takes the time to give up at, not how long to wait
+    struct timespec deadline = {};
+    clock_gettime(CLOCK_MONOTONIC, &deadline);
+    deadline.tv_nsec += timeout_ms * 1000000L;
+    deadline.tv_sec += deadline.tv_nsec / 1000000000L;
+    deadline.tv_nsec %= 1000000000L;
+    return ReadKeyPress(context, &deadline);
+}
+
+static char32_t NextKey(struct notcurses *context)
+{
+    return ReadKeyPress(context, nullptr);
+}
+
 std::string readStdin()
 {
     std::stringstream buffer;
@@ -1719,6 +1764,13 @@ static int Run(int argc, char *argv[])
     {
         std::cout << "tui-player " VIBE_PLAYER_VERSION << std::endl;
         return EXIT_SUCCESS;
+    }
+
+    if (!result.unmatched().empty())
+    {
+        std::cerr << "Error: Unexpected argument '" << SafeText(result.unmatched().front())
+                  << "' (only one playlist file can be given)" << std::endl;
+        return EXIT_FAILURE;
     }
 
     const bool repeat = result.contains("repeat");
@@ -2048,7 +2100,6 @@ static int Run(int argc, char *argv[])
 
     // Track state for detecting changes
     bool needs_full_redraw = true;  // Full redraw needed (track change, resize, help toggle)
-    bool needs_status_update = false;  // Only status update needed (position change)
 
     while (running && !signal_received)
     {
@@ -2124,9 +2175,8 @@ static int Run(int argc, char *argv[])
             notcurses_render(nc);
 
             needs_full_redraw = false;
-            needs_status_update = false;  // Status is already drawn
         }
-        else if (needs_status_update)
+        else
         {
             DrawStatusUpdate(planes.status_plane, player, playlist);
 
@@ -2146,15 +2196,11 @@ static int Run(int argc, char *argv[])
             }
 
             notcurses_render(nc);
-            needs_status_update = false;
         }
 
-        // Use longer timeout when paused/stopped to reduce CPU usage
-        ncinput ni;
-        struct timespec ts = {0, 100000000};
-        char32_t ch = notcurses_get(nc, &ts, &ni);
-
-        if (ch != (char32_t)-1)
+        // Wait up to 100 ms for a key, then take every key already typed before
+        // drawing again, so held keys don't pile up
+        for (char32_t ch = WaitForKey(nc, 100); ch != 0 && running; ch = NextKey(nc))
         {
             // Store previous overlay state to detect toggles
             bool prev_show_help = show_help;
@@ -2188,10 +2234,6 @@ static int Run(int argc, char *argv[])
             {
                 needs_full_redraw = true;
             }
-            else
-            {
-                needs_status_update = true;
-            }
         }
 
         // Check for auto-advance and playlist end
@@ -2200,9 +2242,6 @@ static int Run(int argc, char *argv[])
             // Playlist has ended, exit
             running = false;
         }
-
-        // Sleep briefly to avoid busy waiting
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
 
     // Cleanup

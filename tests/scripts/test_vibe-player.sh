@@ -22,7 +22,8 @@ make_tracks() {
 # Runs vibe-player on a terminal, typing keystrokes, each sent whole (so an
 # escape sequence arrives at once), 0.4 s apart; "pause" waits 1 s:
 #   on_terminal KEY... -- args...
-# sets OUT and RC like run, and saves the terminal settings after exit in STTY_AFTER
+# sets OUT and RC like run, and saves the terminal settings after exit in STTY_AFTER.
+# TERMINAL_COLUMNS sets the terminal's width (default: unknown).
 on_terminal() {
     local keys=()
     while [[ $# -gt 0 && "$1" != "--" ]]; do
@@ -39,7 +40,7 @@ on_terminal() {
             if [[ "$key" == "pause" ]]; then sleep 1; else printf '%s' "$key"; sleep 0.4; fi
         done
         sleep 2
-    } | timeout --kill-after=5 30 script -qefc "$cmd; stty -a > '$WORK/stty_after'" /dev/null >"$WORK/.out" 2>&1
+    } | timeout --kill-after=5 30 script -qefc "stty cols ${TERMINAL_COLUMNS:-0}; $cmd; stty -a > '$WORK/stty_after'" /dev/null >"$WORK/.out" 2>&1
     RC=$?
     OUT="$(cat "$WORK/.out")"
     ERR=""
@@ -191,9 +192,10 @@ test_tags_with_control_characters_are_shown_safely() {
     wav evil.wav 600 TITLE=$'\e[2JCleared\e]0;title\a' ARTIST=Tester
     run --timeout 15 "$VIBE_PLAYER" --no-interactive --file evil.wav
     expect_rc 0
-    # The player's own colours use ESC [ ... m; nothing else may get through
+    # The player itself uses ESC [ ... m for colours and ESC [ K to clear the rest
+    # of the line; nothing else may get through
     local others
-    others=$(printf '%s' "$OUT" | sed -E 's/\x1B\[[0-9;]*m//g' | grep -c $'\e' || true)
+    others=$(printf '%s' "$OUT" | sed -E 's/\x1B\[([0-9;]*m|K)//g' | grep -c $'\e' || true)
     expect_true "no terminal control sequences from tags" test "$others" -eq 0
     [[ "$(plain "$OUT")" == *"[2JCleared]0;title"* ]] || fail "title not shown"
 }
@@ -238,6 +240,50 @@ test_status_line_fits_non_ascii_titles() {
     done
     [[ "${columns[0]}" == "${columns[1]}" ]] \
         || fail "the time moved from column ${columns[0]} to ${columns[1]} with accented tags"
+}
+
+# A status line wider than the terminal would wrap and scroll the screen
+test_status_line_fits_the_terminal() {
+    have_script || { echo "    (skipped: no script command)"; return; }
+    wav m/one.wav 9000 "TITLE=$(printf 'T%.0s' {1..40})" ARTIST=Somebody ALBUM=Something
+    printf '%s\n' m/one.wav m/one.wav >two.txt
+    local columns line
+    for columns in 200 80 60 40 25; do
+        TERMINAL_COLUMNS=$columns on_terminal q -- two.txt
+        expect_rc 0
+        line="$(plain "$OUT" | grep -a '^\[Playing\]' | tail -n 1)"
+        [[ "$line" == *"00:0"[0-9]"/00:09"* ]] || fail "$columns columns: no time in: $line"
+        (( ${#line} < columns )) || fail "$columns columns: the status line has ${#line}: $line"
+    done
+    TERMINAL_COLUMNS=80 on_terminal q -- two.txt
+    [[ "$(plain "$OUT")" == *"Somebody"*"TTT..."*"Vol: 25%"*"Track  1/2"* ]] || fail "80 columns: a part is missing"
+    TERMINAL_COLUMNS=200 on_terminal q -- two.txt
+    [[ "$(plain "$OUT")" == *"Somebody"*"Something"*"TTT..."* ]] || fail "200 columns: a part is missing"
+}
+
+test_volume_steps_are_whole() {
+    have_script || { echo "    (skipped: no script command)"; return; }
+    wav m/long.wav 30000 TITLE=Long
+    on_terminal "$(printf '+%.0s' {1..20})" pause pause ----- pause q -- --file m/long.wav
+    expect_rc 0
+    # The last value: 75% also shows on the way up
+    [[ "$(plain "$OUT" | grep -a 'Vol:' | tail -n 1)" == *"Vol: 75%"* ]] || fail "100% less five steps is not 75%"
+}
+
+test_held_keys_do_not_pile_up() {
+    have_script || { echo "    (skipped: no script command)"; return; }
+    wav m/long.wav 30000 TITLE=Long
+    # 60 keys at once: at one per update, q would take effect 6 seconds later
+    on_terminal "$(printf '+-%.0s' {1..30})q" -- --file m/long.wav
+    expect_rc 0
+    [[ "$(plain "$OUT" | grep -a 'Vol:' | tail -n 1)" == *"|00:0"[0-3]"/"* ]] || fail "q waited for the other keys"
+}
+
+test_rejects_extra_arguments() {
+    make_tracks
+    run "$VIBE_PLAYER" list.txt other.txt
+    expect_rc 1
+    expect_err_has "Unexpected argument 'other.txt'"
 }
 
 test_arrow_keys_and_function_keys() {

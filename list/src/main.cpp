@@ -161,6 +161,19 @@ static int Run(int argc, char *argv[])
         return EXIT_SUCCESS;
     }
 
+    if (!result.unmatched().empty())
+    {
+        std::cerr << "Error: Unexpected argument '" << SafeText(result.unmatched().front())
+                  << "' (only one audio file can be given)" << std::endl;
+        return EXIT_FAILURE;
+    }
+
+    if (result.contains("file") && result.contains("input"))
+    {
+        std::cerr << "Error: Give the audio file either with --file or on its own, not both" << std::endl;
+        return EXIT_FAILURE;
+    }
+
     const bool shuffle = result.contains("shuffle");
     const bool force_scan = result.contains("force-scan");
     const bool verbose = result.contains("verbose");
@@ -182,7 +195,8 @@ static int Run(int argc, char *argv[])
         }
 
         std::string library_path = result["library"].as<std::string>();
-        std::string prompt_text = result["prompt"].as<std::string>();
+        // The API requests are JSON, which has to be valid UTF-8
+        std::string prompt_text = SanitizeUtf8(result["prompt"].as<std::string>());
         std::string backend_type = result["ai-backend"].as<std::string>();
 
         // Get or generate metadata
@@ -413,7 +427,10 @@ static int Run(int argc, char *argv[])
 
         // Determine format from extension or default to text
         PlaylistFormat format = PlaylistFormat::TEXT;
-        if (filename.ends_with(".m3u") || filename.ends_with(".m3u8"))
+        std::string lower = filename;
+        std::transform(lower.begin(), lower.end(), lower.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (lower.ends_with(".m3u") || lower.ends_with(".m3u8"))
         {
             format = PlaylistFormat::M3U;
         }
@@ -433,6 +450,12 @@ static int Run(int argc, char *argv[])
         // Output to stdout as text (just paths). Each path already ends in a
         // newline, so don't add another one after the last
         std::cout << playlist.toText() << std::flush;
+        // A full disk, for example, when stdout goes to a file
+        if (!std::cout)
+        {
+            std::cerr << "Error: Could not write the playlist" << std::endl;
+            return EXIT_FAILURE;
+        }
     }
 
     return EXIT_SUCCESS;

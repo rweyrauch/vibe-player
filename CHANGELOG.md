@@ -23,6 +23,22 @@ match the version in `CMakeLists.txt`.
   Such tracks are now skipped like missing ones.
 - vibe-player and tui-player report any other unexpected error instead of
   aborting. vibe-player also left the terminal without echo when that happened.
+- tui-player no longer treats releasing a key as pressing it again in terminals
+  with the kitty keyboard protocol, where Space paused and resumed at once.
+- vibe-player's status line fits the terminal instead of wrapping and scrolling
+  the screen. In narrow terminals it leaves out the album first, then the
+  artist, the track number and the volume.
+- Held keys no longer pile up in vibe-player and tui-player, which handled at
+  most ten keys a second.
+- The keyword backend ignores filler words such as "me" and "some", matches
+  two-letter words only as whole words, and understands decades such as "1980s".
+- Playlists that start with a UTF-8 byte order mark no longer get a false first
+  track.
+- All three programs reject extra file arguments instead of ignoring them.
+- vibe-playlist reports an error when it can't write the playlist to stdout,
+  accepts prompts with invalid UTF-8, and writes M3U for `.M3U` in capitals too.
+- The volume is shown rounded (75%, not 74%).
+- Lyrics with old Mac line endings are split into lines.
 
 ## [1.0.1] - 2026-12-23
 

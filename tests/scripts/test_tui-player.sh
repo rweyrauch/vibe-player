@@ -94,6 +94,43 @@ test_messages_show_file_names_safely() {
     expect_err_lacks $'\e'
 }
 
+# Types keys into tui-player on a terminal and leaves what it drew in OUT
+on_terminal() {
+    local keys="$1"
+    shift
+    run --timeout 25 python3 "$SCRIPTS_DIR/run_on_terminal.py" 100 40 "$keys" -- "$TUI_PLAYER" "$@"
+}
+
+# The states drawn, oldest first
+states() {
+    grep -aoE 'Playing|Paused|Stopped' <<<"$OUT" | tr '\n' ' '
+}
+
+test_key_releases_are_not_key_presses() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    wav m/long.wav 30000 TITLE=Long
+    # Space pressed (:1) and released (:3), in the kitty keyboard protocol
+    on_terminal '\x1b[32;1:1u\x1b[32;1:3u' --file m/long.wav
+    expect_rc 0
+    [[ "$(states)" == "Playing Paused " ]] || fail "space should pause once; states: $(states)"
+}
+
+test_held_keys_do_not_pile_up() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    wav m/long.wav 30000 TITLE=Long
+    # 60 volume keys, then stop, which must take effect within 1.5 seconds
+    on_terminal "$(printf '+-%.0s' {1..30})s" --file m/long.wav
+    expect_rc 0
+    [[ "$(states)" == *"Stopped"* ]] || fail "still handling old keys; states: $(states)"
+}
+
+test_rejects_extra_arguments() {
+    make_tracks
+    run "$TUI_PLAYER" list.txt other.txt
+    expect_rc 1
+    expect_err_has "Unexpected argument 'other.txt'"
+}
+
 test_version_prints_project_version() {
     run "$TUI_PLAYER" --version
     expect_rc 0
