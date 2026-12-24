@@ -25,6 +25,9 @@ struct PromptConfig
     bool include_year = true;
     size_t track_count = 0; // How many to ask for; 0 leaves it to the model
     VarietyRules variety;
+    // The playlist to change as the request asks, as places in the library; empty
+    // for a new one. These tracks are shown on top of max_tracks_in_prompt.
+    std::vector<size_t> current;
 };
 
 class AIPromptBuilder
@@ -42,6 +45,13 @@ public:
     static std::string toolSearchUserMessage(const std::string &user_request, size_t library_size,
                                              const TrackMetadata *like = nullptr, size_t track_count = 0,
                                              const VarietyRules &variety = {});
+
+    // The same for changing a playlist as the request asks. current has the places
+    // of its tracks in the library, in play order.
+    static std::string toolSearchRefineMessage(const std::string &user_request,
+                                               const std::vector<TrackMetadata> &library,
+                                               const std::vector<size_t> &current, size_t track_count = 0,
+                                               const VarietyRules &variety = {});
 
     // JSON Schema for the final answer: {"tracks": [library indices in play order]}
     static nlohmann::json playlistSchema();

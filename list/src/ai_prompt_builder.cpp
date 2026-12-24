@@ -7,10 +7,12 @@
  */
 
 #include "ai_prompt_builder.h"
+#include "library_tools.h"
 #include "similar_tracks.h"
 #include "text_util.h"
 
 #include <algorithm>
+#include <limits>
 #include <numeric>
 #include <sstream>
 #include <nlohmann/json.hpp>
@@ -39,7 +41,7 @@ std::string AIPromptBuilder::toolSearchInstructions()
         "Tags in personal libraries are often missing or inconsistent, so a single genre or year search "
         "can miss tracks that fit. Use what you know about artists and music to search from several "
         "angles, such as related artists, alternate genre names, and title keywords. Only include indices "
-        "that appeared in your search results. If the library has little that fits, return the best "
+        "that appeared in your search results, or in the current playlist if the user gives you one. If the library has little that fits, return the best "
         "matches you found, even if the list is short.\n\n"
         "When you are done searching, reply with the playlist as a JSON object of the form "
         "{\"tracks\": [index, index, ...]}, with the indices in play order.";
@@ -74,6 +76,12 @@ namespace
                ", even if the request names another number. The playlist is cut to length afterwards, "
                "so the last few may be left out.";
     }
+
+    constexpr const char *kRefineAdvice =
+        "Change only what the request calls for. Keep the tracks that still fit, in their order, and replace "
+        "those that don't with others from the library. ";
+
+    constexpr const char *kKeepLength = "Unless the request says otherwise, keep it about as long as it is now.";
 
     // Empty without rules
     std::string askForVariety(const VarietyRules &rules, const std::string &noun)
@@ -117,6 +125,27 @@ std::string AIPromptBuilder::toolSearchUserMessage(const std::string &user_reque
         << "<request>\n"
         << user_request << "\n"
         << "</request>" << rules;
+    return msg.str();
+}
+
+std::string AIPromptBuilder::toolSearchRefineMessage(const std::string &user_request,
+                                                     const std::vector<TrackMetadata> &library,
+                                                     const std::vector<size_t> &current, size_t track_count,
+                                                     const VarietyRules &variety)
+{
+    std::ostringstream msg;
+    msg << "My library has " << library.size() << " tracks. This is my current playlist, in play order, with the "
+        << "library index of each track:\n\n<playlist>\n";
+    for (const size_t index : current)
+        msg << LibraryTools::trackJson(index, library[index]).dump() << "\n";
+    msg << "</playlist>\n\nChange it for this request:\n\n"
+        << "<request>\n"
+        << user_request << "\n"
+        << "</request>\n\n"
+        << kRefineAdvice << (track_count > 0 ? askForTracks(track_count, "tracks") : kKeepLength);
+    if (const std::string asked = askForVariety(variety, "track"); !asked.empty())
+        msg << "\n\n" << asked;
+    msg << "\n\nReply with the whole new playlist, including the tracks you keep.";
     return msg.str();
 }
 
@@ -246,6 +275,23 @@ namespace
         }
         return score;
     }
+
+    // Tracks like those of a playlist, going by some that are spread over all of it
+    std::unordered_set<size_t> similarToPlaylist(const std::vector<size_t> &playlist,
+                                                 const std::vector<TrackMetadata> &library, size_t count)
+    {
+        constexpr size_t kMostExamples = 10;
+        constexpr size_t kMaxPerArtist = 3;
+        const size_t examples = std::min(kMostExamples, playlist.size());
+        std::unordered_set<size_t> similar;
+        for (size_t i = 0; i < examples; i++)
+        {
+            const TrackMetadata &example = library[playlist[i * playlist.size() / examples]];
+            const std::vector<size_t> found = SimilarTracks(example, library, count / examples + 1, kMaxPerArtist);
+            similar.insert(found.begin(), found.end());
+        }
+        return similar;
+    }
 }
 
 std::string AIPromptBuilder::buildPrompt(
@@ -257,11 +303,18 @@ std::string AIPromptBuilder::buildPrompt(
 {
 
     std::ostringstream prompt;
+    const bool refining = !config.current.empty();
+    const size_t most_shown = std::min(config.max_tracks_in_prompt + config.current.size(), library_metadata.size());
 
     prompt << "You are an expert music playlist curator. Your goal is to create a cohesive, "
            << "well-curated playlist based on the user's request.\n\n"
            << "User's request: ";
-    if (like)
+    if (refining)
+    {
+        prompt << "change the current playlist, given below the list of songs, like this: \"" << user_request << "\"\n"
+               << kRefineAdvice << "\n\n";
+    }
+    else if (like)
     {
         prompt << "more songs like this one\n" << describeTrack(*like) << kLikeAdvice << "\n";
         if (!user_request.empty())
@@ -284,7 +337,9 @@ std::string AIPromptBuilder::buildPrompt(
            << "- For specific requests (e.g., 'Beatles'), include variety from their catalog\n"
            << "- ";
     if (config.track_count > 0)
-        prompt << askForTracks(std::min({config.track_count, config.max_tracks_in_prompt, library_metadata.size()}), "songs");
+        prompt << askForTracks(std::min(config.track_count, most_shown), "songs");
+    else if (refining)
+        prompt << kKeepLength;
     else
         prompt << "If the user asks for a specific number of tracks, follow it; otherwise aim for 15-30 "
                << "(fewer for narrow requests, more for broad ones)";
@@ -295,7 +350,7 @@ std::string AIPromptBuilder::buildPrompt(
     // track, come first, then a random sample fills the remaining slots.
     sampled_indices_out.clear();
 
-    if (library_metadata.size() <= config.max_tracks_in_prompt)
+    if (library_metadata.size() <= most_shown)
     {
         for (size_t i = 0; i < library_metadata.size(); i++)
         {
@@ -315,7 +370,21 @@ std::string AIPromptBuilder::buildPrompt(
         const auto keywords = requestKeywords(user_request);
         std::vector<std::pair<size_t, size_t>> scored; // (score, index)
         scored.reserve(all_indices.size());
-        if (like)
+        if (refining)
+        {
+            // The playlist itself always comes along, so that the model can keep any of it
+            const std::unordered_set<size_t> current(config.current.begin(), config.current.end());
+            const std::unordered_set<size_t> similar =
+                similarToPlaylist(config.current, library_metadata, config.max_tracks_in_prompt / 2);
+            for (size_t idx : all_indices)
+            {
+                scored.emplace_back(current.contains(idx) ? std::numeric_limits<size_t>::max()
+                                                          : 2 * keywordScore(library_metadata[idx], keywords) +
+                                                                (similar.contains(idx) ? 1 : 0),
+                                    idx);
+            }
+        }
+        else if (like)
         {
             constexpr size_t kMaxPerArtist = 5;
             const std::vector<size_t> similar =
@@ -340,7 +409,7 @@ std::string AIPromptBuilder::buildPrompt(
                          { return a.first > b.first; });
 
         size_t matched = 0;
-        for (size_t i = 0; i < config.max_tracks_in_prompt; i++)
+        for (size_t i = 0; i < most_shown; i++)
         {
             if (scored[i].first > 0)
                 matched++;
@@ -350,8 +419,12 @@ std::string AIPromptBuilder::buildPrompt(
         std::sort(sampled_indices_out.begin(), sampled_indices_out.end());
 
         prompt << "Note: the library has " << library_metadata.size() << " tracks. The list below shows "
-               << config.max_tracks_in_prompt << " of them";
-        if (matched > 0)
+               << most_shown << " of them";
+        if (refining)
+        {
+            prompt << ": the current playlist, and others to choose from";
+        }
+        else if (matched > 0)
         {
             prompt << ": " << matched
                    << (like ? " with tags like the song's" : " whose tags match words in the request")
@@ -402,6 +475,18 @@ std::string AIPromptBuilder::buildPrompt(
         }
 
         prompt << "\n";
+    }
+
+    if (refining)
+    {
+        // Without brackets, so that a reply that repeats it isn't taken for the answer
+        std::vector<size_t> numbers(library_metadata.size());
+        for (size_t i = 0; i < sampled_indices_out.size(); i++)
+            numbers[sampled_indices_out[i]] = i + 1;
+        prompt << "\nThe current playlist has these songs, in this order: ";
+        for (size_t i = 0; i < config.current.size(); i++)
+            prompt << (i == 0 ? "" : ", ") << numbers[config.current[i]];
+        prompt << "\nGive the whole new playlist, including the songs you keep.\n";
     }
 
     prompt << "\nReply with just a JSON array of song numbers from the list above, "

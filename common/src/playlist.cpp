@@ -74,6 +74,24 @@ std::string Playlist::resolvePath(const std::string &path) const
     return ec ? resolved : found.string();
 }
 
+std::vector<std::string> Playlist::resolvedPaths() const
+{
+    std::vector<std::string> resolved;
+    resolved.reserve(size());
+    for (const std::string &path : paths_)
+    {
+        resolved.push_back(resolvePath(path));
+    }
+    if (paths_.empty())
+    {
+        for (const TrackMetadata &track : tracks_)
+        {
+            resolved.push_back(resolvePath(track.filepath));
+        }
+    }
+    return resolved;
+}
+
 std::optional<Playlist> Playlist::fromPaths(const std::vector<std::string> &paths, const std::string &base_path)
 {
     if (paths.empty())

@@ -23,6 +23,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <cxxopts.hpp>
@@ -105,6 +106,7 @@ static int Run(int argc, char *argv[])
         ("l,library", "Music library to choose tracks from", cxxopts::value<std::string>())
         ("p,prompt", "Generate AI playlist from description", cxxopts::value<std::string>())
         ("like", "Generate AI playlist of songs like this audio file", cxxopts::value<std::string>())
+        ("refine", "Change this playlist file with AI, as --prompt says", cxxopts::value<std::string>())
         ("ai-backend", "AI backend: 'claude', 'chatgpt', 'llamacpp' or 'keyword'", cxxopts::value<std::string>()->default_value("claude"))
         ("claude-model", "Claude model preset: 'fast' (Haiku), 'balanced' (Sonnet), 'best' (Opus) or full model ID", cxxopts::value<std::string>()->default_value("fast"))
         ("chatgpt-model", "ChatGPT model preset: 'fast' (GPT-6.1 Terra), 'balanced' (GPT-6.2 Sol), 'best' (GPT-6.3 Astra) or full model ID", cxxopts::value<std::string>()->default_value("fast"))
@@ -172,6 +174,21 @@ static int Run(int argc, char *argv[])
         std::cerr << "Error: --like can't be used with --directory or --file; use --library to say where to look"
                   << std::endl;
         return EXIT_FAILURE;
+    }
+
+    if (result.contains("refine"))
+    {
+        if (result.contains("file") || result.contains("input") || result.contains("directory") ||
+            result.contains("like"))
+        {
+            std::cerr << "Error: --refine can't be used with --directory, --file or --like" << std::endl;
+            return EXIT_FAILURE;
+        }
+        if (!result.contains("prompt"))
+        {
+            std::cerr << "Error: --refine needs --prompt to say what to change" << std::endl;
+            return EXIT_FAILURE;
+        }
     }
 
     PlaylistLength length;
@@ -280,11 +297,32 @@ static int Run(int argc, char *argv[])
             }
         }
 
+        // Read before the library, which can take a while
+        std::optional<Playlist> to_refine;
+        if (result.contains("refine"))
+        {
+            to_refine = Playlist::fromFile(result["refine"].as<std::string>());
+            if (!to_refine)
+            {
+                return EXIT_FAILURE;
+            }
+        }
+
         library = LoadLibrary(result["library"].as<std::string>(), force_scan, verbose);
         if (library.empty())
         {
             std::cerr << "Error: No audio files found in library" << std::endl;
             return EXIT_FAILURE;
+        }
+
+        if (to_refine)
+        {
+            std::optional<std::vector<TrackMetadata>> tracks = TracksToRefine(*to_refine, library, *filter, reporter);
+            if (!tracks)
+            {
+                return EXIT_FAILURE;
+            }
+            request.refine = std::move(*tracks);
         }
 
         // The backend, and what is added to reach a length, only see these

@@ -21,12 +21,17 @@
 #include <filesystem>
 #include <random>
 #include <set>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 #include <spdlog/spdlog.h>
 
 namespace
 {
+// Every one of them is sent to the model, and has to fit in its reply
+constexpr size_t kMostTracksToRefine = 500;
+
 // Whether two paths are one file, also when one goes through a symbolic link
 bool IsSameFile(const std::string &a, const std::string &b)
 {
@@ -54,6 +59,52 @@ void LimitArtists(std::vector<TrackMetadata> &tracks, const VarietyRules &variet
     {
         reporter.info("Left out " + CountTracks(left_out) + " over the limit per artist");
     }
+}
+
+std::unordered_set<std::string> PathsOf(const std::vector<TrackMetadata> &tracks)
+{
+    std::unordered_set<std::string> paths;
+    for (const TrackMetadata &track : tracks)
+    {
+        paths.insert(track.filepath);
+    }
+    return paths;
+}
+
+// Adds the tracks that aren't in the library yet, and returns where in it all of them
+// are. A track that is there twice counts once.
+std::vector<size_t> AddToLibrary(const std::vector<TrackMetadata> &tracks, std::vector<TrackMetadata> &library)
+{
+    std::unordered_map<std::string, size_t> places;
+    for (size_t i = 0; i < library.size(); ++i)
+    {
+        places.emplace(library[i].filepath, i);
+    }
+    std::vector<size_t> result;
+    std::unordered_set<size_t> seen;
+    for (const TrackMetadata &track : tracks)
+    {
+        const auto [place, is_new] = places.emplace(track.filepath, library.size());
+        if (is_new)
+        {
+            library.push_back(track);
+        }
+        if (seen.insert(place->second).second)
+        {
+            result.push_back(place->second);
+        }
+    }
+    return result;
+}
+
+void ReportChanges(const std::vector<TrackMetadata> &before, const std::vector<TrackMetadata> &after,
+                   const Reporter &reporter)
+{
+    const std::unordered_set<std::string> old_paths = PathsOf(before), new_paths = PathsOf(after);
+    const auto kept = static_cast<size_t>(
+        std::ranges::count_if(new_paths, [&](const std::string &path) { return old_paths.contains(path); }));
+    reporter.info("Kept " + CountTracks(kept) + ", removed " + std::to_string(old_paths.size() - kept) + ", added " +
+                  std::to_string(new_paths.size() - kept));
 }
 
 // The tracks a backend chooses, with the one to find more like first
@@ -168,6 +219,79 @@ bool ApplyFilter(const TagFilter &filter, std::vector<TrackMetadata> &tracks, co
     return true;
 }
 
+std::optional<std::vector<TrackMetadata>> TracksToRefine(const Playlist &playlist,
+                                                         const std::vector<TrackMetadata> &library,
+                                                         const TagFilter &filter, const Reporter &reporter)
+{
+    std::unordered_map<std::string, const TrackMetadata *> by_path;
+    for (const TrackMetadata &track : library)
+    {
+        by_path.emplace(track.filepath, &track);
+    }
+
+    std::vector<TrackMetadata> tracks;
+    size_t unreadable = 0;
+    bool followed_links = false;
+    for (const std::string &path : playlist.resolvedPaths())
+    {
+        auto found = by_path.find(path);
+        if (found == by_path.end() && !followed_links)
+        {
+            // The library's own paths can go through symbolic links. Looking them all
+            // up takes a moment, so only do it when it could help.
+            for (const TrackMetadata &track : library)
+            {
+                std::error_code ec;
+                const std::filesystem::path file = std::filesystem::canonical(track.filepath, ec);
+                if (!ec)
+                {
+                    by_path.emplace(file.string(), &track);
+                }
+            }
+            followed_links = true;
+            found = by_path.find(path);
+        }
+        if (found != by_path.end())
+        {
+            tracks.push_back(*found->second);
+        }
+        else if (std::optional<TrackMetadata> track = MetadataExtractor::extract(path))
+        {
+            tracks.push_back(std::move(*track));
+        }
+        else
+        {
+            spdlog::warn("Can't read a track of the playlist: {}", SafeText(path));
+            ++unreadable;
+        }
+    }
+    if (unreadable > 0)
+    {
+        reporter.warning("Left out " + CountTracks(unreadable) + " of the playlist that can't be read");
+    }
+    if (tracks.empty())
+    {
+        reporter.error("None of the tracks in the playlist can be read");
+        return std::nullopt;
+    }
+
+    if (!filter.empty())
+    {
+        const size_t before = tracks.size();
+        tracks = filter.apply(tracks);
+        if (tracks.empty())
+        {
+            reporter.error("No tracks in the playlist match --genre, --artist and --year");
+            return std::nullopt;
+        }
+        if (const size_t left_out = before - tracks.size(); left_out > 0)
+        {
+            reporter.info("Left out " + CountTracks(left_out) + " of the playlist that the filters don't match");
+        }
+    }
+    return tracks;
+}
+
 std::unique_ptr<AIBackend> CreateBackend(const BackendOptions &options, const Reporter &reporter)
 {
     std::unique_ptr<AIBackend> backend;
@@ -254,10 +378,34 @@ std::optional<std::vector<TrackMetadata>> MakePlaylist(AIBackend *backend, const
     // The song to find more like stays first
     const size_t keep = backend && request.like ? 1 : 0;
 
+    const bool refining = backend && !request.refine.empty();
+    if (refining && !backend->canRefine())
+    {
+        reporter.error("The keyword backend can't change a playlist: use claude, chatgpt or llamacpp");
+        return std::nullopt;
+    }
+    if (refining && request.refine.size() > kMostTracksToRefine)
+    {
+        reporter.error("The playlist is too long to change with AI: it has " + CountTracks(request.refine.size()) +
+                       ", and the most is " + std::to_string(kMostTracksToRefine));
+        return std::nullopt;
+    }
+
     std::vector<TrackMetadata> tracks;
     if (backend)
     {
-        std::optional<std::vector<TrackMetadata>> chosen = ChooseTracks(*backend, library, request, reporter, stop);
+        std::optional<std::vector<TrackMetadata>> chosen;
+        if (refining)
+        {
+            std::vector<TrackMetadata> choices = library;
+            backend->setCurrentPlaylist(AddToLibrary(request.refine, choices));
+            chosen = ChooseTracks(*backend, choices, request, reporter, stop);
+        }
+        else
+        {
+            backend->setCurrentPlaylist({});
+            chosen = ChooseTracks(*backend, library, request, reporter, stop);
+        }
         if (!chosen)
         {
             return std::nullopt;
@@ -268,7 +416,18 @@ std::optional<std::vector<TrackMetadata>> MakePlaylist(AIBackend *backend, const
         {
             tracks = CutToLength(tracks, length, keep);
             const size_t kept = tracks.size();
-            tracks = FillToLength(std::move(tracks), length, library, variety.max_per_artist);
+            if (refining)
+            {
+                // Without the tracks that the backend has just taken out
+                std::vector<TrackMetadata> others = library;
+                std::erase_if(others, [old = PathsOf(request.refine)](const TrackMetadata &track)
+                              { return old.contains(track.filepath); });
+                tracks = FillToLength(std::move(tracks), length, others, variety.max_per_artist);
+            }
+            else
+            {
+                tracks = FillToLength(std::move(tracks), length, library, variety.max_per_artist);
+            }
             if (tracks.size() > kept)
             {
                 reporter.info("Added " + CountTracks(tracks.size() - kept, "similar ") + " to reach the length");
@@ -319,6 +478,10 @@ std::optional<std::vector<TrackMetadata>> MakePlaylist(AIBackend *backend, const
             reporter.warning("Not enough tracks to reach the length");
         }
         reporter.info("Playlist: " + CountTracks(tracks.size()) + ", " + DescribePlayingTime(PlayingTime(tracks)));
+    }
+    if (refining)
+    {
+        ReportChanges(request.refine, tracks, reporter);
     }
     return tracks;
 }

@@ -24,7 +24,7 @@ make_library() {
 test_help_lists_every_option() {
     run "$VIBE_PLAYLIST" --help
     expect_rc 0
-    for option in --directory --file --library --prompt --like --ai-backend --claude-model --chatgpt-model \
+    for option in --directory --file --library --prompt --like --refine --ai-backend --claude-model --chatgpt-model \
         --ai-model --ai-context-size --ai-threads --genre --artist --year --tracks --duration --max-per-artist --spread-artists --force-scan --verbose --version --shuffle --save --help; do
         expect_out_has "$option"
     done
@@ -193,6 +193,34 @@ test_like_errors() {
     run "$VIBE_PLAYLIST" --library lib --like plain.wav --ai-backend keyword
     expect_rc 1
     expect_err_has "has no artist or genre tag"
+}
+
+test_refine_errors() {
+    make_library
+    printf 'lib/jazz/so_what.wav\nlib/rock/romeo.wav\n' >old.m3u
+    run "$VIBE_PLAYLIST" --library lib --refine old.m3u
+    expect_rc 1
+    expect_err_has "--refine needs --prompt"
+    run "$VIBE_PLAYLIST" --refine old.m3u --prompt "but slower"
+    expect_rc 1
+    expect_err_has "--library required with"
+    for other in "--like lib/jazz/so_what.wav" "--file lib/jazz/so_what.wav" "--directory lib"; do
+        # shellcheck disable=SC2086 # an option and its value
+        run "$VIBE_PLAYLIST" --library lib --refine old.m3u --prompt "but slower" $other
+        expect_rc 1
+        expect_err_has "--refine can't be used with"
+    done
+    run "$VIBE_PLAYLIST" --library lib --refine missing.m3u --prompt "but slower" --ai-backend keyword
+    expect_rc 1
+    expect_err_has "Could not open playlist file"
+    run "$VIBE_PLAYLIST" --library lib --refine old.m3u --prompt "but slower" --genre polka --ai-backend keyword
+    expect_rc 1
+    expect_err_has "No tracks in the playlist match"
+    # Words to search for don't say what to change
+    run "$VIBE_PLAYLIST" --library lib --refine old.m3u --prompt "but slower" --ai-backend keyword
+    expect_rc 1
+    expect_out_eq ""
+    expect_err_has "The keyword backend can't change a playlist"
 }
 
 test_filters_pick_tracks_without_ai() {

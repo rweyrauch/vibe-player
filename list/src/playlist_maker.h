@@ -42,6 +42,9 @@ struct PlaylistRequest
     // With a backend: what to look for. One of these is enough.
     std::string prompt;                // Must be valid UTF-8
     std::optional<TrackMetadata> like; // Goes first in the playlist
+    // A playlist to change as the prompt says, instead of making a new one. Its tracks
+    // can be kept even if they aren't in the library. Not together with like.
+    std::vector<TrackMetadata> refine;
 
     PlaylistLength length;
     VarietyRules variety;
@@ -55,6 +58,14 @@ std::vector<TrackMetadata> LoadLibrary(const std::string &path, bool force_resca
 // Leaves only the tracks that pass the filter. Reports an error and returns false
 // if there are none.
 bool ApplyFilter(const TagFilter &filter, std::vector<TrackMetadata> &tracks, const Reporter &reporter);
+
+// The tracks of a playlist that is to be refined, with the library's tags and paths
+// where it has them; the tags of others are read from their files. Tracks that can't be
+// read or don't pass the filter are left out, with a message. Reports an error and
+// returns nothing if there are none left. Needs the library as it was before filtering.
+std::optional<std::vector<TrackMetadata>> TracksToRefine(const Playlist &playlist,
+                                                         const std::vector<TrackMetadata> &library,
+                                                         const TagFilter &filter, const Reporter &reporter);
 
 // Reports what is wrong and returns nothing if the backend can't be used. API keys
 // come from the environment.

@@ -28,6 +28,7 @@ public:
 
     std::string name() const override { return "Keyword Matching"; }
     bool validate(std::string &error_message) const override;
+    bool canRefine() const override { return false; } // "Slower" is only a word to it
 
     // Configuration
     void setMaxResults(size_t max_results) { max_results_ = max_results; }

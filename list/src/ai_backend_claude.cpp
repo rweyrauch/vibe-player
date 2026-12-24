@@ -131,7 +131,9 @@ std::optional<std::vector<std::string>> ClaudeBackend::runToolLoop(
     json::array_t messages;
     messages.push_back({
         {"role", "user"},
-        {"content", AIPromptBuilder::toolSearchUserMessage(user_prompt, library_metadata.size(), like, track_count_, variety_)}
+        {"content", current_.empty()
+            ? AIPromptBuilder::toolSearchUserMessage(user_prompt, library_metadata.size(), like, track_count_, variety_)
+            : AIPromptBuilder::toolSearchRefineMessage(user_prompt, library_metadata, current_, track_count_, variety_)}
     });
 
     // Built once: the system prompt and tools stay identical on every turn
