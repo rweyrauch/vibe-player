@@ -9,6 +9,7 @@
 #include "chat_screen.h"
 #include "line_editor.h"
 #include "playlist_view.h"
+#include "run_player.h"
 #include "terminal_ui.h"
 #include "text_util.h"
 
@@ -16,6 +17,8 @@
 #include <chrono>
 #include <csignal>
 #include <cstdint>
+#include <initializer_list>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -34,6 +37,13 @@ volatile sig_atomic_t g_ended = 0;
 void OnSignal(int signum)
 {
     (signum == SIGINT ? g_interrupted : g_ended) = 1;
+}
+
+void HandleSignals()
+{
+    std::signal(SIGINT, OnSignal);
+    std::signal(SIGTERM, OnSignal);
+    std::signal(SIGHUP, OnSignal);
 }
 
 // A part of the screen with a border
@@ -123,6 +133,12 @@ public:
         notcurses_options options = {};
         options.flags = NCOPTION_SUPPRESS_BANNERS;
         context_ = notcurses_core_init(&options, nullptr);
+        if (context_)
+        {
+            // notcurses has put its own handlers in place, which end the program at once
+            HandleSignals();
+            notcurses_mice_enable(context_, NCMICE_BUTTON_EVENT);
+        }
     }
     ~Screen()
     {
@@ -143,9 +159,19 @@ private:
 class ChatScreen
 {
 public:
-    ChatScreen(ChatSession &session, struct notcurses *context, const Theme &theme)
-        : session_(session), context_(context), plane_(notcurses_stdplane(context)), theme_(theme)
+    ChatScreen(ChatSession &session, const std::optional<Theme> &theme) : session_(session), chosen_theme_(theme) {}
+
+    // Puts the chat on the screen, also after closing it. Returns false if it can't.
+    bool open()
     {
+        screen_ = std::make_unique<Screen>();
+        context_ = screen_->context();
+        if (!context_)
+        {
+            return false;
+        }
+        plane_ = notcurses_stdplane(context_);
+        theme_ = chosen_theme_ ? *chosen_theme_ : ThemeFromTerminal(ReadTerminalColors(context_));
         uint64_t channels = 0;
         if (theme_.background)
         {
@@ -153,9 +179,12 @@ public:
         }
         ncplane_set_base(plane_, " ", 0, channels);
         arrange();
+        return true;
     }
 
-    void run()
+    // Until the session ends. Returns false if the screen couldn't be opened again
+    // after the player.
+    bool run()
     {
         bool redraw = true;
         long shown_seconds = 0;
@@ -166,10 +195,30 @@ public:
                 g_interrupted = 0;
                 session_.busy() ? session_.cancel() : session_.quit();
             }
+            if (const std::optional<std::string> file = session_.takeFileToPlay())
+            {
+                // Both can't use the terminal at once
+                screen_.reset();
+                HandleSignals(); // notcurses has put the ones from before it back
+                const std::string problem = RunPlayer(*file, g_ended);
+                g_interrupted = 0; // Ctrl-C was for the player
+                if (g_ended)
+                {
+                    return true;
+                }
+                if (!open())
+                {
+                    return false;
+                }
+                if (!problem.empty())
+                {
+                    session_.reportPlayer(problem);
+                }
+                redraw = true;
+            }
             if (session_.update())
             {
                 chat_scroll_ = 0;
-                hint_.clear();
                 redraw = true;
             }
             if (session_.playlistNumber() != playlist_number_)
@@ -193,6 +242,7 @@ public:
                 redraw = true;
             }
         }
+        return true;
     }
 
 private:
@@ -228,6 +278,7 @@ private:
             typed_at_ = now;
         }
 
+        hint_.clear();
         const int page = std::max(1, layout_.chat.innerRows() - 1);
         if (key.id == NCKEY_TAB || key.id == '\t')
         {
@@ -253,7 +304,6 @@ private:
             {
                 input_.take();
                 chat_scroll_ = 0;
-                hint_.clear();
             }
             else
             {
@@ -317,6 +367,10 @@ private:
     {
         const long page = std::max(1, layout_.playlist.innerRows() - 1);
         const auto size = static_cast<long>(session_.playlist().size());
+        if (editPlaylist(key))
+        {
+            return;
+        }
         long tracks = 0;
         switch (key.id)
         {
@@ -325,11 +379,9 @@ private:
             arrange();
             return;
         case NCKEY_UP:
-        case 'k':
             tracks = -1;
             break;
         case NCKEY_DOWN:
-        case 'j':
             tracks = 1;
             break;
         case NCKEY_PGUP:
@@ -345,9 +397,54 @@ private:
             tracks = size;
             break;
         default:
-            return;
+            // By text, as terminals differ in what they send for Shift
+            if (key.text != "j" && key.text != "k")
+            {
+                return;
+            }
+            tracks = key.text == "j" ? 1 : -1;
+            break;
         }
         position_.cursor = MoveCursor(position_.cursor, tracks, session_.playlist().size());
+    }
+
+    // Returns whether the key was for editing
+    bool editPlaylist(const KeyPress &key)
+    {
+        const size_t cursor = position_.cursor;
+        const bool redo = key.ctrl && (key.id == 'r' || key.id == 'R');
+        const bool is_edit = key.id == NCKEY_DEL || key.text == "d" || key.text == "p" || key.text == "J" || key.text == "K";
+        if (redo || key.text == "u")
+        {
+            hint_ = redo ? session_.redo() : session_.undo();
+        }
+        else if (is_edit && session_.busy())
+        {
+            hint_ = "Wait for the playlist, or press Esc to cancel it";
+        }
+        else if (key.id == NCKEY_DEL || key.text == "d")
+        {
+            session_.remove(cursor);
+        }
+        else if (key.text == "p")
+        {
+            session_.togglePin(cursor);
+        }
+        else if (is_edit)
+        {
+            const int step = key.text == "J" ? 1 : -1;
+            if (session_.move(cursor, step))
+            {
+                position_.cursor = MoveCursor(cursor, step, session_.playlist().size());
+            }
+        }
+        else
+        {
+            return false;
+        }
+        // The playlist can be shorter now
+        position_.cursor = MoveCursor(position_.cursor, 0, session_.playlist().size());
+        return true;
     }
 
     void handleMouse(const KeyPress &key)
@@ -407,7 +504,8 @@ private:
         }
     }
 
-    void drawBox(const Box &box, const std::string &title, const std::string &footer, bool focused)
+    // Shows the first of the footers that fits
+    void drawBox(const Box &box, const std::string &title, std::initializer_list<const char *> footers, bool focused)
     {
         const Color color = focused ? theme_.accent : theme_.track;
         std::string line;
@@ -424,16 +522,20 @@ private:
         put(box.row + box.rows - 1, box.column, "└" + line + "┘", color);
         const auto room = static_cast<size_t>(box.innerColumns() - 2);
         put(box.row, box.column + 2, " " + FitToColumns(title, room) + " ", focused ? theme_.accent : theme_.text, true);
-        if (!footer.empty() && DisplayWidth(footer) <= room)
+        for (const std::string footer : footers)
         {
-            put(box.row + box.rows - 1, box.column + 2, " " + footer + " ", theme_.muted);
+            if (!footer.empty() && DisplayWidth(footer) <= room)
+            {
+                put(box.row + box.rows - 1, box.column + 2, " " + footer + " ", theme_.muted);
+                break;
+            }
         }
     }
 
     void drawChat()
     {
         const Box &box = layout_.chat;
-        drawBox(box, "vibe-playlist", chat_scroll_ > 0 ? "more below: PgDn" : "", false);
+        drawBox(box, "vibe-playlist", {chat_scroll_ > 0 ? "more below: PgDn" : ""}, false);
         const std::vector<ChatRow> rows = ChatRows(session_.messages(), box.innerColumns());
         const int total = static_cast<int>(rows.size()), visible = box.innerRows();
         chat_scroll_ = std::clamp(chat_scroll_, 0, std::max(0, total - visible)); // After a resize
@@ -461,7 +563,17 @@ private:
             title += ": " + std::to_string(tracks.size()) + (tracks.size() == 1 ? " track, " : " tracks, ") +
                      DescribePlayingTime(PlayingTime(tracks)) + (session_.isSaved() ? "" : " (not saved)");
         }
-        drawBox(box, title, playlist_focused_ ? "Up/Down: move  Tab: back" : "", playlist_focused_);
+        if (playlist_focused_)
+        {
+            drawBox(box, title,
+                    {"d: remove  J/K: move  p: pin  u: undo  Ctrl-R: redo  Tab: back",
+                     "d: remove  J/K: move  p: pin  u: undo  Tab: back", "d J K p u: edit  Tab: back"},
+                    true);
+        }
+        else
+        {
+            drawBox(box, title, {}, false);
+        }
         if (tracks.empty())
         {
             put(box.row + 1, box.column + 2, FitToColumns("Nothing here yet", static_cast<size_t>(box.innerColumns())),
@@ -494,6 +606,10 @@ private:
             const int y = box.row + 1 + row;
             int x = box.column + 2;
             put(y, x, number + "  ", selected ? theme_.strong : theme_.muted);
+            if (session_.isPinned(*index))
+            {
+                put(y, x + static_cast<int>(number.size()), "◆", theme_.playing);
+            }
             x += static_cast<int>(number.size()) + 2;
             put(y, x, PadToColumns(name, static_cast<size_t>(std::max(0, room))),
                 selected ? theme_.strong : theme_.text);
@@ -507,7 +623,9 @@ private:
         const Box &box = layout_.input;
         const bool both = layout_.chat.rows > 0 && layout_.playlist.rows > 0;
         drawBox(box, "Your message",
-                both ? "Enter: send  Tab: go to the playlist  /help" : "Enter: send  Tab: playlist", !playlist_focused_);
+                {both ? "Enter: send  Tab: go to the playlist  /help" : "Enter: send  Tab: playlist  /help",
+                 "Enter: send  /help"},
+                !playlist_focused_);
         const LineEditor::View view = input_.view(static_cast<size_t>(box.innerColumns()));
         put(box.row + 1, box.column + 2, view.text, theme_.strong);
         if (playlist_focused_)
@@ -572,16 +690,18 @@ private:
     }
 
     ChatSession &session_;
-    struct notcurses *context_;
-    struct ncplane *plane_;
+    std::optional<Theme> chosen_theme_;
     Theme theme_;
+    std::unique_ptr<Screen> screen_;
+    struct notcurses *context_ = nullptr;
+    struct ncplane *plane_ = nullptr;
 
     int rows_ = 0;
     int columns_ = 0;
     Layout layout_;
     LineEditor input_;
     std::chrono::steady_clock::time_point typed_at_;
-    std::string hint_;    // instead of the usual status, until something happens
+    std::string hint_;    // instead of the usual status, until the next key
     int chat_scroll_ = 0; // rows up from the end
     bool playlist_focused_ = false;
     PlaylistPosition position_;
@@ -591,18 +711,8 @@ private:
 
 bool RunChatScreen(ChatSession &session, const std::optional<Theme> &theme)
 {
-    const Screen screen;
-    if (!screen.context())
-    {
-        return false;
-    }
-    // notcurses has put its own handlers in place, which end the program at once
     g_interrupted = 0;
     g_ended = 0;
-    std::signal(SIGINT, OnSignal);
-    std::signal(SIGTERM, OnSignal);
-    std::signal(SIGHUP, OnSignal);
-    notcurses_mice_enable(screen.context(), NCMICE_BUTTON_EVENT);
-    ChatScreen(session, screen.context(), theme ? *theme : ThemeFromTerminal(ReadTerminalColors(screen.context()))).run();
-    return true;
+    ChatScreen screen(session, theme);
+    return screen.open() && screen.run();
 }

@@ -28,8 +28,17 @@ namespace
 constexpr const char *kHelp =
     "Type what to change, and the playlist follows. These commands do the rest:\n"
     "/new TEXT - make a new playlist instead of changing this one\n"
+    "/tracks 20, /duration 1h30m - set the length\n"
+    "/genre rock; jazz, /artist NAME, /year 1980s - only choose from these tracks\n"
+    "/max-per-artist 2, /spread-artists - keep one artist from taking over\n"
+    "/options - show what is set; off removes one, as in /tracks off\n"
+    "/backend chatgpt best - switch to another AI, and model if you like\n"
+    "/undo, /redo - take back the last change, or make it again\n"
+    "/play - listen to the playlist in tui-player, and come back here after\n"
     "/save FILE - save the playlist as M3U, or as plain text if the name ends in .txt\n"
     "/quit - leave\n"
+    "In the playlist, d removes a track, J and K move it down and up, p pins it so that it stays, "
+    "and u and Ctrl-R undo and redo.\n"
     "Tab goes to the playlist and back, Page Up and Page Down scroll, Up and Down bring back what you "
     "typed before, and Esc cancels a request.";
 
@@ -82,6 +91,21 @@ private:
     std::streambuf *before_;
 };
 
+std::string Name(const TrackMetadata &track)
+{
+    return '"' + SafeText(track.title ? *track.title : track.filename) + '"';
+}
+
+std::string Join(const std::vector<std::string> &parts)
+{
+    std::string text;
+    for (const std::string &part : parts)
+    {
+        text += (text.empty() ? "" : ", ") + part;
+    }
+    return text;
+}
+
 std::string Describe(const std::vector<TrackMetadata> &tracks)
 {
     return std::to_string(tracks.size()) + (tracks.size() == 1 ? " track, " : " tracks, ") +
@@ -107,9 +131,11 @@ std::string WithEarlierRequests(const std::string &text, const std::vector<std::
 } // namespace
 
 ChatSession::ChatSession(std::unique_ptr<AIBackend> backend, std::vector<TrackMetadata> library, ChatOptions options)
-    : backend_(std::move(backend)), library_(std::move(library)), rules_(std::move(options.rules)),
-      file_(std::move(options.file)), playlist_(std::move(options.playlist))
+    : backend_(std::move(backend)), all_tracks_(std::move(library)), options_(std::move(options)),
+      file_(options_.file), costs_money_(backend_->costsMoney())
 {
+    library_ = options_.rules.filter().apply(all_tracks_);
+    now_.playlist = std::exchange(options_.playlist, {});
     const std::string count = std::to_string(library_.size()) + (library_.size() == 1 ? " track" : " tracks");
     std::string welcome;
     if (!backend_->canRefine())
@@ -117,7 +143,7 @@ ChatSession::ChatSession(std::unique_ptr<AIBackend> backend, std::vector<TrackMe
         welcome = "Type words to look for in " + count + ", such as an artist, a genre or a decade. "
                   "This backend goes by words only, so each message makes a new playlist.";
     }
-    else if (playlist_.empty())
+    else if (now_.playlist.empty())
     {
         welcome = "What would you like to hear? There are " + count + " to choose from. "
                   "After that, say what to change, such as \"slower\" or \"more from the 80s\".";
@@ -170,17 +196,12 @@ bool ChatSession::submit(const std::string &line)
 
     if (text.starts_with('/'))
     {
-        const size_t space = text.find(' ');
-        const std::string name = Lower(text.substr(0, space));
-        if (name == "/new" && space != std::string::npos)
+        // The others change what the backend is working with
+        const std::string name = Lower(text.substr(0, text.find(' ')));
+        const std::set<std::string> any_time = {"/help", "/save", "/play", "/options", "/quit", "/exit"};
+        if (busy() && !any_time.contains(name))
         {
-            if (busy())
-            {
-                return false;
-            }
-            say(ChatMessage::From::User, SafeText(text));
-            ask(Trim(text.substr(space)), false);
-            return true;
+            return false;
         }
         say(ChatMessage::From::User, SafeText(text));
         command(text);
@@ -192,7 +213,7 @@ bool ChatSession::submit(const std::string &line)
         return false;
     }
     say(ChatMessage::From::User, SafeText(text));
-    ask(text, !playlist_.empty() && backend_->canRefine());
+    ask(text, true);
     return true;
 }
 
@@ -213,6 +234,30 @@ void ChatSession::command(const std::string &line)
     {
         quit();
     }
+    else if (name == "/play")
+    {
+        play();
+    }
+    else if (name == "/undo" || name == "/redo")
+    {
+        say(ChatMessage::From::Program, name == "/undo" ? undo() : redo());
+    }
+    else if (name == "/options")
+    {
+        showOptions();
+    }
+    else if (name == "/backend")
+    {
+        switchBackend(argument);
+    }
+    else if (name.size() > 1 && ChatRules::exists(name.substr(1)))
+    {
+        setRule(name.substr(1), argument);
+    }
+    else if (name == "/new" && !argument.empty())
+    {
+        ask(argument, false);
+    }
     else if (name == "/new")
     {
         say(ChatMessage::From::Error, "Say what the new playlist should be, such as: /new quiet jazz");
@@ -223,16 +268,49 @@ void ChatSession::command(const std::string &line)
     }
 }
 
-void ChatSession::ask(const std::string &text, bool refine)
+void ChatSession::ask(const std::string &text, bool keep_edits)
 {
-    PlaylistRequest request = rules_;
+    PlaylistRequest request;
+    request.length = options_.rules.length;
+    request.variety = options_.rules.variety;
+    request.shuffle = options_.shuffle;
+    request.verbose = options_.verbose;
+    keep_edits_ = keep_edits;
+
+    std::vector<TrackMetadata> choices = library_;
+    std::vector<TrackMetadata> current;
+    if (keep_edits)
+    {
+        std::erase_if(choices, [this](const TrackMetadata &track) { return now_.removed.contains(track.filepath); });
+        // The rules can have changed since these were chosen
+        const TagFilter filter = options_.rules.filter();
+        for (const TrackMetadata &track : now_.playlist)
+        {
+            const bool pinned = now_.pinned.contains(track.filepath);
+            if (pinned)
+            {
+                request.pinned.push_back(track);
+            }
+            if (pinned || filter.accepts(track))
+            {
+                current.push_back(track);
+            }
+        }
+        if (const size_t left_out = now_.playlist.size() - current.size(); left_out > 0 && backend_->canRefine())
+        {
+            say(ChatMessage::From::Program, "Leaving out " + std::to_string(left_out) +
+                                                (left_out == 1 ? " track" : " tracks") + " that the filters don't match");
+        }
+    }
+    const bool refine = !current.empty() && backend_->canRefine();
+
     // The requests to the APIs are JSON, which has to be valid UTF-8
     asked_ = SanitizeUtf8(text);
     refining_ = refine;
-    request.prompt = refine ? WithEarlierRequests(asked_, requests_) : asked_;
+    request.prompt = refine ? WithEarlierRequests(asked_, now_.requests) : asked_;
     if (refine)
     {
-        request.refine = playlist_;
+        request.refine = std::move(current);
         request.shuffle = false; // Only what was asked for should change
     }
 
@@ -240,7 +318,7 @@ void ChatSession::ask(const std::string &text, bool refine)
     result_.reset();
     asked_at_ = std::chrono::steady_clock::now();
     worker_ = std::jthread(
-        [this, request = std::move(request)](const std::stop_token &stop)
+        [this, choices = std::move(choices), request = std::move(request)](const std::stop_token &stop)
         {
             const Reporter reporter(
                 [this](MessageKind kind, const std::string &message)
@@ -254,7 +332,7 @@ void ChatSession::ask(const std::string &text, bool refine)
             std::optional<std::vector<TrackMetadata>> tracks;
             try
             {
-                tracks = MakePlaylist(backend_.get(), library_, request, reporter, stop);
+                tracks = MakePlaylist(backend_.get(), choices, request, reporter, stop);
             }
             catch (const std::exception &e)
             {
@@ -292,19 +370,27 @@ bool ChatSession::update()
         }
         else if (result_)
         {
-            playlist_ = std::move(*result_);
-            ++playlist_number_;
-            saved_ = false;
-            if (!refining_)
+            Version next;
+            if (keep_edits_)
             {
-                requests_.clear();
+                next.pinned = now_.pinned;
+                next.removed = now_.removed;
             }
-            requests_.push_back(asked_);
+            if (refining_)
+            {
+                next.requests = now_.requests;
+            }
+            next.requests.push_back(asked_);
+            next.playlist = std::move(*result_);
+            next.content = ++last_content_;
+            next.change = '"' + SafeText(asked_) + '"';
+            changeTo(std::move(next));
+            ++playlist_number_;
             // With a length, MakePlaylist has just said this
-            if (rules_.length.empty())
+            if (options_.rules.length.empty())
             {
                 say(ChatMessage::From::Program,
-                    (refining_ ? "Changed the playlist: " : "Made a playlist: ") + Describe(playlist_) + ".");
+                    (refining_ ? "Changed the playlist: " : "Made a playlist: ") + Describe(now_.playlist) + ".");
             }
         }
         result_.reset();
@@ -342,7 +428,7 @@ void ChatSession::quit()
 
 void ChatSession::save(const std::string &name)
 {
-    if (playlist_.empty())
+    if (now_.playlist.empty())
     {
         say(ChatMessage::From::Error, "There is no playlist to save yet.");
         return;
@@ -364,10 +450,10 @@ void ChatSession::save(const std::string &name)
     writeFile(file);
 }
 
-void ChatSession::writeFile(const std::string &file)
+bool ChatSession::writePlaylist(const std::string &file)
 {
     const ErrorOutput errors;
-    const bool written = Playlist::fromTracks(playlist_).saveToFile(file, FormatForFile(file));
+    const bool written = Playlist::fromTracks(now_.playlist).saveToFile(file, FormatForFile(file));
     if (std::string text = errors.text(); !text.empty())
     {
         // The chat says itself what kind of message it is
@@ -377,43 +463,234 @@ void ChatSession::writeFile(const std::string &file)
         }
         say(written ? ChatMessage::From::Warning : ChatMessage::From::Error, text);
     }
-    if (written)
+    return written;
+}
+
+void ChatSession::writeFile(const std::string &file)
+{
+    if (writePlaylist(file))
     {
         file_ = file;
-        saved_ = true;
+        saved_file_ = file;
+        saved_content_ = now_.content;
         written_.insert(AbsolutePath(file));
         say(ChatMessage::From::Program, "Saved as " + SafeText(file) + ".");
     }
 }
 
+void ChatSession::play()
+{
+    if (now_.playlist.empty())
+    {
+        say(ChatMessage::From::Error, "There is no playlist to play yet.");
+        return;
+    }
+    // The player remembers its place by the file, so give it the user's own if possible
+    if (!saved_file_.empty() && now_.content == saved_content_)
+    {
+        file_to_play_ = AbsolutePath(saved_file_);
+        return;
+    }
+    const char *home = std::getenv("HOME");
+    const std::filesystem::path folder = std::filesystem::path(home ? home : ".") / ".cache" / "vibe-playlist";
+    std::error_code ec;
+    std::filesystem::create_directories(folder, ec); // If this fails, so does writing
+    const std::string file = (folder / "chat.m3u").string();
+    if (writePlaylist(file))
+    {
+        file_to_play_ = file;
+    }
+}
+
+void ChatSession::changeTo(Version next)
+{
+    constexpr size_t kMostVersions = 100;
+    undo_.push_back(std::exchange(now_, std::move(next)));
+    if (undo_.size() > kMostVersions)
+    {
+        undo_.erase(undo_.begin());
+    }
+    redo_.clear();
+    moved_.clear();
+    changed_ = true;
+}
+
+bool ChatSession::remove(size_t index)
+{
+    if (busy() || index >= now_.playlist.size())
+    {
+        return false;
+    }
+    Version next = now_;
+    const TrackMetadata &track = now_.playlist[index];
+    next.pinned.erase(track.filepath);
+    next.removed.insert(track.filepath);
+    next.playlist.erase(next.playlist.begin() + static_cast<std::ptrdiff_t>(index));
+    next.content = ++last_content_;
+    next.change = "removing " + Name(track);
+    changeTo(std::move(next));
+    return true;
+}
+
+bool ChatSession::move(size_t index, int places)
+{
+    const auto target = static_cast<int64_t>(index) + places;
+    if (busy() || index >= now_.playlist.size() || places == 0 || target < 0 ||
+        target >= static_cast<int64_t>(now_.playlist.size()))
+    {
+        return false;
+    }
+    Version next = now_;
+    const TrackMetadata track = now_.playlist[index];
+    next.playlist.erase(next.playlist.begin() + static_cast<std::ptrdiff_t>(index));
+    next.playlist.insert(next.playlist.begin() + static_cast<std::ptrdiff_t>(target), track);
+    next.content = ++last_content_;
+    next.change = "moving " + Name(track);
+    if (moved_ == track.filepath && now_.content != saved_content_)
+    {
+        // One change, however many steps it takes
+        now_ = std::move(next);
+        changed_ = true;
+        return true;
+    }
+    changeTo(std::move(next));
+    moved_ = track.filepath;
+    return true;
+}
+
+bool ChatSession::togglePin(size_t index)
+{
+    if (busy() || index >= now_.playlist.size())
+    {
+        return false;
+    }
+    Version next = now_;
+    const TrackMetadata &track = now_.playlist[index];
+    const bool was_pinned = next.pinned.erase(track.filepath) > 0;
+    if (!was_pinned)
+    {
+        next.pinned.insert(track.filepath);
+    }
+    next.change = (was_pinned ? "unpinning " : "pinning ") + Name(track);
+    changeTo(std::move(next));
+    return true;
+}
+
+bool ChatSession::isPinned(size_t index) const
+{
+    return index < now_.playlist.size() && now_.pinned.contains(now_.playlist[index].filepath);
+}
+
+std::string ChatSession::undo()
+{
+    if (busy() || undo_.empty())
+    {
+        return busy() ? "Not while a playlist is being made" : "There is nothing to undo";
+    }
+    const std::string change = now_.change;
+    redo_.push_back(std::exchange(now_, std::move(undo_.back())));
+    undo_.pop_back();
+    moved_.clear();
+    changed_ = true;
+    return "Undid " + change;
+}
+
+std::string ChatSession::redo()
+{
+    if (busy() || redo_.empty())
+    {
+        return busy() ? "Not while a playlist is being made" : "There is nothing to redo";
+    }
+    undo_.push_back(std::exchange(now_, std::move(redo_.back())));
+    redo_.pop_back();
+    moved_.clear();
+    changed_ = true;
+    return "Redid " + now_.change;
+}
+
+void ChatSession::setRule(const std::string &name, const std::string &value)
+{
+    ChatRules rules = options_.rules;
+    std::string problem;
+    if (!rules.set(name, SanitizeUtf8(value), problem))
+    {
+        say(ChatMessage::From::Error, problem);
+        return;
+    }
+    std::string result = "From your next message on: " + (rules.describe().empty() ? "no rules" : Join(rules.describe()));
+    if (name == "genre" || name == "artist" || name == "year")
+    {
+        std::vector<TrackMetadata> matching = rules.filter().apply(all_tracks_);
+        if (matching.empty())
+        {
+            say(ChatMessage::From::Error, "No tracks in the library match that, so nothing has changed.");
+            return;
+        }
+        library_ = std::move(matching);
+        result += ". There are " + std::to_string(library_.size()) + " of " + std::to_string(all_tracks_.size()) +
+                  " tracks to choose from";
+    }
+    options_.rules = std::move(rules);
+    say(ChatMessage::From::Program, result + ".");
+}
+
+void ChatSession::switchBackend(const std::string &argument)
+{
+    const size_t space = argument.find(' ');
+    BackendOptions wanted = options_.backend;
+    wanted.type = Lower(argument.substr(0, space));
+    if (wanted.type.empty())
+    {
+        say(ChatMessage::From::Error, "Say which one: claude, chatgpt, llamacpp or keyword");
+        return;
+    }
+    if (space != std::string::npos)
+    {
+        const std::string model = SanitizeUtf8(Trim(argument.substr(space)));
+        (wanted.type == "claude"    ? wanted.claude_model
+         : wanted.type == "chatgpt" ? wanted.chatgpt_model
+                                    : wanted.llama_model_path) = model;
+    }
+    const Reporter reporter(
+        [this](MessageKind kind, const std::string &message)
+        {
+            say(kind == MessageKind::Error ? ChatMessage::From::Error : ChatMessage::From::Warning, message);
+        });
+    std::unique_ptr<AIBackend> backend = options_.create_backend(wanted, reporter);
+    if (!backend)
+    {
+        return;
+    }
+    spent_before_.add(spending_);
+    spending_ = {};
+    backend_ = std::move(backend);
+    costs_money_ = costs_money_ || backend_->costsMoney();
+    options_.backend = std::move(wanted);
+    say(ChatMessage::From::Program,
+        "From your next message on: " + SafeText(backend_->name()) +
+            (backend_->canRefine() ? "." : ". It goes by words only, so each message makes a new playlist."));
+}
+
+void ChatSession::showOptions()
+{
+    const std::string rules = Join(options_.rules.describe());
+    say(ChatMessage::From::Program, "Backend: " + SafeText(backend_->name()) +
+                                        "\nRules: " + (rules.empty() ? "none" : rules) + "\nTracks to choose from: " +
+                                        std::to_string(library_.size()) + " of " + std::to_string(all_tracks_.size()));
+}
+
 std::string ChatSession::rules() const
 {
-    std::vector<std::string> parts;
-    if (rules_.length.tracks > 0)
-    {
-        parts.push_back(std::to_string(rules_.length.tracks) + (rules_.length.tracks == 1 ? " track" : " tracks"));
-    }
-    if (rules_.length.duration_ms > 0)
-    {
-        parts.push_back(DescribePlayingTime(rules_.length.duration_ms));
-    }
-    if (rules_.variety.max_per_artist > 0)
-    {
-        parts.push_back("at most " + std::to_string(rules_.variety.max_per_artist) + " per artist");
-    }
-    if (rules_.variety.spread_artists)
-    {
-        parts.emplace_back("artists apart");
-    }
-    std::string text;
-    for (const std::string &part : parts)
-    {
-        text += (text.empty() ? "" : ", ") + part;
-    }
-    return text;
+    return Join(options_.rules.describe());
 }
 
 std::string ChatSession::cost() const
 {
-    return backend_->costsMoney() ? spending_.describe() : "";
+    if (!costs_money_)
+    {
+        return "";
+    }
+    Spending total = spent_before_;
+    total.add(spending_);
+    return total.describe();
 }

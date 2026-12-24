@@ -28,6 +28,7 @@ struct PromptConfig
     // The playlist to change as the request asks, as places in the library; empty
     // for a new one. These tracks are shown on top of max_tracks_in_prompt.
     std::vector<size_t> current;
+    std::vector<size_t> pinned; // those of them to keep in any case
 };
 
 class AIPromptBuilder
@@ -47,10 +48,11 @@ public:
                                              const VarietyRules &variety = {});
 
     // The same for changing a playlist as the request asks. current has the places
-    // of its tracks in the library, in play order.
+    // of its tracks in the library, in play order, and pinned those to keep in any case.
     static std::string toolSearchRefineMessage(const std::string &user_request,
                                                const std::vector<TrackMetadata> &library,
-                                               const std::vector<size_t> &current, size_t track_count = 0,
+                                               const std::vector<size_t> &current,
+                                               const std::vector<size_t> &pinned = {}, size_t track_count = 0,
                                                const VarietyRules &variety = {});
 
     // JSON Schema for the final answer: {"tracks": [library indices in play order]}

@@ -53,6 +53,7 @@ struct Script
     // Only to be read while the session isn't busy
     Strings prompts;
     std::vector<std::vector<size_t>> current;
+    std::vector<std::string> library; // the titles
 };
 
 class ScriptedBackend : public AIBackend
@@ -60,11 +61,17 @@ class ScriptedBackend : public AIBackend
 public:
     explicit ScriptedBackend(std::shared_ptr<Script> script) : script_(std::move(script)) {}
 
-    std::optional<Strings> generate(const std::string &prompt, const std::vector<TrackMetadata> & /*library*/,
+    std::optional<Strings> generate(const std::string &prompt, const std::vector<TrackMetadata> &library,
                                     StreamCallback /*callback*/, bool /*verbose*/, const TrackMetadata * /*like*/) override
     {
         script_->prompts.push_back(prompt);
         script_->current.push_back(current_);
+        std::string titles;
+        for (const TrackMetadata &track : library)
+        {
+            titles += track.title.value_or("?") + " ";
+        }
+        script_->library.push_back(titles);
         while (script_->wait_for_stop && !stop_.stop_requested())
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -269,4 +276,171 @@ TEST(ChatSession, SearchesAnewWithTheKeywordBackend)
     }
     ASSERT_EQ(session.playlist().size(), 1u);
     EXPECT_EQ(session.playlist()[0].title, "T4");
+}
+
+TEST(ChatSession, EditsByHand)
+{
+    Chat chat({Strings{"0", "1", "2", "3"}});
+    EXPECT_FALSE(chat.session.remove(0)); // Nothing there yet
+    EXPECT_EQ(chat.session.undo(), "There is nothing to undo");
+    chat.send("four");
+    EXPECT_TRUE(chat.session.remove(1));
+    EXPECT_TRUE(chat.session.move(0, 1));
+    EXPECT_TRUE(chat.session.move(1, 1));
+    EXPECT_EQ(chat.titles(), "T2 T3 T0 ");
+    EXPECT_FALSE(chat.session.move(2, 1));
+    EXPECT_FALSE(chat.session.move(0, -1));
+    EXPECT_FALSE(chat.session.remove(3));
+
+    // Moving one track counts as one change
+    EXPECT_EQ(chat.session.undo(), "Undid moving \"T0\"");
+    EXPECT_EQ(chat.titles(), "T0 T2 T3 ");
+    EXPECT_EQ(chat.session.undo(), "Undid removing \"T1\"");
+    EXPECT_EQ(chat.session.undo(), "Undid \"four\"");
+    EXPECT_EQ(chat.titles(), "");
+    EXPECT_EQ(chat.session.redo(), "Redid \"four\"");
+    EXPECT_EQ(chat.session.redo(), "Redid removing \"T1\"");
+    EXPECT_EQ(chat.titles(), "T0 T2 T3 ");
+    EXPECT_TRUE(chat.session.togglePin(0));
+    EXPECT_TRUE(chat.session.isPinned(0));
+    EXPECT_EQ(chat.session.redo(), "There is nothing to redo"); // A new change ends that
+    chat.send("/undo");
+    EXPECT_EQ(chat.last(), "Undid pinning \"T0\"");
+    EXPECT_FALSE(chat.session.isPinned(0));
+}
+
+TEST(ChatSession, KnowsWhichVersionIsSaved)
+{
+    const TempDir dir;
+    Chat chat({Strings{"0", "1"}});
+    chat.send("two");
+    chat.send("/save " + dir.file("a.m3u"));
+    EXPECT_TRUE(chat.session.togglePin(0)); // Not in the file anyway
+    EXPECT_TRUE(chat.session.isSaved());
+    EXPECT_TRUE(chat.session.remove(0));
+    EXPECT_FALSE(chat.session.isSaved());
+    chat.session.undo();
+    EXPECT_TRUE(chat.session.isSaved());
+}
+
+TEST(ChatSession, TheBackendKeepsToTheEdits)
+{
+    Chat chat({Strings{"0", "1", "2", "3"}, Strings{"3"}, Strings{"4"}});
+    chat.send("four");
+    chat.session.togglePin(1);
+    chat.session.remove(2);
+    chat.send("fewer");
+    // Without T2, the fourth of what is left is T4. T1 comes back, as it is pinned.
+    EXPECT_EQ(chat.script->library[1], "T0 T1 T3 T4 T5 ");
+    EXPECT_EQ(chat.titles(), "T1 T4 ");
+    EXPECT_TRUE(chat.session.isPinned(0));
+
+    // Undoing takes back the request too
+    chat.session.undo();
+    EXPECT_EQ(chat.titles(), "T0 T1 T3 ");
+    chat.send("/new other");
+    EXPECT_EQ(chat.titles(), "T4 ");
+    EXPECT_EQ(chat.script->library[2], "T0 T1 T2 T3 T4 T5 ");
+    EXPECT_FALSE(chat.session.isPinned(0));
+}
+
+TEST(ChatSession, ForgetsRequestsThatWereUndone)
+{
+    Chat chat({Strings{"0", "1"}, Strings{"1"}});
+    chat.send("calm");
+    chat.send("loud");
+    chat.session.undo();
+    chat.send("short");
+    EXPECT_EQ(chat.script->prompts[2], "short\n\nThe playlist already follows my earlier requests, the oldest first:\n"
+                                       "- calm");
+}
+
+TEST(ChatSession, NothingChangesWhileTheBackendWorks)
+{
+    Chat chat({Strings{"0", "1"}});
+    chat.send("two");
+    chat.script->wait_for_stop = true;
+    EXPECT_TRUE(chat.session.submit("more"));
+    EXPECT_FALSE(chat.session.remove(0));
+    EXPECT_FALSE(chat.session.move(0, 1));
+    EXPECT_FALSE(chat.session.togglePin(0));
+    EXPECT_EQ(chat.session.undo(), "Not while a playlist is being made");
+    EXPECT_FALSE(chat.session.submit("/tracks 5"));
+    EXPECT_FALSE(chat.session.submit("/undo"));
+    EXPECT_TRUE(chat.session.submit("/options"));
+    chat.session.cancel();
+    chat.wait();
+    EXPECT_EQ(chat.titles(), "T0 T1 ");
+}
+
+TEST(ChatSession, ChangesTheRules)
+{
+    std::vector<std::optional<Strings>> answers = {Strings{"0", "1"}, Strings{"0"}};
+    Chat chat(std::move(answers));
+    chat.send("two");
+    chat.session.togglePin(0);
+    chat.send("/artist Artist 0; Artist 5");
+    EXPECT_EQ(chat.last(), "From your next message on: artist: Artist 0 or Artist 5. There are 2 of 6 tracks to choose from.");
+    chat.send("/artist Nobody");
+    EXPECT_EQ(chat.last(), "No tracks in the library match that, so nothing has changed.");
+    EXPECT_EQ(chat.session.rules(), "artist: Artist 0 or Artist 5");
+    chat.send("/artist Artist 5; Artist 4");
+    chat.send("another");
+    // T0 is pinned, so it stays although it doesn't match, and T1 has to go
+    EXPECT_EQ(chat.script->library[1], "T4 T5 T0 ");
+    EXPECT_EQ(chat.titles(), "T0 T4 ");
+    chat.send("/tracks 0");
+    EXPECT_EQ(chat.session.messages().back().from, ChatMessage::From::Error);
+    chat.send("/options");
+    EXPECT_EQ(chat.last(), "Backend: scripted\nRules: artist: Artist 5 or Artist 4\nTracks to choose from: 2 of 6");
+    EXPECT_EQ(chat.script->prompts.size(), 2u); // Commands ask nothing
+}
+
+TEST(ChatSession, SwitchesTheBackend)
+{
+    ChatOptions options;
+    BackendOptions asked;
+    options.create_backend = [&asked](const BackendOptions &wanted, const Reporter &reporter)
+    {
+        asked = wanted;
+        if (wanted.type != "keyword")
+        {
+            reporter.error("no such luck");
+            return std::unique_ptr<AIBackend>();
+        }
+        return std::unique_ptr<AIBackend>(std::make_unique<KeywordBackend>());
+    };
+    Chat chat({Strings{"0", "1"}}, std::move(options));
+    chat.send("two");
+    chat.session.togglePin(1);
+    chat.send("/backend ChatGPT Best");
+    EXPECT_EQ(asked.type, "chatgpt");
+    EXPECT_EQ(asked.chatgpt_model, "Best");
+    EXPECT_EQ(chat.last(), "no such luck");
+    EXPECT_EQ(chat.session.backendName(), "scripted");
+    chat.send("/backend");
+    EXPECT_EQ(chat.session.messages().back().from, ChatMessage::From::Error);
+    chat.send("/backend keyword");
+    EXPECT_EQ(asked.chatgpt_model, "fast"); // The one that didn't work isn't kept
+    EXPECT_EQ(chat.session.cost(), "about $0.0100"); // It has still been spent
+    chat.send("T4");
+    EXPECT_EQ(chat.titles(), "T1 T4 "); // With the pinned track
+}
+
+TEST(ChatSession, GivesThePlayerAFile)
+{
+    const TempDir dir;
+    const ScopedEnv home("HOME", dir.path().string());
+    Chat chat({Strings{"0", "1"}});
+    chat.send("/play");
+    EXPECT_FALSE(chat.session.takeFileToPlay());
+    chat.send("two");
+    chat.send("/play");
+    EXPECT_EQ(chat.session.takeFileToPlay(), dir.file(".cache/vibe-playlist/chat.m3u"));
+    EXPECT_FALSE(chat.session.takeFileToPlay()); // Only once
+    EXPECT_NE(ReadFile(dir.file(".cache/vibe-playlist/chat.m3u")).find("/lib/T1.mp3"), std::string::npos);
+    EXPECT_FALSE(chat.session.isSaved());
+    chat.send("/save " + dir.file("mine.m3u"));
+    chat.send("/play");
+    EXPECT_EQ(chat.session.takeFileToPlay(), std::filesystem::weakly_canonical(dir.file("mine.m3u")).string());
 }

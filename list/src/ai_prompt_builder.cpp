@@ -130,14 +130,20 @@ std::string AIPromptBuilder::toolSearchUserMessage(const std::string &user_reque
 
 std::string AIPromptBuilder::toolSearchRefineMessage(const std::string &user_request,
                                                      const std::vector<TrackMetadata> &library,
-                                                     const std::vector<size_t> &current, size_t track_count,
+                                                     const std::vector<size_t> &current,
+                                                     const std::vector<size_t> &pinned, size_t track_count,
                                                      const VarietyRules &variety)
 {
     std::ostringstream msg;
     msg << "My library has " << library.size() << " tracks. This is my current playlist, in play order, with the "
         << "library index of each track:\n\n<playlist>\n";
     for (const size_t index : current)
-        msg << LibraryTools::trackJson(index, library[index]).dump() << "\n";
+    {
+        json track = LibraryTools::trackJson(index, library[index]);
+        if (std::ranges::find(pinned, index) != pinned.end())
+            track["pinned"] = true;
+        msg << track.dump() << "\n";
+    }
     msg << "</playlist>\n\nChange it for this request:\n\n"
         << "<request>\n"
         << user_request << "\n"
@@ -145,6 +151,8 @@ std::string AIPromptBuilder::toolSearchRefineMessage(const std::string &user_req
         << kRefineAdvice << (track_count > 0 ? askForTracks(track_count, "tracks") : kKeepLength);
     if (const std::string asked = askForVariety(variety, "track"); !asked.empty())
         msg << "\n\n" << asked;
+    if (!pinned.empty())
+        msg << "\n\nKeep every track that is marked as pinned.";
     msg << "\n\nReply with the whole new playlist, including the tracks you keep.";
     return msg.str();
 }
@@ -486,6 +494,8 @@ std::string AIPromptBuilder::buildPrompt(
         prompt << "\nThe current playlist has these songs, in this order: ";
         for (size_t i = 0; i < config.current.size(); i++)
             prompt << (i == 0 ? "" : ", ") << numbers[config.current[i]];
+        for (size_t i = 0; i < config.pinned.size(); i++)
+            prompt << (i == 0 ? "\nKeep these of them in any case: " : ", ") << numbers[config.pinned[i]];
         prompt << "\nGive the whole new playlist, including the songs you keep.\n";
     }
 

@@ -182,8 +182,11 @@ TEST(ToolSearch, RefineMessageHasThePlaylistInOrder)
         << msg;
     EXPECT_NE(msg.find("<request>\nbut slower\n</request>"), std::string::npos);
     EXPECT_NE(msg.find("about as long as it is now"), std::string::npos);
-    const std::string with_length = AIPromptBuilder::toolSearchRefineMessage("but slower", lib, {7, 2}, 5, {2, false});
+    const std::string with_length = AIPromptBuilder::toolSearchRefineMessage("but slower", lib, {7, 2}, {2}, 5, {2, false});
     EXPECT_NE(with_length.find("Choose 5 tracks"), std::string::npos);
+    EXPECT_NE(with_length.find("\"index\":2,\"pinned\":true"), std::string::npos);
+    EXPECT_NE(with_length.find("Keep every track that is marked as pinned"), std::string::npos);
+    EXPECT_EQ(msg.find("pinned"), std::string::npos);
     EXPECT_NE(with_length.find("at most 2 tracks by the same artist"), std::string::npos);
     EXPECT_EQ(with_length.find("about as long as it is now"), std::string::npos);
 }
@@ -197,6 +200,7 @@ TEST(BuildPrompt, RefiningShowsTheWholePlaylistAndTracksLikeIt)
     PromptConfig config;
     config.max_tracks_in_prompt = 3;
     config.current = {190, 20, 21, 22, 10};
+    config.pinned = {190};
     std::vector<size_t> sampled;
     const std::string prompt = AIPromptBuilder::buildPrompt("but slower", lib, sampled, config);
     ASSERT_EQ(sampled.size(), 8u); // The playlist, and three others
@@ -209,10 +213,13 @@ TEST(BuildPrompt, RefiningShowsTheWholePlaylistAndTracksLikeIt)
     for (const size_t index : config.current)
         numbers += (index == 190 ? "" : ", ") + std::to_string(std::ranges::find(sampled, index) - sampled.begin() + 1);
     EXPECT_NE(prompt.find(numbers + "\n"), std::string::npos) << prompt;
+    const auto place = std::ranges::find(sampled, size_t{190}) - sampled.begin() + 1;
+    EXPECT_NE(prompt.find("Keep these of them in any case: " + std::to_string(place) + "\n"), std::string::npos);
 
     // With room for them, tracks like those in the playlist come before the others
     config.max_tracks_in_prompt = 20;
     config.current = {190};
+    config.pinned.clear();
     AIPromptBuilder::buildPrompt("but slower", lib, sampled, config);
     EXPECT_EQ(sampled.size(), 21u);
     EXPECT_TRUE(std::ranges::count(sampled, 5u));

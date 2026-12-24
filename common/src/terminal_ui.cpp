@@ -68,7 +68,7 @@ KeyPress ReadKeyPress(struct notcurses *context, const struct timespec *deadline
         }
         if (ch == 0 || ni.evtype != NCTYPE_RELEASE)
         {
-            return {ch, ni.y, ni.x, TypedText(ni)};
+            return {ch, ni.y, ni.x, TypedText(ni), ncinput_ctrl_p(&ni)};
         }
     }
 }

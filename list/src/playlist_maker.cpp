@@ -51,10 +51,11 @@ std::string CountTracks(size_t count, const std::string &kind = "")
     return std::to_string(count) + " " + kind + (count == 1 ? "track" : "tracks");
 }
 
-void LimitArtists(std::vector<TrackMetadata> &tracks, const VarietyRules &variety, const Reporter &reporter)
+void LimitArtists(std::vector<TrackMetadata> &tracks, const VarietyRules &variety, const Reporter &reporter,
+                  size_t keep = 0)
 {
     const size_t before = tracks.size();
-    tracks = LimitPerArtist(tracks, variety.max_per_artist);
+    tracks = LimitPerArtist(tracks, variety.max_per_artist, keep);
     if (const size_t left_out = before - tracks.size(); left_out > 0)
     {
         reporter.info("Left out " + CountTracks(left_out) + " over the limit per artist");
@@ -69,6 +70,42 @@ std::unordered_set<std::string> PathsOf(const std::vector<TrackMetadata> &tracks
         paths.insert(track.filepath);
     }
     return paths;
+}
+
+// Puts back the pinned tracks that the backend left out: each after the one that it came
+// after in the playlist as it was, as far as that is still there
+void AddPinned(std::vector<TrackMetadata> &tracks, const std::vector<TrackMetadata> &pinned,
+               const std::vector<TrackMetadata> &before)
+{
+    const std::vector<TrackMetadata> &order = before.empty() ? pinned : before;
+    const auto find = [](const std::vector<TrackMetadata> &list, const std::string &path)
+    { return std::ranges::find(list, path, &TrackMetadata::filepath); };
+    for (const TrackMetadata &track : pinned)
+    {
+        if (find(tracks, track.filepath) != tracks.end())
+        {
+            continue;
+        }
+        auto place = tracks.begin();
+        for (auto earlier = find(order, track.filepath); earlier != order.begin();)
+        {
+            --earlier;
+            if (const auto found = find(tracks, earlier->filepath); found != tracks.end())
+            {
+                place = tracks.begin() + (found - tracks.begin()) + 1;
+                break;
+            }
+        }
+        tracks.insert(place, track);
+    }
+}
+
+// Has first the ones to keep, and then the others. Both stay in order.
+size_t MoveToFront(std::vector<TrackMetadata> &tracks, const std::unordered_set<std::string> &paths)
+{
+    const auto others = std::ranges::stable_partition(
+        tracks, [&](const TrackMetadata &track) { return paths.contains(track.filepath); });
+    return tracks.size() - others.size();
 }
 
 // Adds the tracks that aren't in the library yet, and returns where in it all of them
@@ -399,11 +436,13 @@ std::optional<std::vector<TrackMetadata>> MakePlaylist(AIBackend *backend, const
         {
             std::vector<TrackMetadata> choices = library;
             backend->setCurrentPlaylist(AddToLibrary(request.refine, choices));
+            backend->setPinned(AddToLibrary(request.pinned, choices));
             chosen = ChooseTracks(*backend, choices, request, reporter, stop);
         }
         else
         {
             backend->setCurrentPlaylist({});
+            backend->setPinned({});
             chosen = ChooseTracks(*backend, library, request, reporter, stop);
         }
         if (!chosen)
@@ -411,10 +450,27 @@ std::optional<std::vector<TrackMetadata>> MakePlaylist(AIBackend *backend, const
             return std::nullopt;
         }
         tracks = std::move(*chosen);
-        LimitArtists(tracks, variety, reporter);
+        AddPinned(tracks, request.pinned, request.refine);
+
+        // The limits leave out tracks from the end, so what has to stay goes first for now
+        std::unordered_set<std::string> to_keep = PathsOf(request.pinned);
+        if (keep > 0)
+        {
+            to_keep.insert(tracks.front().filepath);
+        }
+        const std::vector<TrackMetadata> in_order = tracks;
+        const size_t keep_count = MoveToFront(tracks, to_keep);
+        LimitArtists(tracks, variety, reporter, keep_count);
         if (!length.empty())
         {
-            tracks = CutToLength(tracks, length, keep);
+            tracks = CutToLength(tracks, length, keep_count);
+        }
+        const std::unordered_set<std::string> left = PathsOf(tracks);
+        tracks = in_order;
+        std::erase_if(tracks, [&](const TrackMetadata &track) { return !left.contains(track.filepath); });
+
+        if (!length.empty())
+        {
             const size_t kept = tracks.size();
             if (refining)
             {

@@ -27,6 +27,8 @@ match the version in `CMakeLists.txt`.
   says, such as "but slower". It works with Claude, ChatGPT and llama.cpp.
 - `--tui` in vibe-playlist opens a full-screen chat, to make a playlist and keep
   changing it until it is right. It always shows about what the chat has cost.
+  You can also remove, move and pin tracks by hand, undo any change, set the
+  options, switch the backend and listen to the playlist in tui-player.
 
 ## [1.1.0] - 2026-12-23
 

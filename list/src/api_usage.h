@@ -68,6 +68,7 @@ class Spending
 {
 public:
     void add(const UsageMeter &meter);
+    void add(const Spending &other);
 
     // For the user, such as "about $0.0123", "more than $0.0123" if the prices of
     // some requests aren't known, or "unknown"

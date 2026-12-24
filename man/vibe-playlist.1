@@ -292,13 +292,38 @@ is the first message,
 gives a playlist to start with, and
 .B \-\-save
 the name of the file to save to.
-The other options apply to the whole chat.
+The other options apply to the whole chat, unless a command changes them.
+That is free, and counts from the next message on.
 With the
 .B keyword
 backend, each message is a new search.
 .TP
 .BI /new " text"
 Make a new playlist, instead of changing this one.
+.TP
+.BI /tracks " n" "\fR, \fB/duration " time "\fR, \fB/max\-per\-artist " n "\fR, \fB/spread\-artists"
+Set these options.
+.B off
+instead of a value removes one.
+.TP
+.BI /genre " names" "\fR, \fB/artist " names "\fR, \fB/year " years"
+Only choose from these tracks.
+.B ;
+separates several values.
+.TP
+.B /options
+Show what is set.
+.TP
+.BI /backend " backend \fR[\fPmodel\fR]"
+Switch to another backend.
+.TP
+.BR /undo ", " /redo
+Take back the last change, by hand or by the backend, or make it again.
+.TP
+.B /play
+Listen to the playlist in
+.BR tui\-player (1),
+and come back to the chat after.
 .TP
 .BI /save " file"
 Save the playlist as M3U, or as plain text if the name ends in
@@ -321,6 +346,19 @@ Cancel a request, which may still cost something, or else empty the line.
 .TP
 .B Tab
 Go to the playlist and back.
+There,
+.B d
+removes a track, which the backend then doesn't choose again,
+.B J
+and
+.B K
+move it down and up,
+.B p
+pins it so that it always stays, and
+.B u
+and
+.B Ctrl\-R
+undo and redo.
 .TP
 .BR "Page Up" ", " "Page Down"
 Scroll the chat.
@@ -353,6 +391,11 @@ The players' settings file. The chat uses its
 .TP
 .I ~/.cache/vibe-player/metadata_*.json
 The cached tags of each library, one file per library.
+.TP
+.I ~/.cache/vibe-playlist/chat.m3u
+The playlist that
+.B /play
+opens, unless it is saved.
 .TP
 .I ~/.cache/vibe-playlist/vibe-playlist.log
 Warnings and errors. With

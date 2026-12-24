@@ -45,6 +45,8 @@ struct PlaylistRequest
     // A playlist to change as the prompt says, instead of making a new one. Its tracks
     // can be kept even if they aren't in the library. Not together with like.
     std::vector<TrackMetadata> refine;
+    // Tracks to have in the playlist, whatever the backend chooses and whatever the limits
+    std::vector<TrackMetadata> pinned;
 
     PlaylistLength length;
     VarietyRules variety;

@@ -44,8 +44,10 @@ private:
     std::map<std::string, size_t> counts_;
 };
 
-// Leaves out the tracks of an artist after the first max_per_artist
-std::vector<TrackMetadata> LimitPerArtist(const std::vector<TrackMetadata> &tracks, size_t max_per_artist);
+// Leaves out the tracks of an artist after the first max_per_artist. The first `keep`
+// tracks always stay, and count.
+std::vector<TrackMetadata> LimitPerArtist(const std::vector<TrackMetadata> &tracks, size_t max_per_artist,
+                                          size_t keep = 0);
 
 // Moves tracks so that no two in a row are by the same artist, or as few as possible
 // if there are too many by one. Otherwise keeps the order. The first `keep` tracks

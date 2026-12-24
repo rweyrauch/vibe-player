@@ -409,6 +409,13 @@ static int Run(int argc, char *argv[])
             request.refine = std::move(*tracks);
         }
 
+        ChatOptions chat;
+        std::vector<TrackMetadata> whole_library; // The chat can change the filters
+        if (use_chat)
+        {
+            whole_library = library;
+        }
+
         // The backend, and what is added to reach a length, only see these
         if (!ApplyFilter(*filter, library, reporter))
         {
@@ -430,12 +437,23 @@ static int Run(int argc, char *argv[])
 
         if (use_chat)
         {
-            ChatOptions chat;
             const std::string first_message = std::exchange(request.prompt, "");
             chat.playlist = std::exchange(request.refine, {});
-            chat.rules = std::move(request);
+            chat.rules.length = length;
+            chat.rules.variety = variety;
+            for (const cxxopts::KeyValue &option : result.arguments())
+            {
+                if (option.key() == "genre" || option.key() == "artist" || option.key() == "year")
+                {
+                    (option.key() == "genre" ? chat.rules.genres : option.key() == "artist" ? chat.rules.artists : chat.rules.years)
+                        .push_back(option.value());
+                }
+            }
+            chat.shuffle = request.shuffle;
+            chat.verbose = verbose;
+            chat.backend = backend_options;
             chat.file = save_to_file ? result["save"].as<std::string>() : "";
-            return RunChat(std::move(backend), std::move(library), std::move(chat), first_message, theme);
+            return RunChat(std::move(backend), std::move(whole_library), std::move(chat), first_message, theme);
         }
     }
     else if (result.contains("directory"))
