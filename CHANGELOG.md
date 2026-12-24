@@ -18,6 +18,9 @@ match the version in `CMakeLists.txt`.
 - `--tracks` and `--duration` in vibe-playlist set the length of the playlist,
   with every backend. vibe-playlist cuts it to that length, or adds similar
   tracks if there are too few.
+- `--genre`, `--artist` and `--year` in vibe-playlist pick tracks by their tags,
+  without AI. With `--prompt` or `--like`, they narrow the library that the AI
+  chooses from.
 
 ## [1.1.0] - 2026-12-23
 

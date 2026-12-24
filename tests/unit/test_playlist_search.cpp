@@ -8,6 +8,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "fold_text.h"
 #include "playlist_search.h"
 
 #include <gtest/gtest.h>

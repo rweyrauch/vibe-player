@@ -15,7 +15,6 @@ target_link_libraries(tui-player-core PUBLIC
     vibe-player-common
     spdlog::spdlog
     tag
-    unistring # to search without regard to case and accents; notcurses needs it too
 )
 
 # Player executable

@@ -27,6 +27,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 
 - Builds playlists from a directory, a single file, or a text prompt
 - Finds more songs like one you give it
+- Picks tracks by genre, artist and year, without AI
 - AI backends: Claude, ChatGPT, llama.cpp (local), or plain keyword matching
 - The Claude and ChatGPT backends search the whole library using tool calls; llama.cpp is shown 50 tracks, chosen to match words in the prompt
 - Extracts and caches track metadata
@@ -66,7 +67,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 - A C++20 compiler (g++ or clang++)
 - Development files for:
   - FFmpeg (libavcodec, libavdevice, libavformat, libavutil, libswscale), which tui-player uses to decode album art
-  - libunistring, ncurses and zlib, which notcurses needs
+  - libunistring, ncurses and zlib, which notcurses needs (vibe-playlist also uses libunistring)
   - OpenSSL, for the Claude and ChatGPT backends
 
 CMake fetches the other dependencies: miniaudio, cxxopts, TagLib, nlohmann/json, cpp-httplib, spdlog, notcurses, and llama.cpp.
@@ -187,6 +188,9 @@ Playlist from a directory:
 ./vibe-playlist --library ~/Music --like song.mp3
 ./vibe-playlist --library ~/Music --like song.mp3 --prompt "but slower"
 
+# By genre, artist or year, without AI
+./vibe-playlist --library ~/Music --genre rock --year 1980-1989 --shuffle
+
 # With a set length
 ./vibe-playlist --library ~/Music --prompt "jazz" --tracks 20
 ./vibe-playlist --library ~/Music --prompt "road trip" --duration 1h30m
@@ -202,7 +206,7 @@ Options:
 | `--directory <path>` | Build a playlist from a directory |
 | `--file <path>` | Build a playlist from one file |
 | `<audio_file>` | Same as `--file` (positional) |
-| `--library <path>` | Music library to search (required with `--prompt` and `--like`) |
+| `--library <path>` | Music library to search (required with `--prompt` and `--like`; also for the [filters](#filters)) |
 | `--prompt <text>` | Describe the playlist you want |
 | `--like <file>` | Find more songs like this one. Add `--prompt` to say what should be different |
 | `--ai-backend <type>` | `claude`, `chatgpt`, `llamacpp` or `keyword` (default: `claude`) |
@@ -211,6 +215,9 @@ Options:
 | `--ai-model <path>` | GGUF model file (required for `llamacpp`) |
 | `--ai-threads <n>` | CPU threads for llama.cpp (default: 4) |
 | `--ai-context-size <n>` | Context size for llama.cpp (default: 4096) |
+| `--genre <name>` | Only tracks of this genre (see [Filters](#filters)) |
+| `--artist <name>` | Only tracks by this artist |
+| `--year <years>` | Only tracks from a year (`1985`), a range (`1980-1989`, `2010-`, `-1969`) or a decade (`1980s`) |
 | `--tracks <n>` | Number of tracks in the playlist (see [Length](#playlist-length)) |
 | `--duration <time>` | About how long it should play: minutes, or a time such as `2h` or `1h30m` |
 | `--shuffle` | Shuffle the playlist |
@@ -219,13 +226,27 @@ Options:
 | `--verbose` | Log everything, not only warnings and errors |
 | `--version` | Print the version |
 
+#### Filters
+
+`--genre`, `--artist` and `--year` pick tracks by their tags. With only `--library`, the playlist has every track that matches, free, offline and without AI:
+
+```bash
+./vibe-playlist --library ~/Music --genre jazz --year 1950s
+./vibe-playlist --library ~/Music --artist "Lou Reed" --artist "David Bowie"
+./vibe-playlist --library ~/Music --genre rock --shuffle --tracks 30
+```
+
+Give an option more than once to accept any of several values. Different options all have to match. A name matches whole words anywhere in the tag, so `rock` finds Indie Rock and `beatles` finds The Beatles, but `rap` doesn't find Trap. Case, accents and punctuation don't matter. Tracks without the tag never match.
+
+With `--prompt` or `--like`, the filters narrow the library first, so the AI only chooses from tracks that match. They also work with `--directory`.
+
 #### Playlist length
 
 `--tracks` and `--duration` don't rely on the AI to count. They ask it for a few tracks more than needed, and vibe-playlist then leaves out what doesn't fit. If there are too few, it adds tracks from your library like the ones already chosen, going by genre, artist and year, and says how many. If nothing similar is left, the playlist stays shorter, with a warning.
 
 With `--duration`, the playlist ends as close to that time as the tracks allow, usually within a few minutes. Tracks whose playing time isn't known are left out. The song given with `--like` always stays and counts toward the length.
 
-With `--directory`, the playlist is cut but not filled up. Add `--shuffle` for a random pick.
+With `--directory`, or with filters and no AI, the playlist is cut but not filled up. Add `--shuffle` for a random pick.
 
 ### Playing playlists
 

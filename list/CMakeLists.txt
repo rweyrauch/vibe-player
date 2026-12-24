@@ -9,6 +9,7 @@ add_library(vibe-playlist-core STATIC
     src/library_tools.cpp
     src/similar_tracks.cpp
     src/playlist_length.cpp
+    src/tag_filter.cpp
     src/api_usage.cpp
 )
 
