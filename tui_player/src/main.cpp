@@ -16,6 +16,7 @@
 #include "lyrics.h"
 #include "playlist_search.h"
 #include "playlist_view.h"
+#include "spectrum.h"
 #include "theme.h"
 #include "track_info.h"
 #include "text_util.h"
@@ -38,6 +39,7 @@
 #include <iomanip>
 #include <iostream>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -103,6 +105,7 @@ struct UIPlanes {
     struct ncplane* status_plane = nullptr;
     struct ncplane* popup_plane = nullptr; // the help or the song info
     struct ncplane* art_plane = nullptr;
+    struct ncplane* spectrum_plane = nullptr; // between the album art and the status, while it is on
     struct ncvisual* album_art_visual = nullptr;
     struct ncplane* playlist_plane = nullptr;
     struct ncplane* lyrics_plane = nullptr;
@@ -661,12 +664,12 @@ static const HelpEntry HELP_ENTRIES[] = {
     {"n / p", "Next / previous"},
     {"f / Right", "Forward 10s"},
     {"b / Left", "Back 10s"},
-    {"+ / Up", "Volume up"},
-    {"- / Down", "Volume down"},
+    {"+ / -", "Volume (Up/Dn)"},
     {"z / r", "Shuffle/repeat"},
     {"l, /", "Playlist/search"},
     {"i / t", "Song info / log"},
     {"y / v", "Lyrics / layout"},
+    {"e", "Spectrum"},
     {"j/k/Enter", "Select and play"},
     {"h / q", "Close help/quit"},
 };
@@ -732,6 +735,42 @@ static void ClosePopup(UIPlanes &planes)
     {
         ncplane_destroy(planes.popup_plane);
         planes.popup_plane = nullptr;
+    }
+}
+
+// Draws the bars of the spectrum, as wide as the progress bar below them
+static void DrawSpectrum(struct ncplane *plane, Spectrum &spectrum, const AudioPlayer &player, double seconds)
+{
+    unsigned int rows = 0, cols = 0;
+    ncplane_dim_yx(plane, &rows, &cols);
+    const ProgressBar place = ProgressBarPlace(static_cast<int>(cols));
+    constexpr int kBarWidth = 2, kGap = 1;
+    const int bar_count = std::max(1, (place.width + kGap) / (kBarWidth + kGap));
+    const int left = (static_cast<int>(cols) - (bar_count * (kBarWidth + kGap) - kGap)) / 2;
+
+    // While nothing plays, the last samples stay the same: let the bars fall
+    std::array<float, Spectrum::kWindow> samples{};
+    const bool playing = player.isPlaying();
+    if (playing)
+    {
+        player.latestSamples(samples);
+    }
+    const std::vector<float> &bars = spectrum.update(playing ? std::span<const float>(samples) : std::span<const float>(),
+                                                     player.sampleRate(), static_cast<size_t>(bar_count), seconds);
+
+    ncplane_erase(plane);
+    UseScreenBackground(plane);
+    ncplane_set_fg_rgb(plane, theme.progress);
+    for (int row = 0; row < static_cast<int>(rows); ++row)
+    {
+        for (int bar = 0; bar < bar_count; ++bar)
+        {
+            const char *cell = BarCell(bars[static_cast<size_t>(bar)], static_cast<int>(rows) - 1 - row, static_cast<int>(rows));
+            for (int x = 0; x < kBarWidth; ++x)
+            {
+                ncplane_putstr_yx(plane, row, left + bar * (kBarWidth + kGap) + x, cell);
+            }
+        }
     }
 }
 
@@ -1883,6 +1922,7 @@ bool HandleCommand(char32_t ch,
                    bool &show_playlist,
                    bool &show_lyrics,
                    bool &show_log,
+                   bool &show_spectrum,
                    LyricsLayout &lyrics_layout,
                    size_t &playlist_cursor,
                    int playlist_rows,
@@ -2026,6 +2066,10 @@ bool HandleCommand(char32_t ch,
         {
             show_playlist = false;
         }
+        break;
+    case 'e':
+    case 'E':
+        toggle(show_spectrum);
         break;
     case 'v':
     case 'V':
@@ -2282,6 +2326,7 @@ static int Run(int argc, char *argv[])
         ("lyrics", "Show the lyrics panel at startup")
         ("lyrics-layout", "Lyrics beside the album art (space permitting) or over it (beside|over) (default: beside)",
          cxxopts::value<std::string>())
+        ("spectrum", "Show the spectrum of the music at startup")
         ("b,blitter", "Image blitter for album art (default|ascii|half|quad|sextant|braille|pixel) (default: default)",
          cxxopts::value<std::string>())
         ("theme", "Colors: the terminal's own, or a built-in theme (terminal|dark|light|nord|gruvbox|solarized-light) (default: terminal)",
@@ -2377,6 +2422,14 @@ static int Run(int argc, char *argv[])
     if (!lyrics_at_start)
     {
         std::cerr << "Error: " << lyrics_option.source << " must be on or off" << std::endl;
+        return EXIT_FAILURE;
+    }
+
+    const OptionValue spectrum_option = settings->choose("spectrum", given_switch("spectrum", "on", "off"), "off");
+    const std::optional<bool> spectrum_at_start = ParseSwitch(spectrum_option.value);
+    if (!spectrum_at_start)
+    {
+        std::cerr << "Error: " << spectrum_option.source << " must be on or off" << std::endl;
         return EXIT_FAILURE;
     }
 
@@ -2581,12 +2634,16 @@ static int Run(int argc, char *argv[])
     ncplane_erase(planes.stdplane);
     notcurses_render(nc);
 
+    bool show_spectrum = *spectrum_at_start;
+    Spectrum spectrum;
+
     // Lambda to create/recreate planes
     auto createPlanes = [&]() {
         // Destroy old planes if they exist
         if (planes.status_plane) ncplane_destroy(planes.status_plane);
         if (planes.popup_plane) ncplane_destroy(planes.popup_plane);
         if (planes.art_plane) ncplane_destroy(planes.art_plane);
+        if (planes.spectrum_plane) ncplane_destroy(planes.spectrum_plane);
         if (planes.playlist_plane) ncplane_destroy(planes.playlist_plane);
         if (planes.lyrics_plane) ncplane_destroy(planes.lyrics_plane);
         if (planes.log_plane) ncplane_destroy(planes.log_plane);
@@ -2595,6 +2652,7 @@ static int Run(int argc, char *argv[])
         planes.status_plane = nullptr;
         planes.popup_plane = nullptr;
         planes.art_plane = nullptr;
+        planes.spectrum_plane = nullptr;
         planes.playlist_plane = nullptr;
         planes.lyrics_plane = nullptr; // Recreated at the new size when next drawn
         planes.log_plane = nullptr;    // Likewise
@@ -2643,7 +2701,8 @@ static int Run(int argc, char *argv[])
         ncplane_set_base(planes.status_plane, "", 0, ScreenChannels());
 
         // Album art plane - use ncvisual_geom for correct aspect ratio
-        int available_rows = static_cast<int>(rows) - 12;
+        const int spectrum_rows = show_spectrum ? SpectrumRows(static_cast<int>(rows)) : 0;
+        int available_rows = static_cast<int>(rows) - 12 - spectrum_rows;
         int art_rows = std::min(30, available_rows);
         art_rows = std::max(5, art_rows);
         int art_cols = art_rows; // Default 1:1
@@ -2696,6 +2755,22 @@ static int Run(int argc, char *argv[])
             return;
         }
         ncplane_set_base(planes.art_plane, "", 0, ScreenChannels());
+
+        // Spectrum plane, with an empty row above and below it
+        if (spectrum_rows > 0)
+        {
+            struct ncplane_options spectrum_opts = {};
+            spectrum_opts.y = static_cast<int>(rows) - 9 - spectrum_rows;
+            spectrum_opts.rows = spectrum_rows;
+            spectrum_opts.cols = cols;
+            planes.spectrum_plane = ncplane_create(planes.stdplane, &spectrum_opts);
+            if (!planes.spectrum_plane)
+            {
+                spdlog::error("Failed to create spectrum plane");
+                return;
+            }
+            ncplane_set_base(planes.spectrum_plane, "", 0, ScreenChannels());
+        }
 
         // Playlist plane - overlay on album art, leave status bar visible
         struct ncplane_options playlist_opts = {};
@@ -2763,6 +2838,14 @@ static int Run(int argc, char *argv[])
         return planes.art_plane &&
                (show_help || show_info || show_playlist ||
                 (show_lyrics && lyricsGeometry().style == LyricsStyle::Overlay));
+    };
+    auto last_spectrum = std::chrono::steady_clock::now();
+    auto drawSpectrum = [&]() {
+        if (!planes.spectrum_plane)
+            return;
+        const auto now = std::chrono::steady_clock::now();
+        DrawSpectrum(planes.spectrum_plane, spectrum, player, std::chrono::duration<double>(now - last_spectrum).count());
+        last_spectrum = now;
     };
     auto drawLyrics = [&]() {
         if (!planes.art_plane)
@@ -2865,6 +2948,8 @@ static int Run(int argc, char *argv[])
             }
             DrawUI(planes, player, playlist, repeat, show_help, show_info ? &*track_info : nullptr, art_blitter);
 
+            drawSpectrum();
+
             // Draw playlist overlay if visible, otherwise move it to bottom of stack
             if (show_playlist && planes.playlist_plane)
             {
@@ -2899,6 +2984,7 @@ static int Run(int argc, char *argv[])
         else
         {
             DrawStatusUpdate(planes.status_plane, player, playlist, repeat);
+            drawSpectrum();
 
             // Move the lyrics on when the song reaches the next line
             if (show_lyrics && planes.art_plane &&
@@ -2918,9 +3004,11 @@ static int Run(int argc, char *argv[])
             notcurses_render(nc);
         }
 
-        // Wait up to 100 ms for a key, then take every key already typed before
-        // drawing again, so held keys don't pile up
-        for (KeyPress key = waiting_click ? *std::exchange(waiting_click, std::nullopt) : WaitForKey(nc, 100);
+        // Wait up to 100 ms for a key, or less while the spectrum moves, then take
+        // every key already typed before drawing again, so held keys don't pile up
+        const bool spectrum_moves = planes.spectrum_plane && !show_log && (player.isPlaying() || !spectrum.isFlat());
+        const int wait_ms = spectrum_moves ? 33 : 100;
+        for (KeyPress key = waiting_click ? *std::exchange(waiting_click, std::nullopt) : WaitForKey(nc, wait_ms);
              key.id != 0 && running; key = NextKey(nc))
         {
             const char32_t ch = key.id;
@@ -2938,6 +3026,7 @@ static int Run(int argc, char *argv[])
             bool prev_show_playlist = show_playlist;
             bool prev_show_lyrics = show_lyrics;
             bool prev_show_log = show_log;
+            const bool prev_show_spectrum = show_spectrum;
             LyricsLayout prev_lyrics_layout = lyrics_layout;
             const PlaylistPosition prev_position = playlist_position;
 
@@ -2971,12 +3060,18 @@ static int Run(int argc, char *argv[])
             else
             {
                 HandleCommand(ch, player, playlist, running, show_help, show_info, show_playlist, show_lyrics,
-                              show_log, lyrics_layout, playlist_position.cursor, PlaylistRows(planes), repeat);
+                              show_log, show_spectrum, lyrics_layout, playlist_position.cursor, PlaylistRows(planes), repeat);
             }
 
             if (!show_playlist)
             {
                 search.reset(); // A click on a track ends it too
+            }
+
+            if (show_spectrum != prev_show_spectrum)
+            {
+                createPlanes(); // The album art makes room for it
+                needs_full_redraw = true;
             }
 
             // Full redraw needed if help toggled, playlist toggled, or track changed

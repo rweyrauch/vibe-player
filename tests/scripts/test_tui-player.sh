@@ -19,7 +19,7 @@ make_tracks() {
 test_help_lists_every_option() {
     run "$TUI_PLAYER" --help
     expect_rc 0
-    for option in --file --stdin --repeat --volume --resume --lyrics --lyrics-layout --blitter --theme --verbose --version --help; do
+    for option in --file --stdin --repeat --volume --resume --lyrics --lyrics-layout --spectrum --blitter --theme --verbose --version --help; do
         expect_out_has "$option"
     done
     expect_out_lacks "--no-interactive"
@@ -366,6 +366,39 @@ drew_color() {
     grep -aqE "[[;]$code;2;$rgb[;m]" <<<"$OUT"
 }
 
+test_spectrum() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    # Half a minute of a 1 kHz tone
+    python3 - tone.wav <<'PYTHON'
+import math, struct, sys, wave
+with wave.open(sys.argv[1], "wb") as out:
+    out.setnchannels(1)
+    out.setsampwidth(2)
+    out.setframerate(8000)
+    period = [int(16000 * math.sin(2 * math.pi * i / 8)) for i in range(8)]
+    out.writeframes(struct.pack("<8h", *period) * 30000)
+PYTHON
+    # A full redraw, also of the bars, which don't depend on the volume
+    export RESIZE_ROWS=30
+    on_terminal e --volume 0 --file tone.wav
+    expect_rc 0
+    expect_out_has "██"
+    on_terminal x --spectrum --file tone.wav
+    expect_out_has "██"
+    # Off by default, and e turns it off again
+    on_terminal x --file tone.wav
+    expect_out_lacks "█"
+    on_terminal e --spectrum --file tone.wav
+    expect_out_lacks "█"
+    # No bars while paused, and none in a terminal without room for them
+    on_terminal u --spectrum --file tone.wav
+    expect_out_has "Paused"
+    expect_out_lacks "█"
+    RESIZE_ROWS=16 on_terminal x --spectrum --file tone.wav
+    expect_out_has "Playing"
+    expect_out_lacks "█"
+}
+
 test_themes() {
     command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
     wav m/long.wav 30000 TITLE=Long
@@ -412,7 +445,7 @@ test_settings_file() {
 test_reports_mistakes_in_settings() {
     make_tracks
     local file="$HOME/.config/vibe-player/settings.conf" setting
-    for setting in "theme = plaid" "blitter = crayon" "lyrics = maybe" "lyrics-layout = sideways"; do
+    for setting in "theme = plaid" "blitter = crayon" "lyrics = maybe" "spectrum = maybe" "lyrics-layout = sideways"; do
         settings "$setting"
         run "$TUI_PLAYER" list.txt
         expect_rc 1

@@ -50,6 +50,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 - Full-screen UI built on notcurses
 - Shows album art embedded in MP3, FLAC, Ogg Vorbis and M4A files
 - Shows lyrics in time with the song, from `.lrc` files or the file's tags (see [Lyrics](#lyrics))
+- Shows a live spectrum of the music (see [Spectrum](#spectrum))
 - Shows title, artist, album, playback state, a progress bar, volume and track number
 - Resumes where you left off, also in the other player
 - Shuffles with `z`, and repeats the playlist or one track with `r`
@@ -110,7 +111,7 @@ ctest -L cli       # command-line tests of the three programs
 ctest -j 4         # everything, four tests at a time
 ```
 
-The unit tests cover playlists, metadata, the metadata cache, text cleanup, lyrics parsing, song info, the log view, the AI reply parser, library search and the keyword backend. The command-line tests are bash scripts in `tests/scripts`. They make their own silent test tracks, run each program in a temporary folder with its own `HOME`, and need no network or API key. To run one script by itself, give it the build folder, and optionally part of a test name:
+The unit tests cover playlists, metadata, the metadata cache, text cleanup, lyrics parsing, song info, the spectrum, the log view, the AI reply parser, library search and the keyword backend. The command-line tests are bash scripts in `tests/scripts`. They make their own silent test tracks, run each program in a temporary folder with its own `HOME`, and need no network or API key. To run one script by itself, give it the build folder, and optionally part of a test name:
 
 ```bash
 BUILD_DIR=build bash tests/scripts/test_vibe-playlist.sh
@@ -235,6 +236,7 @@ Options:
 | `--no-interactive` | Play without keyboard controls | vibe-player |
 | `--lyrics` | Show the lyrics at startup | tui-player |
 | `--lyrics-layout beside\|over` | Put the lyrics beside the album art (the default, when there is room) or over it | tui-player |
+| `--spectrum` | Show the [spectrum](#spectrum) at startup | tui-player |
 | `--blitter <type>` | How to draw the album art: `default`, `ascii`, `half`, `quad`, `sextant`, `braille` or `pixel` (needs a terminal with Sixel or Kitty graphics). The default is `pixel` in terminals with Kitty graphics, such as kitty, and `half` in others | tui-player |
 | `--theme <theme>` | Colors: `terminal` (the default) uses the terminal's own, or a [built-in theme](#themes) | tui-player |
 
@@ -251,10 +253,11 @@ repeat = all           # off, all or one (one: tui-player only)
 theme = nord           # see Themes below
 lyrics = on            # on or off
 lyrics-layout = over   # beside or over
+spectrum = on          # on or off
 blitter = half         # see --blitter above
 ```
 
-Leave out what you don't want to change. To turn a setting off for one run, use `--repeat=false` or `--lyrics=false`. When you resume a playlist, it goes on with the repeat mode it had. If the file has a mistake, the players say where and don't start.
+Leave out what you don't want to change. To turn a setting off for one run, use `--repeat=false`, `--lyrics=false` or `--spectrum=false`. When you resume a playlist, it goes on with the repeat mode it had. If the file has a mistake, the players say where and don't start.
 
 ### Themes
 
@@ -305,6 +308,7 @@ Single keys, no Enter needed. Letter keys work in upper or lower case.
 | `/` | Search the playlist (see [below](#searching-the-playlist)) | tui-player |
 | `y` | Show / hide the lyrics | tui-player |
 | `v` | Lyrics beside / over the album art | tui-player |
+| `e` | Show / hide the spectrum | tui-player |
 | `i` | Song info: file name and folder, album track, year, genre, composer, audio format and size | tui-player |
 | `t` | Show / hide the end of the log, updated live | tui-player |
 | `Esc` | Close the log, the help or song info, then the playlist or lyrics | tui-player |
@@ -332,6 +336,12 @@ vibe-player's status line looks like this:
 In a narrow terminal it leaves out the album first, then the artist, the track number and the volume.
 
 In tui-player, the playback state is color-coded: green for playing, amber for paused, coral for stopped.
+
+## Spectrum
+
+tui-player shows a live spectrum of the music with `e`, or at startup with `--spectrum`: low notes on the left, high ones on the right. It sits between the album art and the song's title, and the art gets smaller to make room. The volume doesn't change the height of the bars.
+
+The spectrum needs a terminal with at least 20 rows. In a smaller one, it appears once you make the window bigger.
 
 ## Lyrics
 

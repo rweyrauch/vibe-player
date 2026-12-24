@@ -11,6 +11,11 @@ match the version in `CMakeLists.txt`.
 
 ## [Unreleased]
 
+### Added
+
+- `e` in tui-player shows a live spectrum of the music below the album art.
+  `--spectrum`, or `spectrum = on` in the settings file, shows it from the start.
+
 ## [1.1.0] - 2026-12-23
 
 ### Added

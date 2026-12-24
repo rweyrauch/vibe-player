@@ -95,6 +95,9 @@ Show the lyrics at startup.
 Put the lyrics beside the album art (the default, when the terminal is wide
 enough) or over it.
 .TP
+.B \-\-spectrum
+Show the spectrum of the music at startup.
+.TP
 .BR \-b ", " \-\-blitter " \fIblitter\fR"
 How to draw the album art:
 .BR default ,
@@ -205,6 +208,10 @@ Show or hide the lyrics.
 .B v
 Put the lyrics beside or over the album art.
 .TP
+.B e
+Show or hide a live spectrum of the music, from low to high notes.
+It needs a terminal with at least 20 rows.
+.TP
 .B i
 Show or hide more about the song: the full name of its file and the folder it is
 in, its place on the album, year, genre, composer, audio format and size.
@@ -238,14 +245,17 @@ The settings are
 .B lyrics
 (on or off),
 .BR lyrics\-layout ,
+.B spectrum
+(on or off),
 .B blitter
 and
 .BR theme .
-The last four are only for this player.
+The last five are only for this player.
 Options on the command line override them;
-.B \-\-repeat=false
-and
+.BR \-\-repeat=false ,
 .B \-\-lyrics=false
+and
+.B \-\-spectrum=false
 turn those off.
 .TP
 .I ~/.local/state/vibe-player/session

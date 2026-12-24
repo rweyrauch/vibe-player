@@ -27,6 +27,8 @@ void AudioPlayer::DataCallback(ma_device *pDevice, void *pOutput, const void *pI
     // If paused, output silence
     const ma_uint32 framesRead = pPlayer->paused_ ? 0 : pPlayer->stream_.read(pSamples, frameCount);
 
+    pPlayer->tap_.write(pSamples, framesRead, channels);
+
     // Apply volume
     const float volume = pPlayer->volume_;
     if (volume < 1.0f)

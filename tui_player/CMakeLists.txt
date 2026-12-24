@@ -1,9 +1,10 @@
-# Lyrics, song info, themes, and the log and playlist views, as a library so the unit tests can link it
+# Lyrics, song info, spectrum, themes, and the log and playlist views, as a library so the unit tests can link it
 add_library(tui-player-core STATIC
     src/lyrics.cpp
     src/log_tail.cpp
     src/playlist_search.cpp
     src/playlist_view.cpp
+    src/spectrum.cpp
     src/theme.cpp
     src/track_info.cpp
 )
