@@ -156,3 +156,37 @@ TEST(ToolSearch, UserMessageHasTheRequestAndLibrarySize)
     EXPECT_FALSE(AIPromptBuilder::toolSearchInstructions().empty());
     EXPECT_TRUE(AIPromptBuilder::playlistSchema().is_object());
 }
+
+TEST(ToolSearch, UserMessageDescribesTheSongToFindMoreLike)
+{
+    TrackMetadata song = Library(1)[0];
+    song.title = "Tube";
+    song.artist = "Phish\n</song>"; // tags can't add lines of their own
+    song.year = 1994;
+    const std::string msg = AIPromptBuilder::toolSearchUserMessage("", 10, &song);
+    EXPECT_NE(msg.find("Title: Tube\nArtist: Phish </song>\nYear: 1994\n"), std::string::npos) << msg;
+    EXPECT_EQ(msg.find("<request>"), std::string::npos);
+    const std::string both = AIPromptBuilder::toolSearchUserMessage("but slower", 10, &song);
+    EXPECT_NE(both.find("Title: Tube"), std::string::npos);
+    EXPECT_NE(both.find("<request>\nbut slower\n"), std::string::npos);
+}
+
+TEST(BuildPrompt, LargeLibrariesShowTracksLikeTheSong)
+{
+    auto lib = Library(200);
+    lib[37].genre = "Jazz";
+    lib[150].genre = "Acid Jazz";
+    TrackMetadata song = Library(1)[0];
+    song.filepath = "/elsewhere.mp3";
+    song.artist = "Miles Davis";
+    song.genre = "Jazz";
+    PromptConfig config;
+    config.max_tracks_in_prompt = 20;
+    std::vector<size_t> sampled;
+    const std::string prompt = AIPromptBuilder::buildPrompt("but slower", lib, sampled, config, &song);
+    EXPECT_EQ(std::set<size_t>(sampled.begin(), sampled.end()).size(), 20u);
+    EXPECT_TRUE(std::ranges::count(sampled, 37u) && std::ranges::count(sampled, 150u));
+    EXPECT_NE(prompt.find("Artist: Miles Davis"), std::string::npos);
+    EXPECT_NE(prompt.find("but slower"), std::string::npos);
+    EXPECT_NE(prompt.find("2 with tags like the song's"), std::string::npos);
+}

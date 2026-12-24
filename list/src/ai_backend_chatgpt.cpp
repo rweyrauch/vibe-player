@@ -97,7 +97,8 @@ std::optional<std::vector<std::string>> ChatGPTBackend::generate(
     const std::string &user_prompt,
     const std::vector<TrackMetadata> &library_metadata,
     StreamCallback /*stream_callback*/,
-    bool /*verbose*/)
+    bool /*verbose*/,
+    const TrackMetadata *like)
 {
 
     if (library_metadata.empty())
@@ -125,7 +126,7 @@ std::optional<std::vector<std::string>> ChatGPTBackend::generate(
     // Initialize conversation (Responses API input items)
     json input_items = json::array();
     input_items.push_back({{"role", "user"},
-                           {"content", AIPromptBuilder::toolSearchUserMessage(user_prompt, library_metadata.size())}});
+                           {"content", AIPromptBuilder::toolSearchUserMessage(user_prompt, library_metadata.size(), like)}});
 
     // Built once: the instructions and tools stay identical on every turn
     const std::string instructions = AIPromptBuilder::toolSearchInstructions();

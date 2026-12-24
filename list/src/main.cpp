@@ -107,6 +107,13 @@ std::vector<TrackMetadata> GetLibraryMetadata(
     return metadata;
 }
 
+// Whether two paths are one file, also when one goes through a symbolic link
+static bool IsSameFile(const std::string &a, const std::string &b)
+{
+    std::error_code ec;
+    return a == b || std::filesystem::equivalent(a, b, ec);
+}
+
 static int Run(int argc, char *argv[])
 {
     // Parse command line arguments using cxxopts
@@ -120,6 +127,7 @@ static int Run(int argc, char *argv[])
         ("input", "Audio file (same as --file)", cxxopts::value<std::string>())
         ("l,library", "Music library path for AI playlist generation", cxxopts::value<std::string>())
         ("p,prompt", "Generate AI playlist from description", cxxopts::value<std::string>())
+        ("like", "Generate AI playlist of songs like this audio file", cxxopts::value<std::string>())
         ("ai-backend", "AI backend: 'claude', 'chatgpt', 'llamacpp' or 'keyword'", cxxopts::value<std::string>()->default_value("claude"))
         ("claude-model", "Claude model preset: 'fast' (Haiku), 'balanced' (Sonnet), 'best' (Opus) or full model ID", cxxopts::value<std::string>()->default_value("fast"))
         ("chatgpt-model", "ChatGPT model preset: 'fast' (GPT-6.1 Terra), 'balanced' (GPT-6.2 Sol), 'best' (GPT-6.3 Astra) or full model ID", cxxopts::value<std::string>()->default_value("fast"))
@@ -174,6 +182,14 @@ static int Run(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
+    if (result.contains("like") &&
+        (result.contains("file") || result.contains("input") || result.contains("directory")))
+    {
+        std::cerr << "Error: --like can't be used with --directory or --file; use --library to say where to look"
+                  << std::endl;
+        return EXIT_FAILURE;
+    }
+
     const bool shuffle = result.contains("shuffle");
     const bool force_scan = result.contains("force-scan");
     const bool verbose = result.contains("verbose");
@@ -185,19 +201,33 @@ static int Run(int argc, char *argv[])
     std::vector<TrackMetadata> playlist_tracks;
 
     // AI Playlist mode
-    if (result.contains("prompt"))
+    if (result.contains("prompt") || result.contains("like"))
     {
         if (!result.contains("library"))
         {
-            std::cerr << "Error: --library required with --prompt" << std::endl;
+            std::cerr << "Error: --library required with " << (result.contains("like") ? "--like" : "--prompt") << std::endl;
             std::cerr << options.help() << std::endl;
             return EXIT_FAILURE;
         }
 
         std::string library_path = result["library"].as<std::string>();
         // The API requests are JSON, which has to be valid UTF-8
-        std::string prompt_text = SanitizeUtf8(result["prompt"].as<std::string>());
+        const std::string prompt_text =
+            result.contains("prompt") ? SanitizeUtf8(result["prompt"].as<std::string>()) : "";
         std::string backend_type = result["ai-backend"].as<std::string>();
+
+        // The song to find more like. It doesn't have to be in the library.
+        std::optional<TrackMetadata> like;
+        if (result.contains("like"))
+        {
+            const std::string like_path = MetadataCache::normalizeLibraryPath(result["like"].as<std::string>());
+            like = MetadataExtractor::extract(like_path, verbose);
+            if (!like)
+            {
+                std::cerr << "Error: Failed to extract metadata from file: " << SafeText(like_path) << std::endl;
+                return EXIT_FAILURE;
+            }
+        }
 
         // Get or generate metadata
         auto library_metadata = GetLibraryMetadata(library_path, force_scan, verbose);
@@ -334,7 +364,7 @@ static int Run(int argc, char *argv[])
         }
 
         // Generate playlist
-        auto track_indices = backend->generate(prompt_text, library_metadata, stream_cb, verbose);
+        auto track_indices = backend->generate(prompt_text, library_metadata, stream_cb, verbose, like ? &*like : nullptr);
 
         if (!track_indices)
         {
@@ -353,6 +383,10 @@ static int Run(int argc, char *argv[])
                 spdlog::warn("Ignoring invalid track index from backend: '{}'", idx_str);
                 continue;
             }
+            if (like && IsSameFile(library_metadata[idx].filepath, like->filepath))
+            {
+                continue; // It goes first, below
+            }
             playlist_tracks.push_back(library_metadata[idx]);
         }
 
@@ -360,6 +394,11 @@ static int Run(int argc, char *argv[])
         {
             std::cerr << "Error: AI generated empty playlist" << std::endl;
             return EXIT_FAILURE;
+        }
+
+        if (like)
+        {
+            playlist_tracks.insert(playlist_tracks.begin(), *like);
         }
 
         spdlog::info("Generated AI playlist with {} tracks", playlist_tracks.size());
@@ -403,7 +442,7 @@ static int Run(int argc, char *argv[])
     }
     else
     {
-        std::cerr << "Error: Please specify --directory, --file, or --prompt with --library" << std::endl;
+        std::cerr << "Error: Please specify --directory, --file, or --prompt or --like with --library" << std::endl;
         std::cerr << options.help() << std::endl;
         return EXIT_FAILURE;
     }
@@ -413,7 +452,8 @@ static int Run(int argc, char *argv[])
     {
         std::random_device rd;
         std::mt19937 g(rd());
-        std::shuffle(playlist_tracks.begin(), playlist_tracks.end(), g);
+        // The song given with --like stays first
+        std::shuffle(playlist_tracks.begin() + (result.contains("like") ? 1 : 0), playlist_tracks.end(), g);
         spdlog::info("Playlist shuffled");
     }
 

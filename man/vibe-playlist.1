@@ -14,6 +14,11 @@ vibe-playlist \- make music playlists from a folder, a file or a description
 .BI \-\-library " dir"
 .BI \-\-prompt " text"
 .RI [ options ]
+.br
+.B vibe-playlist
+.BI \-\-library " dir"
+.BI \-\-like " file"
+.RI [ options ]
 .SH DESCRIPTION
 .B vibe-playlist
 writes a playlist for
@@ -45,14 +50,26 @@ A file named without an option is treated the same way.
 .BR \-l ", " \-\-library " \fIdir\fR"
 The music library to choose from.
 Required with
-.BR \-\-prompt .
+.B \-\-prompt
+and
+.BR \-\-like .
 .TP
 .BR \-p ", " \-\-prompt " \fItext\fR"
 Describe the playlist you want.
 .TP
+.BI \-\-like " file"
+Find more songs like this one, which comes first in the playlist.
+It doesn't have to be in the library.
+Add
+.B \-\-prompt
+to say what should be different, such as
+.RI \(dq "but slower" \(dq.
+.TP
 .BI \-\-ai\-backend " backend"
 Which backend chooses the tracks for
-.BR \-\-prompt :
+.B \-\-prompt
+and
+.BR \-\-like :
 .RS
 .TP
 .B claude

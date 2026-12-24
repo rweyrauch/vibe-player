@@ -1,5 +1,6 @@
 vibe-player (1.1.0) unstable; urgency=medium
 
+  * Add --like to vibe-playlist, to find more songs like one.
   * Add a song info pop-up to tui-player, on the i key.
   * Add a live view of the log to tui-player, on the t key.
   * Add keys for shuffle (z) and repeat (r) to tui-player.

@@ -7,6 +7,8 @@
  */
 
 #include "ai_backend_keyword.h"
+#include "similar_tracks.h"
+#include "text_util.h"
 #include <spdlog/spdlog.h>
 #include <algorithm>
 #include <cctype>
@@ -218,11 +220,49 @@ double KeywordBackend::scoreTrack(
     return score;
 }
 
+std::optional<std::vector<std::string>> KeywordBackend::generateLike(
+    const TrackMetadata &like,
+    const std::string &user_prompt,
+    const std::vector<TrackMetadata> &library_metadata) const
+{
+    if (!HasTagsToCompare(like))
+    {
+        std::cerr << "Error: " << SafeText(like.filename)
+                  << " has no artist or genre tag, which the keyword backend needs to find similar songs" << std::endl;
+        return std::nullopt;
+    }
+
+    // Words in the prompt move the tracks they match up
+    const std::set<std::string> keywords = extractKeywords(user_prompt);
+    constexpr size_t kMaxPerArtist = 3;
+    const std::vector<size_t> tracks =
+        SimilarTracks(like, library_metadata, max_results_, kMaxPerArtist, [&](const TrackMetadata &track)
+                      {
+                          std::string reason;
+                          return scoreTrack(track, keywords, reason);
+                      });
+    if (tracks.empty())
+    {
+        std::cerr << "Error: No tracks with a similar genre or the same artist" << std::endl;
+        return std::nullopt;
+    }
+
+    std::vector<std::string> result;
+    result.reserve(tracks.size());
+    for (const size_t index : tracks)
+    {
+        result.push_back(std::to_string(index));
+    }
+    spdlog::info("Found {} similar tracks", result.size());
+    return result;
+}
+
 std::optional<std::vector<std::string>> KeywordBackend::generate(
     const std::string &user_prompt,
     const std::vector<TrackMetadata> &library_metadata,
     StreamCallback /*stream_callback*/,
-    bool verbose)
+    bool verbose,
+    const TrackMetadata *like)
 {
     if (library_metadata.empty())
     {
@@ -232,6 +272,11 @@ std::optional<std::vector<std::string>> KeywordBackend::generate(
 
     spdlog::info("Keyword Backend: Generating playlist for prompt: '{}'", user_prompt);
     spdlog::info("Library size: {} tracks", library_metadata.size());
+
+    if (like)
+    {
+        return generateLike(*like, user_prompt, library_metadata);
+    }
 
     // Extract keywords from prompt
     auto keywords = extractKeywords(user_prompt);

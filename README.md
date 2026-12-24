@@ -26,6 +26,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 ### vibe-playlist
 
 - Builds playlists from a directory, a single file, or a text prompt
+- Finds more songs like one you give it
 - AI backends: Claude, ChatGPT, llama.cpp (local), or plain keyword matching
 - The Claude and ChatGPT backends search the whole library using tool calls; llama.cpp is shown 50 tracks, chosen to match words in the prompt
 - Extracts and caches track metadata
@@ -172,6 +173,12 @@ Playlist from a directory:
 # From a prompt (Claude is the default backend)
 ./vibe-playlist --library ~/Music --prompt "chill music for studying"
 ./vibe-playlist --library ~/Music --prompt "jazz" --claude-model balanced
+
+# More like this song
+./vibe-playlist --library ~/Music --like song.mp3
+./vibe-playlist --library ~/Music --like song.mp3 --prompt "but slower"
+
+# With another AI backend
 ./vibe-playlist --library ~/Music --prompt "jazz" --ai-backend chatgpt --chatgpt-model balanced
 ```
 
@@ -182,8 +189,9 @@ Options:
 | `--directory <path>` | Build a playlist from a directory |
 | `--file <path>` | Build a playlist from one file |
 | `<audio_file>` | Same as `--file` (positional) |
-| `--library <path>` | Music library to search (required with `--prompt`) |
+| `--library <path>` | Music library to search (required with `--prompt` and `--like`) |
 | `--prompt <text>` | Describe the playlist you want |
+| `--like <file>` | Find more songs like this one. Add `--prompt` to say what should be different |
 | `--ai-backend <type>` | `claude`, `chatgpt`, `llamacpp` or `keyword` (default: `claude`) |
 | `--claude-model <model>` | `fast`, `balanced`, `best` or a full model ID (default: `fast`) |
 | `--chatgpt-model <model>` | `fast`, `balanced`, `best` or a full model ID (default: `fast`) |
@@ -328,6 +336,8 @@ The Claude and ChatGPT backends give the model search tools (by artist, genre, a
 | Cost | API usage | API usage | Free | Free |
 
 The `keyword` backend matches words in the prompt against track metadata, without any model. It also understands decades, such as "80s" and "1980s".
+
+With `--like`, the song you give is always first in the playlist, and it doesn't have to be in the library. Claude and ChatGPT get its tags and search from there. The `keyword` backend compares genre, artist and year, takes at most three songs by one artist, and gives a different playlist each time when many songs are equally close.
 
 ### Claude
 
