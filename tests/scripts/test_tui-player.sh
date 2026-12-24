@@ -19,7 +19,7 @@ make_tracks() {
 test_help_lists_every_option() {
     run "$TUI_PLAYER" --help
     expect_rc 0
-    for option in --file --stdin --repeat --resume --lyrics --lyrics-layout --blitter --verbose --version --help; do
+    for option in --file --stdin --repeat --resume --lyrics --lyrics-layout --blitter --theme --verbose --version --help; do
         expect_out_has "$option"
     done
     expect_out_lacks "--no-interactive"
@@ -33,6 +33,9 @@ test_rejects_unknown_option_values() {
     run "$TUI_PLAYER" --lyrics-layout sideways list.txt
     expect_rc 1
     expect_err_has "--lyrics-layout must be 'beside' or 'over'"
+    run "$TUI_PLAYER" --theme plaid list.txt
+    expect_rc 1
+    expect_err_has "--theme must be terminal, dark, light, nord, gruvbox or solarized-light"
     run "$TUI_PLAYER" --no-such-option
     expect_rc 1
     expect_err_has "Error parsing options"
@@ -316,6 +319,41 @@ test_mouse_seeks_on_the_progress_bar() {
     RESIZE_ROWS=30 on_terminal '\x1b[<0;51;38M\x1b[<0;51;38m' --file m/long.wav
     expect_rc 0
     grep -aqE "00:3[0-9] ?/ ?01:00" <<<"$OUT" || fail "did not go to the middle of the song"
+}
+
+# expect_color fg|bg RRGGBB: something was drawn in this color
+expect_color() {
+    drew_color "$@" || fail "$1 color $2 was not used"
+}
+drew_color() {
+    local code=38 rgb
+    [[ "$1" == bg ]] && code=48
+    rgb="$((16#${2:0:2}));$((16#${2:2:2}));$((16#${2:4:2}))"
+    grep -aqE "[[;]$code;2;$rgb[;m]" <<<"$OUT"
+}
+
+test_themes() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    wav m/long.wav 30000 TITLE=Long
+    export KEEP_ESCAPES=1
+    # The colors of the terminal: dark red text on light yellow, with a green
+    # (color 2) for the progress bar. Its background is left alone.
+    local colors="701010 FFFFD0 000000 C01C28 107010 806000 12488B A347BA 007080 D0CFCC"
+    colors+=" 5E5C64 F66151 33D17A E9AD0C 2A7BDE C061CB 33C7DE FFFFFF"
+    TERMINAL_COLORS="$colors" on_terminal h --file m/long.wav
+    expect_rc 0
+    expect_color fg 701010
+    expect_color fg 107010
+    ! drew_color bg FFFFD0 || fail "painted over the terminal's own background"
+    # A built-in theme paints its own
+    TERMINAL_COLORS="$colors" on_terminal x --theme Nord --file m/long.wav
+    expect_color bg 2E3440
+    expect_color fg A3BE8C
+    ! drew_color fg 107010 || fail "the terminal's color is used in a built-in theme"
+    # Without an answer from the terminal, colors for a dark one
+    on_terminal x --file m/long.wav
+    expect_color fg 7FC8A0
+    ! drew_color bg 101014 || fail "painted a background without a theme"
 }
 
 test_rejects_extra_arguments() {

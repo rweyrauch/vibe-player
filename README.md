@@ -235,6 +235,17 @@ Options:
 | `--lyrics` | Show the lyrics at startup | tui-player |
 | `--lyrics-layout beside\|over` | Put the lyrics beside the album art (the default, when there is room) or over it | tui-player |
 | `--blitter <type>` | How to draw the album art: `default`, `ascii`, `half`, `quad`, `sextant`, `braille` or `pixel` (needs a terminal with Sixel or Kitty graphics). The default is `pixel` in terminals with Kitty graphics, such as kitty, and `half` in others | tui-player |
+| `--theme <theme>` | Colors: `terminal` (the default) uses the terminal's own, or a [built-in theme](#themes) | tui-player |
+
+### Themes
+
+By default, tui-player uses the colors of your terminal's own theme and leaves its background alone. Colors that would be hard to read on that background are adjusted. If the terminal doesn't report its colors, tui-player assumes a dark background.
+
+`--theme` picks a built-in theme instead: `dark`, `light`, `nord`, `gruvbox` or `solarized-light`. These paint their own background, so they look the same in any terminal with true color:
+
+```bash
+./tui-player playlist.m3u --theme nord
+```
 
 ### Resuming
 

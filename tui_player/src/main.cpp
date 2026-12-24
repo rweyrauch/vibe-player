@@ -14,6 +14,7 @@
 #include "log_tail.h"
 #include "lyrics.h"
 #include "playlist_view.h"
+#include "theme.h"
 #include "track_info.h"
 #include "text_util.h"
 
@@ -26,6 +27,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <climits>
@@ -193,6 +195,7 @@ struct ncplane* BlitWithFallback(struct notcurses* nc, struct ncvisual* visual,
 
 volatile sig_atomic_t signal_received = 0;
 struct notcurses* nc = nullptr;
+Theme theme; // what everything is drawn in, chosen once notcurses has started
 
 void SignalHandler(int signum)
 {
@@ -473,6 +476,60 @@ static std::string StatusInfo(int volume_percent, const Playlist &playlist, Repe
     return info.size() <= columns ? info : brief;
 }
 
+// The background of the screen: the theme's, or else the terminal's own
+static uint64_t ScreenChannels()
+{
+    uint64_t channels = 0;
+    if (theme.background)
+    {
+        ncchannels_set_bg_rgb(&channels, *theme.background);
+    }
+    return channels;
+}
+
+// Has the text that is written next on a plane use the screen's background
+static void UseScreenBackground(struct ncplane *plane)
+{
+    if (theme.background)
+    {
+        ncplane_set_bg_rgb(plane, *theme.background);
+    }
+    else
+    {
+        ncplane_set_bg_default(plane);
+    }
+}
+
+// The colors the terminal uses, as far as it told notcurses
+static TerminalColors ReadTerminalColors(struct notcurses *context)
+{
+    TerminalColors colors;
+    uint32_t color = 0;
+    if (notcurses_default_foreground(context, &color) == 0)
+    {
+        colors.foreground = color;
+    }
+    if (notcurses_default_background(context, &color) == 0)
+    {
+        colors.background = color;
+    }
+    if (ncpalette *palette = ncpalette_new(context))
+    {
+        std::array<Color, 16> basic = {};
+        for (size_t i = 0; i < basic.size(); ++i)
+        {
+            ncpalette_get(palette, static_cast<int>(i), &basic[i]);
+        }
+        ncpalette_free(palette);
+        // All black if the terminal didn't say
+        if (std::any_of(basic.begin(), basic.end(), [](Color c) { return c != 0; }))
+        {
+            colors.palette = basic;
+        }
+    }
+    return colors;
+}
+
 // The row of the status plane with the progress bar
 constexpr int kProgressRow = 5;
 
@@ -491,6 +548,8 @@ void DrawStatusUpdate(struct ncplane* status_plane, AudioPlayer &player, const P
     unsigned int term_cols = 0;
     ncplane_dim_yx(ncplane_parent(status_plane), nullptr, &term_cols);
 
+    UseScreenBackground(status_plane);
+
     // Get player state
     int pos = player.getPosition();
     int dur = player.getDuration();
@@ -498,21 +557,21 @@ void DrawStatusUpdate(struct ncplane* status_plane, AudioPlayer &player, const P
 
     // State indicator with sophisticated colors
     std::string state;
-    uint32_t state_color = 0;
+    Color state_color = 0;
     if (player.isPlaying())
     {
         state = "▶ Playing";
-        state_color = 0x98D8C8; // Soft mint green
+        state_color = theme.playing;
     }
     else if (player.isPaused())
     {
         state = "⏸ Paused";
-        state_color = 0xF4BF75; // Warm amber
+        state_color = theme.paused;
     }
     else
     {
         state = "⏹ Stopped";
-        state_color = 0xF09A8A; // Soft coral
+        state_color = theme.stopped;
     }
 
     // Clear only lines 4-6 (state, progress, volume - the dynamic parts)
@@ -528,12 +587,11 @@ void DrawStatusUpdate(struct ncplane* status_plane, AudioPlayer &player, const P
     std::string state_line = state + time_buf;
     int state_x = CenteredColumn(term_cols, state_line);
 
-    ncplane_set_fg_rgb8(status_plane, (state_color >> 16) & 0xFF,
-                        (state_color >> 8) & 0xFF, state_color & 0xFF);
+    ncplane_set_fg_rgb(status_plane, state_color);
     ncplane_set_styles(status_plane, NCSTYLE_BOLD);
     ncplane_putstr_yx(status_plane, 4, state_x, state.c_str());
     ncplane_set_styles(status_plane, NCSTYLE_NONE);
-    ncplane_set_fg_rgb8(status_plane, 0x7F, 0xC8, 0xA0); // Sea green
+    ncplane_set_fg_rgb(status_plane, theme.progress);
     ncplane_putstr(status_plane, time_buf);
 
     // Progress bar
@@ -544,34 +602,34 @@ void DrawStatusUpdate(struct ncplane* status_plane, AudioPlayer &player, const P
         float progress = dur > 0 ? static_cast<float>(pos) / dur : 0.0f;
         int filled = static_cast<int>(progress * (progress_width - 2));
 
-        ncplane_set_fg_rgb8(status_plane, 0x7F, 0xC8, 0xA0); // Sea green
+        ncplane_set_fg_rgb(status_plane, theme.progress);
         ncplane_putstr_yx(status_plane, kProgressRow, bar.column, "[");
         for (int i = 0; i < progress_width - 2; ++i)
         {
             if (i < filled)
             {
-                ncplane_set_fg_rgb8(status_plane, 0x7F, 0xC8, 0xA0); // Sea green
+                ncplane_set_fg_rgb(status_plane, theme.progress);
                 ncplane_putstr(status_plane, "━");
             }
             else if (i == filled)
             {
-                ncplane_set_fg_rgb8(status_plane, 0x98, 0xD8, 0xC8); // Lighter mint
+                ncplane_set_fg_rgb(status_plane, theme.playing);
                 ncplane_putstr(status_plane, "▶");
             }
             else
             {
-                ncplane_set_fg_rgb8(status_plane, 0x50, 0x50, 0x48); // Dark warm gray
+                ncplane_set_fg_rgb(status_plane, theme.track);
                 ncplane_putstr(status_plane, "─");
             }
         }
-        ncplane_set_fg_rgb8(status_plane, 0x7F, 0xC8, 0xA0); // Sea green
+        ncplane_set_fg_rgb(status_plane, theme.progress);
         ncplane_putstr(status_plane, "]");
     }
 
     // Line 6: Volume and track info - centered
     const std::string info = StatusInfo(static_cast<int>(std::lround(vol * 100)), playlist, repeat, term_cols);
     const int info_x = CenteredColumn(term_cols, info);
-    ncplane_set_fg_rgb8(status_plane, 0xC4, 0xA7, 0xD6); // Soft purple
+    ncplane_set_fg_rgb(status_plane, theme.violet);
     ncplane_putstr_yx(status_plane, 6, info_x, info.c_str());
 }
 
@@ -633,19 +691,19 @@ static struct ncplane *CreatePopup(UIPlanes &planes, int box_rows, int box_cols,
 
     // Opaque dark background so the art and status underneath don't show through
     uint64_t base = 0;
-    ncchannels_set_fg_rgb8(&base, 0xD4, 0xC8, 0xA8);
-    ncchannels_set_bg_rgb8(&base, 0x1C, 0x1C, 0x24);
+    ncchannels_set_fg_rgb(&base, theme.text);
+    ncchannels_set_bg_rgb(&base, theme.popup);
     ncplane_set_base(n, " ", 0, base);
-    ncplane_set_bg_rgb8(n, 0x1C, 0x1C, 0x24);
+    ncplane_set_bg_rgb(n, theme.popup);
 
-    // Border in soft sky blue, with the title on the top edge
+    // Border, with the title on the top edge
     uint64_t border_channels = 0;
-    ncchannels_set_fg_rgb8(&border_channels, 0x8F, 0xC8, 0xD8);
-    ncchannels_set_bg_rgb8(&border_channels, 0x1C, 0x1C, 0x24);
+    ncchannels_set_fg_rgb(&border_channels, theme.accent);
+    ncchannels_set_bg_rgb(&border_channels, theme.popup);
     ncplane_perimeter_rounded(n, 0, border_channels, 0);
     if (static_cast<int>(title.size()) + 4 <= box_cols)
     {
-        ncplane_set_fg_rgb8(n, 0xF0, 0xF0, 0xE8); // Soft cream
+        ncplane_set_fg_rgb(n, theme.strong);
         ncplane_set_styles(n, NCSTYLE_BOLD);
         ncplane_putstr_yx(n, 0, (box_cols - static_cast<int>(title.size())) / 2, title.c_str());
         ncplane_set_styles(n, NCSTYLE_NONE);
@@ -740,12 +798,12 @@ void DrawHelpOverlay(UIPlanes &planes, bool show)
         }
         int x = left + col * (entry_width + column_gap);
 
-        ncplane_set_fg_rgb8(n, 0x5F, 0xD4, 0xD4); // Turquoise
+        ncplane_set_fg_rgb(n, theme.key);
         ncplane_set_styles(n, NCSTYLE_BOLD);
         ncplane_putstr_yx(n, row, x, HELP_ENTRIES[i].keys);
         ncplane_set_styles(n, NCSTYLE_NONE);
 
-        ncplane_set_fg_rgb8(n, 0xD4, 0xC8, 0xA8); // Warm beige
+        ncplane_set_fg_rgb(n, theme.text);
         ncplane_putstr_yx(n, row, x + key_width + 2, HELP_ENTRIES[i].action);
     }
 }
@@ -800,11 +858,11 @@ static void DrawInfoPopup(UIPlanes &planes, const std::vector<InfoEntry> &info)
     for (int i = 0; i < shown; ++i)
     {
         const int y = 1 + pad_y + i;
-        ncplane_set_fg_rgb8(n, 0x5F, 0xD4, 0xD4); // Turquoise
+        ncplane_set_fg_rgb(n, theme.key);
         ncplane_set_styles(n, NCSTYLE_BOLD);
         ncplane_putstr_yx(n, y, 1 + pad_x, lines[i].label.c_str());
         ncplane_set_styles(n, NCSTYLE_NONE);
-        ncplane_set_fg_rgb8(n, 0xD4, 0xC8, 0xA8); // Warm beige
+        ncplane_set_fg_rgb(n, theme.text);
         const bool cut_off = i == shown - 1 && shown < line_count;
         ncplane_putstr_yx(n, y, 1 + pad_x + label_width + kGap, cut_off ? "…" : lines[i].value.c_str());
     }
@@ -829,11 +887,12 @@ static void DrawLogView(UIPlanes &planes, const LogTail &log)
     }
     struct ncplane *n = planes.log_plane;
     ncplane_move_top(n);
-    ncplane_set_base(n, " ", 0, 0); // Opaque: nothing underneath shows through
+    ncplane_set_base(n, " ", 0, ScreenChannels()); // Opaque: nothing underneath shows through
     ncplane_erase(n);
+    UseScreenBackground(n);
 
-    uint64_t border_channels = 0;
-    ncchannels_set_fg_rgb8(&border_channels, 0x8F, 0xC8, 0xD8); // Soft sky blue
+    uint64_t border_channels = ScreenChannels();
+    ncchannels_set_fg_rgb(&border_channels, theme.accent);
     ncplane_perimeter_rounded(n, 0, border_channels, 0);
 
     const int text_width = static_cast<int>(cols) - 4; // inside the border and a space each side
@@ -842,13 +901,13 @@ static void DrawLogView(UIPlanes &planes, const LogTail &log)
         const std::string fitted = FitToColumns(" " + text + " ", text_width);
         ncplane_putstr_yx(n, y, CenteredColumn(cols, fitted), fitted.c_str());
     };
-    ncplane_set_fg_rgb8(n, 0xF0, 0xF0, 0xE8); // Soft cream
+    ncplane_set_fg_rgb(n, theme.strong);
     ncplane_set_styles(n, NCSTYLE_BOLD);
     const std::string path = SafeText(log.path().string());
     const bool path_fits = static_cast<int>(DisplayWidth(path)) + 2 <= text_width;
     put_centered(0, path_fits ? path : log.path().filename().string());
     ncplane_set_styles(n, NCSTYLE_NONE);
-    ncplane_set_fg_rgb8(n, 0xA0, 0xA0, 0x98); // Warm gray
+    ncplane_set_fg_rgb(n, theme.muted);
     put_centered(static_cast<int>(rows) - 1,
                  spdlog::should_log(spdlog::level::info) ? "t: close"
                                                          : "t: close | only problems are logged without --verbose");
@@ -866,16 +925,16 @@ static void DrawLogView(UIPlanes &planes, const LogTail &log)
         switch (line->level)
         {
         case LogLevel::Error:
-            ncplane_set_fg_rgb8(n, 0xF0, 0x9A, 0x8A); // Soft coral
+            ncplane_set_fg_rgb(n, theme.stopped);
             break;
         case LogLevel::Warning:
-            ncplane_set_fg_rgb8(n, 0xF4, 0xBF, 0x75); // Warm amber
+            ncplane_set_fg_rgb(n, theme.paused);
             break;
         case LogLevel::Info:
-            ncplane_set_fg_rgb8(n, 0xD4, 0xC8, 0xA8); // Warm beige
+            ncplane_set_fg_rgb(n, theme.text);
             break;
         case LogLevel::Debug:
-            ncplane_set_fg_rgb8(n, 0xA0, 0xA0, 0x98); // Warm gray
+            ncplane_set_fg_rgb(n, theme.muted);
             break;
         }
         const auto parts = WrapWhole(line->text, text_width);
@@ -900,13 +959,15 @@ void DrawUI(UIPlanes& planes, AudioPlayer &player, const Playlist &playlist, Rep
     ncplane_erase(planes.stdplane);
     ncplane_erase(planes.status_plane);
     ncplane_erase(planes.art_plane);
+    UseScreenBackground(planes.stdplane);
+    UseScreenBackground(planes.status_plane);
 
     // Get dimensions
     unsigned int rows = 0, cols = 0;
     ncplane_dim_yx(planes.stdplane, &rows, &cols);
 
     // Draw title bar
-    ncplane_set_fg_rgb8(planes.stdplane, 0x8F, 0xC8, 0xD8); // Soft sky blue
+    ncplane_set_fg_rgb(planes.stdplane, theme.accent);
     ncplane_set_styles(planes.stdplane, NCSTYLE_BOLD);
     std::string title = " TUI Player ";
     ncplane_putstr_yx(planes.stdplane, 0, (cols - title.length()) / 2, title.c_str());
@@ -947,7 +1008,7 @@ void DrawUI(UIPlanes& planes, AudioPlayer &player, const Playlist &playlist, Rep
     std::string song_line = song_label + song_value;
     int song_x = CenteredColumn(cols, song_line);
 
-    ncplane_set_fg_rgb8(planes.status_plane, 0xF0, 0xF0, 0xE8); // Soft cream
+    ncplane_set_fg_rgb(planes.status_plane, theme.strong);
     ncplane_putstr_yx(planes.status_plane, 0, song_x, song_label.c_str());
     ncplane_set_styles(planes.status_plane, NCSTYLE_BOLD);
     ncplane_putstr(planes.status_plane, song_value.c_str());
@@ -967,7 +1028,7 @@ void DrawUI(UIPlanes& planes, AudioPlayer &player, const Playlist &playlist, Rep
     std::string artist_line = artist_label + artist_value;
     int artist_x = CenteredColumn(cols, artist_line);
 
-    ncplane_set_fg_rgb8(planes.status_plane, 0x5F, 0xD4, 0xD4); // Turquoise
+    ncplane_set_fg_rgb(planes.status_plane, theme.key);
     ncplane_putstr_yx(planes.status_plane, 1, artist_x, artist_label.c_str());
     ncplane_set_styles(planes.status_plane, NCSTYLE_BOLD);
     if (track.artist)
@@ -976,7 +1037,7 @@ void DrawUI(UIPlanes& planes, AudioPlayer &player, const Playlist &playlist, Rep
     }
     else
     {
-        ncplane_set_fg_rgb8(planes.status_plane, 0xA0, 0xA0, 0x98); // Warm gray
+        ncplane_set_fg_rgb(planes.status_plane, theme.muted);
         ncplane_putstr(planes.status_plane, artist_value.c_str());
     }
     ncplane_set_styles(planes.status_plane, NCSTYLE_NONE);
@@ -995,7 +1056,7 @@ void DrawUI(UIPlanes& planes, AudioPlayer &player, const Playlist &playlist, Rep
     std::string album_line = album_label + album_value;
     int album_x = CenteredColumn(cols, album_line);
 
-    ncplane_set_fg_rgb8(planes.status_plane, 0xB4, 0xA7, 0xD6); // Soft lavender
+    ncplane_set_fg_rgb(planes.status_plane, theme.violet);
     ncplane_putstr_yx(planes.status_plane, 2, album_x, album_label.c_str());
     ncplane_set_styles(planes.status_plane, NCSTYLE_BOLD);
     if (track.album)
@@ -1004,7 +1065,7 @@ void DrawUI(UIPlanes& planes, AudioPlayer &player, const Playlist &playlist, Rep
     }
     else
     {
-        ncplane_set_fg_rgb8(planes.status_plane, 0xA0, 0xA0, 0x98); // Warm gray
+        ncplane_set_fg_rgb(planes.status_plane, theme.muted);
         ncplane_putstr(planes.status_plane, album_value.c_str());
     }
     ncplane_set_styles(planes.status_plane, NCSTYLE_NONE);
@@ -1020,7 +1081,7 @@ void DrawUI(UIPlanes& planes, AudioPlayer &player, const Playlist &playlist, Rep
         const std::string hint = "Press 'h' for help, 'q' to quit";
         if (cols >= hint.size())
         {
-            ncplane_set_fg_rgb8(planes.stdplane, 0xA0, 0xA0, 0x98); // Warm gray
+            ncplane_set_fg_rgb(planes.stdplane, theme.muted);
             ncplane_putstr_yx(planes.stdplane, rows - 1, (cols - hint.size()) / 2, hint.c_str());
         }
     }
@@ -1044,15 +1105,16 @@ void DrawPlaylistView(struct ncplane* playlist_plane,
 
     // Clear the plane. Its empty cells are spaces, so the album art doesn't show
     // through them.
-    ncplane_set_base(playlist_plane, " ", 0, 0);
+    ncplane_set_base(playlist_plane, " ", 0, ScreenChannels());
     ncplane_erase(playlist_plane);
+    UseScreenBackground(playlist_plane);
 
     // Get dimensions
     unsigned int rows = 0, cols = 0;
     ncplane_dim_yx(playlist_plane, &rows, &cols);
 
     // Draw border and title
-    ncplane_set_fg_rgb8(playlist_plane, 0x7F, 0xC8, 0xA0);  // Sea green
+    ncplane_set_fg_rgb(playlist_plane, theme.progress);
     ncplane_set_styles(playlist_plane, NCSTYLE_BOLD);
 
     // Top border - build as string
@@ -1124,24 +1186,21 @@ void DrawPlaylistView(struct ncplane* playlist_plane,
         bool is_cursor = (i == cursor_position);
         bool is_playing = (i == current_playing_index);
 
-        // Clear background first
-        ncplane_set_bg_rgb8(playlist_plane, 0x00, 0x00, 0x00);  // Default black background
-
         // Apply styling
         if (is_cursor && is_playing)
         {
-            // Both cursor and playing - bright highlight with white background
-            ncplane_set_bg_rgb8(playlist_plane, 0xFF, 0xFF, 0xFF);  // White background
-            ncplane_set_fg_rgb8(playlist_plane, 0x00, 0x00, 0x00);  // Black text
+            // Both cursor and playing - bright highlight
+            ncplane_set_bg_rgb(playlist_plane, theme.strong);
+            ncplane_set_fg_rgb(playlist_plane, theme.popup);
             ncplane_set_styles(playlist_plane, NCSTYLE_BOLD);
             ncplane_putstr_yx(playlist_plane, display_row, 2, "▶ ");
             ncplane_putstr(playlist_plane, display_text.c_str());
         }
         else if (is_cursor)
         {
-            // Just cursor - selection highlight with gray background
-            ncplane_set_bg_rgb8(playlist_plane, 0x40, 0x40, 0x40);  // Dark gray background
-            ncplane_set_fg_rgb8(playlist_plane, 0xFF, 0xFF, 0xFF);  // White text
+            // Just cursor - selection highlight
+            ncplane_set_bg_rgb(playlist_plane, theme.selection);
+            ncplane_set_fg_rgb(playlist_plane, theme.strong);
             ncplane_set_styles(playlist_plane, NCSTYLE_NONE);
             ncplane_putstr_yx(playlist_plane, display_row, 2, "  ");
             ncplane_putstr(playlist_plane, display_text.c_str());
@@ -1149,7 +1208,7 @@ void DrawPlaylistView(struct ncplane* playlist_plane,
         else if (is_playing)
         {
             // Just playing - marker only
-            ncplane_set_fg_rgb8(playlist_plane, 0x98, 0xD8, 0xC8);  // Mint green
+            ncplane_set_fg_rgb(playlist_plane, theme.playing);
             ncplane_set_styles(playlist_plane, NCSTYLE_BOLD);
             ncplane_putstr_yx(playlist_plane, display_row, 2, "▶ ");
             ncplane_putstr(playlist_plane, display_text.c_str());
@@ -1157,14 +1216,14 @@ void DrawPlaylistView(struct ncplane* playlist_plane,
         else
         {
             // Regular track
-            ncplane_set_fg_rgb8(playlist_plane, 0xD4, 0xC8, 0xA8);  // Warm beige
+            ncplane_set_fg_rgb(playlist_plane, theme.text);
             ncplane_set_styles(playlist_plane, NCSTYLE_NONE);
             ncplane_putstr_yx(playlist_plane, display_row, 2, "  ");
             ncplane_putstr(playlist_plane, display_text.c_str());
         }
 
         // Reset background
-        ncplane_set_bg_rgb8(playlist_plane, 0x00, 0x00, 0x00);
+        UseScreenBackground(playlist_plane);
         ncplane_set_styles(playlist_plane, NCSTYLE_NONE);
 
         display_row++;
@@ -1177,7 +1236,7 @@ void DrawPlaylistView(struct ncplane* playlist_plane,
         int scrollbar_position = 1 + (scroll_offset * (content_height - scrollbar_height)) /
                                  std::max(1, static_cast<int>(tracks.size()) - content_height);
 
-        ncplane_set_fg_rgb8(playlist_plane, 0x50, 0x50, 0x48);  // Dark gray
+        ncplane_set_fg_rgb(playlist_plane, theme.track);
         for (int i = 1; i < static_cast<int>(rows - 1); ++i)
         {
             if (i >= scrollbar_position && i < scrollbar_position + scrollbar_height)
@@ -1200,7 +1259,7 @@ void DrawPlaylistView(struct ncplane* playlist_plane,
     int footer_x = (cols - footer.length()) / 2;
     if (footer_x >= 0 && footer.length() <= cols - 2)
     {
-        ncplane_set_fg_rgb8(playlist_plane, 0xA0, 0xA0, 0x98);  // Warm gray
+        ncplane_set_fg_rgb(playlist_plane, theme.muted);
         ncplane_putstr_yx(playlist_plane, rows - 1, footer_x, footer.c_str());
     }
 }
@@ -1468,20 +1527,20 @@ static void PutCentered(struct ncplane *n, int row, const std::string &text, int
 static void DrawLyricsPanel(struct ncplane *n, const std::optional<Lyrics> &lyrics, int anchor)
 {
     ncplane_erase(n);
-    ncplane_set_bg_rgb8(n, 0x1C, 0x1C, 0x24);
+    ncplane_set_bg_rgb(n, theme.popup);
 
     unsigned int rows = 0, cols = 0;
     ncplane_dim_yx(n, &rows, &cols);
     const int inner = static_cast<int>(cols) - 4; // border and one space each side
     const int content_rows = static_cast<int>(rows) - 2;
 
-    // Border in soft lavender, title on the top edge
+    // Border, with the title on the top edge
     uint64_t border_channels = 0;
-    ncchannels_set_fg_rgb8(&border_channels, 0xB8, 0xA8, 0xE0);
-    ncchannels_set_bg_rgb8(&border_channels, 0x1C, 0x1C, 0x24);
+    ncchannels_set_fg_rgb(&border_channels, theme.violet);
+    ncchannels_set_bg_rgb(&border_channels, theme.popup);
     ncplane_perimeter_rounded(n, 0, border_channels, 0);
 
-    ncplane_set_fg_rgb8(n, 0xF0, 0xF0, 0xE8);
+    ncplane_set_fg_rgb(n, theme.strong);
     ncplane_set_styles(n, NCSTYLE_BOLD);
     PutCentered(n, 0, " Lyrics ", inner);
     ncplane_set_styles(n, NCSTYLE_NONE);
@@ -1491,7 +1550,7 @@ static void DrawLyricsPanel(struct ncplane *n, const std::optional<Lyrics> &lyri
 
     if (!lyrics)
     {
-        ncplane_set_fg_rgb8(n, 0xA0, 0xA0, 0x98);
+        ncplane_set_fg_rgb(n, theme.muted);
         PutCentered(n, 1 + (content_rows - 1) / 2, "No lyrics found", inner);
     }
     else
@@ -1499,16 +1558,16 @@ static void DrawLyricsPanel(struct ncplane *n, const std::optional<Lyrics> &lyri
         for (const LyricRow &line : VisibleLyricRows(*lyrics, anchor, 1, content_rows, inner))
         {
             if (!lyrics->synced)
-                ncplane_set_fg_rgb8(n, 0xC8, 0xC0, 0xB0);
+                ncplane_set_fg_rgb(n, theme.text);
             else if (line.distance == 0)
             {
-                ncplane_set_fg_rgb8(n, 0xFF, 0xF4, 0xD6); // Cream
+                ncplane_set_fg_rgb(n, theme.strong);
                 ncplane_set_styles(n, NCSTYLE_BOLD);
             }
             else if (line.distance <= 2)
-                ncplane_set_fg_rgb8(n, 0xA8, 0xA2, 0x96);
+                ncplane_set_fg_rgb(n, theme.muted);
             else
-                ncplane_set_fg_rgb8(n, 0x6A, 0x66, 0x60);
+                ncplane_set_fg_rgb(n, theme.faint);
             PutCentered(n, line.row, line.text, inner);
             ncplane_set_styles(n, NCSTYLE_NONE);
         }
@@ -1516,7 +1575,7 @@ static void DrawLyricsPanel(struct ncplane *n, const std::optional<Lyrics> &lyri
 
     // Footer: where the lyrics came from, and whether they follow the song
     const std::string footer = LyricsFooter(lyrics);
-    ncplane_set_fg_rgb8(n, 0x80, 0x80, 0x78);
+    ncplane_set_fg_rgb(n, theme.muted);
     if (static_cast<int>(footer.size()) <= inner)
         PutCentered(n, static_cast<int>(rows) - 1, footer, inner);
 }
@@ -1710,8 +1769,8 @@ void DrawLyricsView(UIPlanes &planes, bool show, const std::optional<Lyrics> &ly
         if (g.style == LyricsStyle::Panel)
         {
             // Opaque dark background, as the help overlay uses
-            ncchannels_set_fg_rgb8(&base, 0xD4, 0xC8, 0xA8);
-            ncchannels_set_bg_rgb8(&base, 0x1C, 0x1C, 0x24);
+            ncchannels_set_fg_rgb(&base, theme.text);
+            ncchannels_set_bg_rgb(&base, theme.popup);
             ncplane_set_base(planes.lyrics_plane, " ", 0, base);
         }
         else
@@ -2074,6 +2133,8 @@ static int Run(int argc, char *argv[])
          cxxopts::value<std::string>()->default_value("beside"))
         ("b,blitter", "Image blitter for album art (default|ascii|half|quad|sextant|braille|pixel)",
          cxxopts::value<std::string>()->default_value("default"))
+        ("theme", "Colors: the terminal's own, or a built-in theme (terminal|dark|light|nord|gruvbox|solarized-light)",
+         cxxopts::value<std::string>()->default_value(kTerminalTheme))
         ("verbose", "Display status and debug information")
         ("version", "Print the version")
         ("h,help", "Print usage");
@@ -2155,6 +2216,20 @@ static int Run(int argc, char *argv[])
     {
         std::cerr << "Error: --blitter must be default, ascii, half, quad, sextant, braille or pixel"
                   << std::endl;
+        return EXIT_FAILURE;
+    }
+
+    std::string theme_name = result["theme"].as<std::string>();
+    std::transform(theme_name.begin(), theme_name.end(), theme_name.begin(), ::tolower);
+    const std::optional<Theme> builtin_theme = BuiltInTheme(theme_name);
+    if (!builtin_theme && theme_name != kTerminalTheme)
+    {
+        std::cerr << "Error: --theme must be " << kTerminalTheme;
+        for (const std::string &name : BuiltInThemes())
+        {
+            std::cerr << (name == BuiltInThemes().back() ? " or " : ", ") << name;
+        }
+        std::cerr << std::endl;
         return EXIT_FAILURE;
     }
 
@@ -2307,8 +2382,11 @@ static int Run(int argc, char *argv[])
     spdlog::info("Selected blitter: {} (requested: {})", BlitterName(selected_blitter),
                  BlitterName(*parsed_blitter));
 
+    theme = builtin_theme ? *builtin_theme : ThemeFromTerminal(ReadTerminalColors(nc));
+
     UIPlanes planes;
     planes.stdplane = notcurses_stdplane(nc);
+    ncplane_set_base(planes.stdplane, "", 0, ScreenChannels());
 
     // Clear and render initial display
     ncplane_erase(planes.stdplane);
@@ -2345,7 +2423,8 @@ static int Run(int argc, char *argv[])
             spdlog::warn("Terminal too small ({}x{}), minimum is {}x{}", cols, rows, MIN_COLS, MIN_ROWS);
             // Display error message on stdplane
             ncplane_erase(planes.stdplane);
-            ncplane_set_fg_rgb8(planes.stdplane, 0xFF, 0x80, 0x80);
+            UseScreenBackground(planes.stdplane);
+            ncplane_set_fg_rgb(planes.stdplane, theme.stopped);
             std::string error_msg = "Terminal too small!";
             std::string min_msg = "Minimum: " + std::to_string(MIN_COLS) + "x" + std::to_string(MIN_ROWS);
             if (rows >= 2 && cols >= error_msg.length())
@@ -2372,6 +2451,7 @@ static int Run(int argc, char *argv[])
             spdlog::error("Failed to create status plane");
             return;
         }
+        ncplane_set_base(planes.status_plane, "", 0, ScreenChannels());
 
         // Album art plane - use ncvisual_geom for correct aspect ratio
         int available_rows = static_cast<int>(rows) - 12;
@@ -2426,6 +2506,7 @@ static int Run(int argc, char *argv[])
             spdlog::error("Failed to create art plane");
             return;
         }
+        ncplane_set_base(planes.art_plane, "", 0, ScreenChannels());
 
         // Playlist plane - overlay on album art, leave status bar visible
         struct ncplane_options playlist_opts = {};

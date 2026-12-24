@@ -111,6 +111,20 @@ in others.
 .B pixel
 needs a terminal with Sixel or Kitty graphics.
 .TP
+.BI \-\-theme " theme"
+The colors to use.
+.B terminal
+(the default) takes them from the terminal's own theme and leaves its background
+alone; colors that would be hard to read on it are adjusted.
+The built-in themes
+.BR dark ,
+.BR light ,
+.BR nord ,
+.B gruvbox
+and
+.B solarized\-light
+paint their own background.
+.TP
 .B \-\-verbose
 Log everything, not only warnings and errors.
 .TP
