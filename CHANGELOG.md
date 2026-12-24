@@ -9,7 +9,7 @@ When you change the version, also add an entry to
 installs that file as its changelog, and CMake stops if its top entry doesn't
 match the version in `CMakeLists.txt`.
 
-## [Unreleased]
+## [1.2.0] - 2026-12-24
 
 ### Added
 
@@ -231,7 +231,8 @@ The first packaged release.
   log messages are removed before they are shown. Invalid UTF-8, including
   encoded surrogates, is replaced.
 
-[Unreleased]: https://github.com/rweyrauch/vibe-player/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/rweyrauch/vibe-player/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/rweyrauch/vibe-player/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/rweyrauch/vibe-player/compare/v1.0.3...v1.1.0
 [1.0.3]: https://github.com/rweyrauch/vibe-player/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/rweyrauch/vibe-player/compare/v1.0.1...v1.0.2

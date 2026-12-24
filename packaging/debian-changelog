@@ -11,7 +11,7 @@ vibe-player (1.2.0) unstable; urgency=medium
   * Report a connection that breaks while vibe-playlist is sending.
   * Keep line breaks in tags out of the list of songs for llama.cpp.
 
- -- Rick Weyrauch <rpweyrauch@gmail.com>  Thu, 24 Dec 2026 12:00:00 -0500
+ -- Rick Weyrauch <rpweyrauch@gmail.com>  Thu, 24 Dec 2026 15:00:35 -0800
 
 vibe-player (1.1.0) unstable; urgency=medium
 
