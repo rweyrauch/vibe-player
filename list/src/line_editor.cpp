@@ -125,11 +125,20 @@ LineEditor::View LineEditor::view(size_t columns) const
     {
         return {};
     }
-    // Leave a column for the cursor behind the last character
-    size_t start = 0;
-    while (start < cursor_ && DisplayWidth(text_.substr(start, cursor_ - start)) >= columns)
+    // Go back from the cursor as far as there is room, with a column for the cursor
+    // itself. The text can be long, so measure each character only once.
+    size_t start = cursor_;
+    size_t width = 0;
+    while (start > 0)
     {
-        start = after(start);
+        const size_t previous = before(start);
+        const size_t wider = width + DisplayWidth(text_.substr(previous, start - previous));
+        if (wider >= columns)
+        {
+            break;
+        }
+        start = previous;
+        width = wider;
     }
-    return {FitToColumns(text_.substr(start), columns, ""), DisplayWidth(text_.substr(start, cursor_ - start))};
+    return {FitToColumns(text_.substr(start), columns, ""), width};
 }

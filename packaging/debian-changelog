@@ -8,6 +8,8 @@ vibe-player (1.2.0) unstable; urgency=medium
     them apart with --spread-artists.
   * Change an existing playlist with AI in vibe-playlist, with --refine.
   * Make and change playlists in a full-screen chat, with vibe-playlist --tui.
+  * Report a connection that breaks while vibe-playlist is sending.
+  * Keep line breaks in tags out of the list of songs for llama.cpp.
 
  -- Rick Weyrauch <rpweyrauch@gmail.com>  Thu, 24 Dec 2026 12:00:00 -0500
 

@@ -438,6 +438,14 @@ void ChatSession::save(const std::string &name)
         say(ChatMessage::From::Error, "Give the file a name, such as: /save party.m3u");
         return;
     }
+    // "music/" would become the hidden file "music/.m3u"
+    if (const std::filesystem::path last = std::filesystem::path(name).filename();
+        !name.empty() && (last.empty() || last == "." || last == ".."))
+    {
+        say(ChatMessage::From::Error, SafeText(name) + " is a folder. Add a name for the file, such as: /save " +
+                                          SafeText(name) + (last.empty() ? "" : "/") + "party.m3u");
+        return;
+    }
     const std::string file = name.empty() ? file_ : FileFor(name);
     std::error_code ec;
     if (std::filesystem::exists(file, ec) && !written_.contains(AbsolutePath(file)))

@@ -233,6 +233,20 @@ TEST(ChatSession, SavesAndAsksBeforeReplacingAFile)
     EXPECT_EQ(chat.last(), "Could not open file for writing: " + dir.file("missing/x.m3u"));
 }
 
+TEST(ChatSession, DoesNotSaveUnderTheNameOfAFolder)
+{
+    const TempDir dir;
+    Chat chat({Strings{"0"}, Strings{"1"}});
+    chat.send("something");
+    for (const std::string &name : {dir.path().string() + "/", dir.file("."), dir.file("..")})
+    {
+        chat.send("/save " + name);
+        EXPECT_TRUE(chat.last().starts_with(name + " is a folder.")) << chat.last();
+        EXPECT_FALSE(chat.session.isSaved());
+    }
+    EXPECT_TRUE(std::filesystem::is_empty(dir.path()));
+}
+
 TEST(ChatSession, AsksBeforeLeavingAnUnsavedPlaylist)
 {
     Chat chat({Strings{"0"}});
