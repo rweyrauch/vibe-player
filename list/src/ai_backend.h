@@ -10,6 +10,7 @@
 #define AI_BACKEND_H
 
 #include "metadata.h"
+#include "variety.h"
 #include <string>
 #include <vector>
 #include <optional>
@@ -40,6 +41,9 @@ public:
     // result can still have more or fewer.
     void setTrackCount(size_t count) { track_count_ = count; }
 
+    // Asks for a playlist that keeps to these rules. The result might still not.
+    void setVariety(const VarietyRules &rules) { variety_ = rules; }
+
     // Backend name for display/logging
     virtual std::string name() const = 0;
 
@@ -49,6 +53,7 @@ public:
 
 protected:
     size_t track_count_ = 0; // 0 if the backend decides
+    VarietyRules variety_;
 };
 
 #endif // AI_BACKEND_H

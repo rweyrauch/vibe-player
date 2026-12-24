@@ -25,7 +25,7 @@ test_help_lists_every_option() {
     run "$VIBE_PLAYLIST" --help
     expect_rc 0
     for option in --directory --file --library --prompt --like --ai-backend --claude-model --chatgpt-model \
-        --ai-model --ai-context-size --ai-threads --genre --artist --year --tracks --duration --force-scan --verbose --version --shuffle --save --help; do
+        --ai-model --ai-context-size --ai-threads --genre --artist --year --tracks --duration --max-per-artist --spread-artists --force-scan --verbose --version --shuffle --save --help; do
         expect_out_has "$option"
     done
     expect_out_lacks "(default: claude) (default: claude)"
@@ -307,6 +307,49 @@ test_duration_sets_the_playing_time() {
     run "$VIBE_PLAYLIST" --directory m --duration 1
     expect_rc 1
     expect_err_has "No tracks fit in 1 min"
+}
+
+test_variety_rules() {
+    local i
+    for i in 1 2 3 4; do wav m/a$i.wav 300 TITLE=A$i ARTIST="The Band" GENRE=Rock; done
+    for i in 1 2; do wav m/b$i.wav 300 TITLE=B$i ARTIST=Other GENRE=Rock; done
+    # With a backend, a folder and filters
+    run "$VIBE_PLAYLIST" --library m --prompt rock --ai-backend keyword --max-per-artist 1
+    expect_rc 0
+    expect_out_eq "$PWD/m/a1.wav
+$PWD/m/b1.wav"
+    run "$VIBE_PLAYLIST" --directory m --max-per-artist 2 --spread-artists
+    expect_rc 0
+    expect_out_eq "$PWD/m/a1.wav
+$PWD/m/b1.wav
+$PWD/m/a2.wav
+$PWD/m/b2.wav"
+    expect_err_has "Left out 2 tracks"
+    run "$VIBE_PLAYLIST" --library m --genre rock --max-per-artist 3 --tracks 4
+    expect_rc 0
+    expect_out_eq "$PWD/m/a1.wav
+$PWD/m/a2.wav
+$PWD/m/a3.wav
+$PWD/m/b1.wav"
+    # Tracks added to reach the length keep to the limit too
+    run "$VIBE_PLAYLIST" --library m --prompt other --ai-backend keyword --max-per-artist 2 --tracks 6
+    expect_rc 0
+    [[ "$(grep -c /a <<<"$OUT")" == 2 && "$(grep -c /b <<<"$OUT")" == 2 ]] || fail "expected two by each"
+    expect_err_has "Not enough tracks"
+    # The song given with --like stays first and counts
+    run "$VIBE_PLAYLIST" --library m --like m/a4.wav --ai-backend keyword --max-per-artist 2 --spread-artists --shuffle
+    expect_rc 0
+    [[ "$(head -1 <<<"$OUT")" == */a4.wav && "$(sed -n 2p <<<"$OUT")" == */b?.wav ]] || fail "wrong order"
+    [[ "$(grep -c /a <<<"$OUT")" == 2 ]] || fail "expected two by The Band"
+    # As well as it goes
+    rm m/b2.wav
+    run "$VIBE_PLAYLIST" --directory m --spread-artists
+    expect_rc 0
+    [[ "$(wc -l <<<"$OUT")" == 5 ]] || fail "tracks are missing"
+    expect_err_has "Too many tracks by one artist"
+    run "$VIBE_PLAYLIST" --directory m --max-per-artist 0
+    expect_rc 1
+    expect_err_has "--max-per-artist must be"
 }
 
 test_length_errors() {

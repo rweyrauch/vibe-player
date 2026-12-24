@@ -21,6 +21,8 @@ match the version in `CMakeLists.txt`.
 - `--genre`, `--artist` and `--year` in vibe-playlist pick tracks by their tags,
   without AI. With `--prompt` or `--like`, they narrow the library that the AI
   chooses from.
+- `--max-per-artist` in vibe-playlist limits the tracks by one artist, and
+  `--spread-artists` avoids two in a row, whatever chose the tracks.
 
 ## [1.1.0] - 2026-12-23
 

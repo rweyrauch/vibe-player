@@ -200,6 +200,20 @@ or
 The playlist gets as close to it as the tracks allow.
 Tracks whose playing time isn't known are left out.
 .TP
+.BI \-\-max\-per\-artist " n"
+Take at most
+.I n
+tracks by the same artist, and leave out the rest.
+A \(dqThe\(dq in front of the name and guests (\(dqfeat.\(dq) don't matter.
+Tracks without an artist, or by \(dqVarious Artists\(dq, aren't limited.
+The song given with
+.B \-\-like
+counts too.
+.TP
+.B \-\-spread\-artists
+Move tracks so that no two in a row are by the same artist, or as few as
+possible if one artist has too many.
+.TP
 .BR \-s ", " \-\-shuffle
 Shuffle the playlist.
 .TP

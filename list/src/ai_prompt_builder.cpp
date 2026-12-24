@@ -75,13 +75,28 @@ namespace
                ", even if the request names another number. The playlist is cut to length afterwards, "
                "so the last few may be left out.";
     }
+
+    // Empty without rules
+    std::string askForVariety(const VarietyRules &rules, const std::string &noun)
+    {
+        std::string text;
+        if (rules.max_per_artist > 0)
+            text = "Choose at most " + std::to_string(rules.max_per_artist) + " " + noun +
+                   (rules.max_per_artist == 1 ? "" : "s") + " by the same artist.";
+        if (rules.spread_artists)
+            text += (text.empty() ? "" : " ") + ("Don't put two " + noun + "s in a row by the same artist.");
+        return text;
+    }
 }
 
 std::string AIPromptBuilder::toolSearchUserMessage(const std::string &user_request, size_t library_size,
-                                                   const TrackMetadata *like, size_t track_count)
+                                                   const TrackMetadata *like, size_t track_count,
+                                                   const VarietyRules &variety)
 {
     std::ostringstream msg;
-    const std::string length = track_count > 0 ? "\n\n" + askForTracks(track_count, "tracks") : "";
+    std::string rules = track_count > 0 ? "\n\n" + askForTracks(track_count, "tracks") : "";
+    if (const std::string asked = askForVariety(variety, "track"); !asked.empty())
+        rules += "\n\n" + asked;
     if (like)
     {
         msg << "My library has " << library_size << " tracks. Make me a playlist of more songs like this one:\n\n"
@@ -96,13 +111,13 @@ std::string AIPromptBuilder::toolSearchUserMessage(const std::string &user_reque
                 << user_request << "\n"
                 << "</request>";
         }
-        msg << length;
+        msg << rules;
         return msg.str();
     }
     msg << "My library has " << library_size << " tracks. Make me a playlist for this request:\n\n"
         << "<request>\n"
         << user_request << "\n"
-        << "</request>" << length;
+        << "</request>" << rules;
     return msg.str();
 }
 
@@ -258,10 +273,13 @@ std::string AIPromptBuilder::buildPrompt(
     {
         prompt << "\"" << user_request << "\"\n\n";
     }
+    const std::string variety = askForVariety(config.variety, "song");
     prompt << "CURATION PRINCIPLES:\n"
            << "- Create a cohesive listening experience, not just a list of matches\n"
            << "- Balance literal matches with thematic/vibe matches (e.g., 'upbeat' means energy, not just genre)\n"
-           << "- Ensure diversity: avoid more than 3-4 consecutive tracks from the same artist or album\n"
+           << "- "
+           << (variety.empty() ? "Ensure diversity: avoid more than 3-4 consecutive tracks from the same artist or album" : variety)
+           << "\n"
            << "- Consider flow and pacing: vary energy levels, mix eras and styles thoughtfully\n"
            << "- For broad requests (e.g., 'rock'), sample across subgenres and decades\n"
            << "- For specific requests (e.g., 'Beatles'), include variety from their catalog\n"

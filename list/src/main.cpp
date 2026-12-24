@@ -17,6 +17,7 @@
 #include "ai_backend_keyword.h"
 #include "playlist_length.h"
 #include "tag_filter.h"
+#include "variety.h"
 
 #include <algorithm>
 #include <charconv>
@@ -184,6 +185,8 @@ static int Run(int argc, char *argv[])
         ("year", "Only tracks from this year, range or decade, such as 1985, 1980-1989, 2010- or 1980s (can be repeated)", cxxopts::value<std::string>())
         ("tracks", "Number of tracks in the playlist", cxxopts::value<std::string>())
         ("duration", "Approximate playing time: minutes, or for example 1h30m", cxxopts::value<std::string>())
+        ("max-per-artist", "Most tracks by the same artist", cxxopts::value<std::string>())
+        ("spread-artists", "Avoid two tracks in a row by the same artist")
         ("force-scan", "Force rescan library metadata (ignore cache)")
         ("verbose", "Display AI prompts and debug information")
         ("s,shuffle", "Shuffle playlist")
@@ -288,6 +291,19 @@ static int Run(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
+    VarietyRules variety;
+    variety.spread_artists = result.contains("spread-artists");
+    if (result.contains("max-per-artist"))
+    {
+        const auto max_per_artist = ParseTrackCount(result["max-per-artist"].as<std::string>());
+        if (!max_per_artist)
+        {
+            std::cerr << "Error: --max-per-artist must be a number from 1 to 10000" << std::endl;
+            return EXIT_FAILURE;
+        }
+        variety.max_per_artist = *max_per_artist;
+    }
+
     const bool shuffle = result.contains("shuffle");
     const bool force_scan = result.contains("force-scan");
     const bool verbose = result.contains("verbose");
@@ -297,7 +313,18 @@ static int Run(int argc, char *argv[])
     InitializeLogger(verbose);
 
     std::vector<TrackMetadata> playlist_tracks;
-    bool cut_after_shuffling = false;
+    // Without AI, tracks are left out after shuffling, so that each run picks others
+    bool choose_after_shuffling = false;
+    const auto limit_artists = [&]()
+    {
+        const size_t before = playlist_tracks.size();
+        playlist_tracks = LimitPerArtist(playlist_tracks, variety.max_per_artist);
+        if (const size_t left_out = before - playlist_tracks.size(); left_out > 0)
+        {
+            std::cerr << "Left out " << left_out << (left_out == 1 ? " track" : " tracks") << " over the limit per artist"
+                      << std::endl;
+        }
+    };
 
     // AI Playlist mode
     if (result.contains("prompt") || result.contains("like"))
@@ -468,6 +495,7 @@ static int Run(int argc, char *argv[])
             return EXIT_FAILURE;
         }
 
+        backend->setVariety(variety);
         if (has_length)
         {
             backend->setTrackCount(TracksToAskFor(length, library_metadata));
@@ -511,11 +539,12 @@ static int Run(int argc, char *argv[])
             playlist_tracks.insert(playlist_tracks.begin(), *like);
         }
 
+        limit_artists(); // The song given with --like is first, so it stays
         if (has_length)
         {
             playlist_tracks = CutToLength(playlist_tracks, length, like ? 1 : 0);
             const size_t kept = playlist_tracks.size();
-            playlist_tracks = FillToLength(std::move(playlist_tracks), length, library_metadata);
+            playlist_tracks = FillToLength(std::move(playlist_tracks), length, library_metadata, variety.max_per_artist);
             if (playlist_tracks.size() > kept)
             {
                 const size_t added = playlist_tracks.size() - kept;
@@ -547,7 +576,7 @@ static int Run(int argc, char *argv[])
         {
             return EXIT_FAILURE;
         }
-        cut_after_shuffling = has_length; // so that each run picks other tracks
+        choose_after_shuffling = true;
     }
     else if (result.contains("file") || result.contains("input"))
     {
@@ -581,7 +610,7 @@ static int Run(int argc, char *argv[])
         {
             return EXIT_FAILURE;
         }
-        cut_after_shuffling = has_length;
+        choose_after_shuffling = true;
     }
     else
     {
@@ -600,12 +629,26 @@ static int Run(int argc, char *argv[])
         spdlog::info("Playlist shuffled");
     }
 
-    if (has_length)
+    if (choose_after_shuffling)
     {
-        if (cut_after_shuffling)
+        limit_artists();
+        if (has_length)
         {
             playlist_tracks = CutToLength(playlist_tracks, length);
         }
+    }
+
+    if (variety.spread_artists)
+    {
+        playlist_tracks = SpreadArtists(playlist_tracks, result.contains("like") ? 1 : 0);
+        if (HasArtistTwiceInARow(playlist_tracks))
+        {
+            std::cerr << "Warning: Too many tracks by one artist to keep them all apart" << std::endl;
+        }
+    }
+
+    if (has_length)
+    {
         if (playlist_tracks.empty())
         {
             std::cerr << "Error: No tracks fit in " << DescribePlayingTime(length.duration_ms) << std::endl;

@@ -17,4 +17,9 @@
 // The input must be valid UTF-8.
 std::string FoldText(const std::string &text);
 
+// The words of the folded text with a space around each, so that whole words can be
+// found in it: " the beatles ". Punctuation is left out, and "&" is "and". Empty if
+// there are no words.
+std::string FoldWords(const std::string &text);
+
 #endif // FOLD_TEXT_H
