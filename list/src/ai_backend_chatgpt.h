@@ -10,6 +10,7 @@
 #define AI_BACKEND_CHATGPT_H
 
 #include "ai_backend.h"
+#include "api_usage.h"
 #include "library_search.h"
 #include <string>
 #include <nlohmann/json.hpp>
@@ -46,6 +47,13 @@ public:
 
 private:
     // Tool definitions for function calling
+    // generate(), adding the tokens of each request to the meter
+    std::optional<std::vector<std::string>> runToolLoop(
+        const std::string &user_prompt,
+        const std::vector<TrackMetadata> &library_metadata,
+        const TrackMetadata *like,
+        UsageMeter &meter) const;
+
     nlohmann::json buildToolDefinitions() const;
 
 

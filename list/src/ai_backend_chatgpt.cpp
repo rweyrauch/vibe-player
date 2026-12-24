@@ -100,6 +100,18 @@ std::optional<std::vector<std::string>> ChatGPTBackend::generate(
     bool /*verbose*/,
     const TrackMetadata *like)
 {
+    UsageMeter meter(model_);
+    auto playlist = runToolLoop(user_prompt, library_metadata, like, meter);
+    meter.report(); // Also after an error: the requests before it still cost something
+    return playlist;
+}
+
+std::optional<std::vector<std::string>> ChatGPTBackend::runToolLoop(
+    const std::string &user_prompt,
+    const std::vector<TrackMetadata> &library_metadata,
+    const TrackMetadata *like,
+    UsageMeter &meter) const
+{
 
     if (library_metadata.empty())
     {
@@ -189,6 +201,7 @@ std::optional<std::vector<std::string>> ChatGPTBackend::generate(
         }
 
         spdlog::debug("Response: {}", response_json.dump(2));
+        meter.add(OpenAiUsage(response_json));
 
         if (!response_json.contains("output") || !response_json["output"].is_array())
         {

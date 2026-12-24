@@ -36,6 +36,11 @@ The tags are cached, so later runs only read files that have changed.
 The playlist goes to standard output, one path per line, unless
 .B \-\-save
 is given.
+.PP
+After making a playlist with Claude or ChatGPT, it shows on standard error how
+many tokens that used and an estimate of the cost.
+The estimate uses the standard prices known when this version was made.
+For other models it shows only the tokens.
 .SH OPTIONS
 .TP
 .BR \-d ", " \-\-directory " \fIdir\fR"
