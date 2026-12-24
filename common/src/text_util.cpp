@@ -9,7 +9,7 @@
 #include "text_util.h"
 
 #include <cwchar>
-#include <locale.h>
+#include <clocale>
 
 // Removes invalid UTF-8 sequences and overlong encodings
 std::string SanitizeUtf8(const std::string &input)
@@ -53,16 +53,13 @@ std::string SanitizeUtf8(const std::string &input)
             {
 
                 // Check for overlong encodings and UTF-16 surrogates
-                if (c == 0xE0 && bytes[i + 1] < 0xA0)
+                const bool overlong = c == 0xE0 && bytes[i + 1] < 0xA0;
+                // U+D800 to U+DFFF are not characters, and strict decoders such
+                // as nlohmann::json reject them
+                const bool surrogate = c == 0xED && bytes[i + 1] > 0x9F;
+                if (overlong || surrogate)
                 {
-                    // Overlong encoding, skip
-                    i++;
-                }
-                else if (c == 0xED && bytes[i + 1] > 0x9F)
-                {
-                    // U+D800 to U+DFFF (surrogates) are not characters, and strict
-                    // decoders such as nlohmann::json reject them; skip
-                    i++;
+                    i++; // skip
                 }
                 else
                 {
@@ -89,15 +86,11 @@ std::string SanitizeUtf8(const std::string &input)
             {
 
                 // Check for overlong encodings and out-of-range values
-                if (c == 0xF0 && bytes[i + 1] < 0x90)
+                const bool overlong = c == 0xF0 && bytes[i + 1] < 0x90;
+                const bool out_of_range = c == 0xF4 && bytes[i + 1] > 0x8F; // past U+10FFFF
+                if (overlong || out_of_range)
                 {
-                    // Overlong encoding, skip
-                    i++;
-                }
-                else if (c == 0xF4 && bytes[i + 1] > 0x8F)
-                {
-                    // Out of valid Unicode range, skip
-                    i++;
+                    i++; // skip
                 }
                 else
                 {
@@ -196,12 +189,12 @@ namespace
     {
         static const locale_t utf8 = []
         {
-            locale_t loc = newlocale(LC_CTYPE_MASK, "C.UTF-8", static_cast<locale_t>(0));
-            if (loc == static_cast<locale_t>(0))
-                loc = newlocale(LC_CTYPE_MASK, "en_US.UTF-8", static_cast<locale_t>(0));
+            locale_t loc = newlocale(LC_CTYPE_MASK, "C.UTF-8", nullptr);
+            if (loc == nullptr)
+                loc = newlocale(LC_CTYPE_MASK, "en_US.UTF-8", nullptr);
             return loc;
         }();
-        if (utf8 == static_cast<locale_t>(0))
+        if (utf8 == nullptr)
             return FallbackWidth(cp);
 
         const locale_t previous = uselocale(utf8);
@@ -225,7 +218,7 @@ size_t DisplayWidth(const std::string &text)
 
 std::string FitToColumns(const std::string &text, size_t max_columns, const std::string &ellipsis)
 {
-    const std::string valid = SanitizeUtf8(text);
+    std::string valid = SanitizeUtf8(text);
     if (DisplayWidth(valid) <= max_columns)
         return valid;
 

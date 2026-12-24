@@ -3,6 +3,8 @@ project(vibe-player VERSION 1.0.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# compile_commands.json, for clang-tidy and editors
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # Fetch libraries
 include(FetchContent)
@@ -233,4 +235,25 @@ option(VIBE_PLAYER_BUILD_TESTS "Build the tests" ON)
 if(VIBE_PLAYER_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
+endif()
+
+# Static analysis of this project's code (not the fetched libraries), with the
+# checks in .clang-tidy:  cmake --build build --target tidy
+# It only needs the configured build folder, not a finished build.
+find_program(CLANG_TIDY_EXECUTABLE clang-tidy)
+find_program(RUN_CLANG_TIDY_EXECUTABLE run-clang-tidy)
+if(CLANG_TIDY_EXECUTABLE AND RUN_CLANG_TIDY_EXECUTABLE)
+    # Matches the source files to check and the headers to report on
+    string(REGEX REPLACE "([][+.*()^$?|{}\\\\])" "\\\\\\1" TIDY_ROOT "${CMAKE_SOURCE_DIR}")
+    set(TIDY_FILES "^${TIDY_ROOT}/(common|list|player|tui_player|tests)/")
+    add_custom_target(tidy
+        COMMAND ${RUN_CLANG_TIDY_EXECUTABLE} -quiet
+            -clang-tidy-binary ${CLANG_TIDY_EXECUTABLE}
+            -p ${CMAKE_BINARY_DIR}
+            -header-filter=${TIDY_FILES}
+            ${TIDY_FILES}
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        COMMENT "Running clang-tidy"
+        USES_TERMINAL
+        VERBATIM)
 endif()

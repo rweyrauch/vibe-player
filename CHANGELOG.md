@@ -11,6 +11,19 @@ match the version in `CMakeLists.txt`.
 
 ## [Unreleased]
 
+### Added
+
+- `tidy` build target that checks the code with clang-tidy, using the checks in
+  `.clang-tidy`. GitHub Actions runs it, and any finding is an error.
+
+### Fixed
+
+- vibe-player and tui-player aborted with a core dump when a playlist or
+  `--file` named a path that can't be looked up, such as one that is too long.
+  Such tracks are now skipped like missing ones.
+- vibe-player and tui-player report any other unexpected error instead of
+  aborting. vibe-player also left the terminal without echo when that happened.
+
 ## [1.0.1] - 2026-12-23
 
 ### Added

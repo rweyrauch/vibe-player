@@ -19,8 +19,11 @@
 class AudioPlayer
 {
 public:
-    AudioPlayer();
+    AudioPlayer() = default;
     ~AudioPlayer();
+    // The audio thread holds a pointer to this object, so it can't be copied or moved
+    AudioPlayer(const AudioPlayer &) = delete;
+    AudioPlayer &operator=(const AudioPlayer &) = delete;
 
     bool loadFile(const std::string &filename);
     void play();
@@ -46,8 +49,8 @@ private:
     // - decoder_initialized_, device_initialized_, sample_rate_, length_frames_
     //   and duration_ms_ change only while the device is uninitialized (no
     //   callback running).
-    ma_decoder decoder_;
-    ma_device device_;
+    ma_decoder decoder_{};
+    ma_device device_{};
     std::mutex decoder_mutex_;
     bool decoder_initialized_ = false;
     bool device_initialized_ = false;

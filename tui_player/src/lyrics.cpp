@@ -104,7 +104,7 @@ namespace
         ss << in.rdbuf();
         std::string data = ss.str();
         // Skip a UTF-8 byte order mark
-        if (data.size() >= 3 && data.compare(0, 3, "\xEF\xBB\xBF") == 0)
+        if (data.starts_with("\xEF\xBB\xBF"))
             data.erase(0, 3);
         return data;
     }
@@ -201,7 +201,7 @@ std::optional<Lyrics> ParseLrc(const std::string &text)
         std::string line = trim(raw);
         if (line.empty())
         {
-            plain.push_back("");
+            plain.emplace_back();
             continue;
         }
 
@@ -227,7 +227,7 @@ std::optional<Lyrics> ParseLrc(const std::string &text)
             {
                 std::string lower = inside;
                 std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
-                if (lower.rfind("offset:", 0) == 0)
+                if (lower.starts_with("offset:"))
                 {
                     try
                     {
@@ -236,8 +236,9 @@ std::optional<Lyrics> ParseLrc(const std::string &text)
                         offset_ms = std::clamp<int64_t>(std::stoll(trim(inside.substr(7))), -kMaxOffsetMs,
                                                         kMaxOffsetMs);
                     }
-                    catch (const std::exception &)
+                    catch (const std::exception &e)
                     {
+                        spdlog::debug("Ignoring the lyrics offset tag: {}", e.what());
                     }
                 }
                 is_tag = inside.find(':') != std::string::npos;

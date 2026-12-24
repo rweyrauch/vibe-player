@@ -136,7 +136,7 @@ SearchResult LibrarySearch::intersectResults(const SearchResult &a, const Search
 
     for (size_t idx : a.track_indices)
     {
-        if (b_set.count(idx))
+        if (b_set.contains(idx))
         {
             result.track_indices.push_back(idx);
         }

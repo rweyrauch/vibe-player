@@ -14,11 +14,9 @@
 #include <iostream>
 #include <map>
 
-KeywordBackend::KeywordBackend()
-{
-}
+KeywordBackend::KeywordBackend() = default;
 
-bool KeywordBackend::validate(std::string &error_message) const
+bool KeywordBackend::validate(std::string & /*error_message*/) const
 {
     // Keyword backend doesn't require any external dependencies
     return true;
@@ -66,7 +64,7 @@ std::set<std::string> KeywordBackend::extractKeywords(const std::string &text) c
 
     while (stream >> word)
     {
-        if (word.length() >= 2 && stop_words.find(word) == stop_words.end())
+        if (word.length() >= 2 && !stop_words.contains(word))
         {
             keywords.insert(word);
         }
@@ -184,7 +182,7 @@ double KeywordBackend::scoreTrack(
 std::optional<std::vector<std::string>> KeywordBackend::generate(
     const std::string &user_prompt,
     const std::vector<TrackMetadata> &library_metadata,
-    StreamCallback stream_callback,
+    StreamCallback /*stream_callback*/,
     bool verbose)
 {
     if (library_metadata.empty())

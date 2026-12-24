@@ -25,8 +25,8 @@ enum class ClaudeModel
 class ClaudeBackend : public AIBackend
 {
 public:
-    explicit ClaudeBackend(const std::string &api_key, ClaudeModel model = ClaudeModel::FAST);
-    explicit ClaudeBackend(const std::string &api_key, const std::string &model_id);
+    explicit ClaudeBackend(std::string api_key, ClaudeModel model = ClaudeModel::FAST);
+    explicit ClaudeBackend(std::string api_key, std::string model_id);
 
     std::optional<std::vector<std::string>> generate(
         const std::string &user_prompt,

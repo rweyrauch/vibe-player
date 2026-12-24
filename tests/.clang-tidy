@@ -1,0 +1,5 @@
+# The project's settings (../.clang-tidy), without the one check that doesn't
+# understand GoogleTest: it misses that ASSERT_TRUE(x.has_value()) stops the
+# test when x is empty.
+InheritParentConfig: true
+Checks: -bugprone-unchecked-optional-access

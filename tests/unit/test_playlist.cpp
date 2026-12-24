@@ -15,6 +15,7 @@
 #include <gtest/gtest.h>
 
 #include <filesystem>
+#include <utility>
 
 namespace fs = std::filesystem;
 
@@ -26,8 +27,8 @@ TrackMetadata Track(const std::string &path, std::optional<std::string> title = 
     TrackMetadata t;
     t.filepath = path;
     t.filename = fs::path(path).filename().string();
-    t.title = title;
-    t.artist = artist;
+    t.title = std::move(title);
+    t.artist = std::move(artist);
     t.duration_ms = duration_ms;
     t.file_mtime = 0;
     return t;

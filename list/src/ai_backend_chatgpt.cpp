@@ -17,16 +17,17 @@
 #include <iostream>
 #include <algorithm>
 #include <sstream>
+#include <utility>
 
 using json = nlohmann::json;
 
-ChatGPTBackend::ChatGPTBackend(const std::string &api_key, ChatGPTModel model)
-    : api_key_(api_key), model_(getModelId(model))
+ChatGPTBackend::ChatGPTBackend(std::string api_key, ChatGPTModel model)
+    : api_key_(std::move(api_key)), model_(getModelId(model))
 {
 }
 
-ChatGPTBackend::ChatGPTBackend(const std::string &api_key, const std::string &model_id)
-    : api_key_(api_key), model_(model_id)
+ChatGPTBackend::ChatGPTBackend(std::string api_key, std::string model_id)
+    : api_key_(std::move(api_key)), model_(std::move(model_id))
 {
 }
 
@@ -95,8 +96,8 @@ json ChatGPTBackend::buildToolDefinitions() const
 std::optional<std::vector<std::string>> ChatGPTBackend::generate(
     const std::string &user_prompt,
     const std::vector<TrackMetadata> &library_metadata,
-    StreamCallback stream_callback,
-    bool verbose)
+    StreamCallback /*stream_callback*/,
+    bool /*verbose*/)
 {
 
     if (library_metadata.empty())

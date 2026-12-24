@@ -195,7 +195,8 @@ void InitializeLogger(bool verbose)
     namespace fs = std::filesystem;
 
     // Create log directory if it doesn't exist
-    std::string home = std::getenv("HOME") ? std::getenv("HOME") : ".";
+    const char *home_env = std::getenv("HOME");
+    std::string home = home_env ? home_env : ".";
     fs::path log_dir = fs::path(home) / ".cache" / "tui-player";
 
     try
@@ -285,7 +286,7 @@ struct ncvisual *LoadAlbumArt(const std::string &filepath)
                 auto coverList = itemMap["covr"].toCoverArtList();
                 if (!coverList.isEmpty())
                 {
-                    auto cover = coverList.front();
+                    const auto &cover = coverList.front();
                     auto data = cover.data();
                     image_data.assign(data.data(), data.data() + data.size());
 
@@ -323,7 +324,8 @@ struct ncvisual *LoadAlbumArt(const std::string &filepath)
     // Notcurses only loads images from files, so write the image to a temporary
     // file with a unique name (so several tui-player instances can't overwrite
     // each other's), load it, and delete it again straight away
-    std::string home = std::getenv("HOME") ? std::getenv("HOME") : ".";
+    const char *home_env = std::getenv("HOME");
+    std::string home = home_env ? home_env : ".";
     fs::path temp_dir = fs::path(home) / ".cache" / "tui-player";
     std::error_code ec;
     fs::create_directories(temp_dir, ec);
@@ -376,7 +378,8 @@ struct ncvisual *LoadAlbumArt(const std::string &filepath)
 void RemoveLegacyAlbumArtFiles()
 {
     namespace fs = std::filesystem;
-    std::string home = std::getenv("HOME") ? std::getenv("HOME") : ".";
+    const char *home_env = std::getenv("HOME");
+    std::string home = home_env ? home_env : ".";
     std::error_code ec;
     for (const char *name : {"album_art.jpg", "album_art.png"})
     {
@@ -394,9 +397,9 @@ void DrawStatusUpdate(struct ncplane* status_plane, AudioPlayer &player, const P
     }
 
     // Get dimensions for centering
-    unsigned int rows, cols;
+    unsigned int rows = 0, cols = 0;
     ncplane_dim_yx(status_plane, &rows, &cols);
-    unsigned int term_cols;
+    unsigned int term_cols = 0;
     ncplane_dim_yx(ncplane_parent(status_plane), nullptr, &term_cols);
 
     // Calculate max width for centering (use 80% of terminal width or less)
@@ -409,7 +412,7 @@ void DrawStatusUpdate(struct ncplane* status_plane, AudioPlayer &player, const P
 
     // State indicator with sophisticated colors
     std::string state;
-    uint32_t state_color;
+    uint32_t state_color = 0;
     if (player.isPlaying())
     {
         state = "▶ Playing";
@@ -534,7 +537,7 @@ void DrawHelpOverlay(UIPlanes &planes, bool show)
         return;
     }
 
-    unsigned int rows, cols;
+    unsigned int rows = 0, cols = 0;
     ncplane_dim_yx(planes.stdplane, &rows, &cols);
 
     const int entry_count = static_cast<int>(sizeof(HELP_ENTRIES) / sizeof(HELP_ENTRIES[0]));
@@ -664,7 +667,7 @@ void DrawUI(UIPlanes& planes, AudioPlayer &player, const Playlist &playlist, boo
     ncplane_erase(planes.art_plane);
 
     // Get dimensions
-    unsigned int rows, cols;
+    unsigned int rows = 0, cols = 0;
     ncplane_dim_yx(planes.stdplane, &rows, &cols);
 
     // Draw title bar
@@ -804,7 +807,7 @@ void DrawPlaylistView(struct ncplane* playlist_plane,
     ncplane_erase(playlist_plane);
 
     // Get dimensions
-    unsigned int rows, cols;
+    unsigned int rows = 0, cols = 0;
     ncplane_dim_yx(playlist_plane, &rows, &cols);
 
     // Draw border and title
@@ -1030,8 +1033,8 @@ static LyricsGeometry ComputeLyricsGeometry(const UIPlanes &planes, bool show_ly
                                             LyricsLayout layout)
 {
     LyricsGeometry g;
-    unsigned int screen_rows, screen_cols, art_rows, art_cols;
-    int art_y, art_x;
+    unsigned int screen_rows = 0, screen_cols = 0, art_rows = 0, art_cols = 0;
+    int art_y = 0, art_x = 0;
     ncplane_dim_yx(planes.stdplane, &screen_rows, &screen_cols);
     ncplane_dim_yx(planes.art_plane, &art_rows, &art_cols);
     ncplane_yx(planes.art_plane, &art_y, &art_x);
@@ -1162,7 +1165,7 @@ static std::vector<LyricRow> VisibleLyricRows(const Lyrics &lyrics, int anchor, 
 
     const int mid = first_row + (content_rows - 1) / 2;
     int above = mid - 1; // last free row above the current line
-    int below = mid + 1; // first free row below it
+    int below = mid;     // first free row below it (the middle, before the first line)
     if (anchor >= 0 && anchor < count)
     {
         const auto pieces = wrapped(anchor);
@@ -1172,10 +1175,6 @@ static std::vector<LyricRow> VisibleLyricRows(const Lyrics &lyrics, int anchor, 
             out.push_back({top + k, pieces[k], 0});
         above = top - 1;
         below = top + n;
-    }
-    else
-    {
-        below = mid; // before the first line: upcoming lines start in the middle
     }
     for (int i = anchor - 1; i >= 0 && above >= first_row; --i)
     {
@@ -1226,7 +1225,7 @@ static std::string LyricsFooter(const std::optional<Lyrics> &lyrics)
 // Puts text centered in row of plane n, fitted to width columns
 static void PutCentered(struct ncplane *n, int row, const std::string &text, int width)
 {
-    unsigned int rows, cols;
+    unsigned int rows = 0, cols = 0;
     ncplane_dim_yx(n, &rows, &cols);
     std::string fitted = FitToWidth(text, width);
     int w = std::max(0, ncstrwidth(fitted.c_str(), nullptr, nullptr));
@@ -1241,7 +1240,7 @@ static void DrawLyricsPanel(struct ncplane *n, const std::optional<Lyrics> &lyri
     ncplane_erase(n);
     ncplane_set_bg_rgb8(n, 0x1C, 0x1C, 0x24);
 
-    unsigned int rows, cols;
+    unsigned int rows = 0, cols = 0;
     ncplane_dim_yx(n, &rows, &cols);
     const int inner = static_cast<int>(cols) - 4; // border and one space each side
     const int content_rows = static_cast<int>(rows) - 2;
@@ -1301,7 +1300,7 @@ static uint32_t OverlayBackdrop(struct ncplane *art, int art_y, int art_x)
     constexpr uint32_t kDark = 0x101016;
     if (!art)
         return kDark;
-    unsigned int rows, cols;
+    unsigned int rows = 0, cols = 0;
     ncplane_dim_yx(art, &rows, &cols);
     if (art_y < 0 || art_x < 0 || art_y >= static_cast<int>(rows) || art_x >= static_cast<int>(cols))
         return kDark;
@@ -1336,7 +1335,7 @@ static void DrawLyricsOverlay(struct ncplane *n, struct ncplane *art, const Lyri
 {
     ncplane_erase(n);
 
-    unsigned int rows, cols;
+    unsigned int rows = 0, cols = 0;
     ncplane_dim_yx(n, &rows, &cols);
     if (content_rows <= 0)
         return;
@@ -1451,8 +1450,8 @@ void DrawLyricsView(UIPlanes &planes, bool show, const std::optional<Lyrics> &ly
 
     if (planes.lyrics_plane)
     {
-        unsigned int rows, cols;
-        int y, x;
+        unsigned int rows = 0, cols = 0;
+        int y = 0, x = 0;
         ncplane_dim_yx(planes.lyrics_plane, &rows, &cols);
         ncplane_yx(planes.lyrics_plane, &y, &x);
         if (planes.lyrics_style != g.style || y != g.y || x != g.x ||
@@ -1568,7 +1567,7 @@ bool HandleCommand(char32_t ch,
     case 'f':
     case 'F':
     case NCKEY_RIGHT:
-        player.seek(player.getPosition() + 10 * 1000);
+        player.seek(player.getPosition() + 10 * 1000LL);
         break;
     case 'b':
     case 'B':
@@ -1620,7 +1619,7 @@ bool HandleCommand(char32_t ch,
         break;
     case 'j':
     case 'J':
-        if (show_playlist && playlist.size() > 0)
+        if (show_playlist && !playlist.empty())
         {
             // Move cursor down
             if (playlist_cursor < playlist.size() - 1)
@@ -1631,7 +1630,7 @@ bool HandleCommand(char32_t ch,
         break;
     case 'k':
     case 'K':
-        if (show_playlist && playlist.size() > 0)
+        if (show_playlist && !playlist.empty())
         {
             // Move cursor up
             if (playlist_cursor > 0)
@@ -1673,7 +1672,7 @@ std::string readStdin()
     return buffer.str();
 }
 
-int main(int argc, char *argv[])
+static int Run(int argc, char *argv[])
 {
     // Parse command line arguments using cxxopts
     cxxopts::Options options("tui-player",
@@ -1710,33 +1709,33 @@ int main(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
-    if (result.count("help"))
+    if (result.contains("help"))
     {
         std::cout << options.help() << std::endl;
         return EXIT_SUCCESS;
     }
 
-    if (result.count("version"))
+    if (result.contains("version"))
     {
         std::cout << "tui-player " VIBE_PLAYER_VERSION << std::endl;
         return EXIT_SUCCESS;
     }
 
-    const bool repeat = result.count("repeat") > 0;
-    const bool stdin_mode = result.count("stdin") > 0;
-    const bool file_mode = result.count("file") > 0;
-    const bool verbose = result.count("verbose") > 0;
-    const bool lyrics_at_start = result.count("lyrics") > 0;
+    const bool repeat = result.contains("repeat");
+    const bool stdin_mode = result.contains("stdin");
+    const bool file_mode = result.contains("file");
+    const bool verbose = result.contains("verbose");
+    const bool lyrics_at_start = result.contains("lyrics");
 
     // A playlist file, --stdin and --file each name what to play: refuse more
     // than one rather than silently ignoring all but the first
-    if ((stdin_mode ? 1 : 0) + (file_mode ? 1 : 0) + (result.count("playlist") ? 1 : 0) > 1)
+    if ((stdin_mode ? 1 : 0) + (file_mode ? 1 : 0) + (result.contains("playlist") ? 1 : 0) > 1)
     {
         std::cerr << "Error: Give only one of a playlist file, --stdin or --file" << std::endl;
         return EXIT_FAILURE;
     }
 
-    LyricsLayout initial_lyrics_layout;
+    LyricsLayout initial_lyrics_layout = LyricsLayout::Beside;
     {
         std::string layout = result["lyrics-layout"].as<std::string>();
         std::transform(layout.begin(), layout.end(), layout.begin(), ::tolower);
@@ -1801,7 +1800,7 @@ int main(int argc, char *argv[])
         }
         playlist_opt = Playlist::fromTracks({*metadata});
     }
-    else if (result.count("playlist"))
+    else if (result.contains("playlist"))
     {
         // Playlist file mode
         std::string playlist_file = result["playlist"].as<std::string>();
@@ -1882,7 +1881,7 @@ int main(int argc, char *argv[])
         planes.lyrics_plane = nullptr; // Recreated at the new size when next drawn
 
         // Get current dimensions
-        unsigned int rows, cols;
+        unsigned int rows = 0, cols = 0;
         ncplane_dim_yx(planes.stdplane, &rows, &cols);
 
         // Minimum terminal size check
@@ -1931,7 +1930,7 @@ int main(int argc, char *argv[])
         // Use ncvisual_geom to calculate proper dimensions if we have album art
         if (planes.album_art_visual)
         {
-            struct ncvgeom geom;
+            struct ncvgeom geom = {};
             struct ncvisual_options temp_vopts = {};
             temp_vopts.scaling = NCSCALE_SCALE;
             temp_vopts.blitter = NCBLIT_2x1;  // Match the rendering blitter
@@ -2031,7 +2030,7 @@ int main(int argc, char *argv[])
             return;
         const LyricsGeometry g = lyricsGeometry();
         // The art moves left to make room when the lyrics go beside it
-        int art_y, art_x;
+        int art_y = 0, art_x = 0;
         ncplane_yx(planes.art_plane, &art_y, &art_x);
         if (art_x != g.art_x)
             ncplane_move_yx(planes.art_plane, art_y, g.art_x);
@@ -2054,7 +2053,7 @@ int main(int argc, char *argv[])
     while (running && !signal_received)
     {
         {
-            unsigned int current_rows, current_cols;
+            unsigned int current_rows = 0, current_cols = 0;
             ncplane_dim_yx(planes.stdplane, &current_rows, &current_cols);
 
             if (current_rows != last_rows || current_cols != last_cols)
@@ -2169,7 +2168,7 @@ int main(int argc, char *argv[])
             // Update playlist scroll if playlist is visible
             if (show_playlist && planes.playlist_plane)
             {
-                unsigned int playlist_rows, playlist_cols;
+                unsigned int playlist_rows = 0, playlist_cols = 0;
                 ncplane_dim_yx(planes.playlist_plane, &playlist_rows, &playlist_cols);
                 int content_height = playlist_rows - 2;  // Subtract borders
                 UpdatePlaylistScroll(playlist_cursor, playlist_scroll_offset,
@@ -2178,16 +2177,15 @@ int main(int argc, char *argv[])
 
             // Full redraw needed if help toggled, playlist toggled, or track changed
             // For other commands (volume, seek, play/pause), status update is sufficient
-            if (show_help != prev_show_help || show_playlist != prev_show_playlist ||
+            const bool view_changed =
+                show_help != prev_show_help || show_playlist != prev_show_playlist ||
                 show_lyrics != prev_show_lyrics || lyrics_layout != prev_lyrics_layout ||
-                ch == 'n' || ch == 'N' || ch == 'p' || ch == 'P' || ch == 'l' || ch == 'L')
+                ch == 'n' || ch == 'N' || ch == 'p' || ch == 'P' || ch == 'l' || ch == 'L';
+            const bool playlist_navigated =
+                show_playlist && (ch == 'j' || ch == 'J' || ch == 'k' || ch == 'K' ||
+                                  ch == NCKEY_ENTER || ch == '\n' || ch == '\r');
+            if (view_changed || playlist_navigated)
             {
-                needs_full_redraw = true;
-            }
-            else if (show_playlist && (ch == 'j' || ch == 'J' || ch == 'k' || ch == 'K' ||
-                                       ch == NCKEY_ENTER || ch == '\n' || ch == '\r'))
-            {
-                // Playlist navigation also needs redraw
                 needs_full_redraw = true;
             }
             else
@@ -2237,4 +2235,28 @@ int main(int argc, char *argv[])
     std::cout << "\033[2J\033[H" << std::flush;  // Clear screen and move cursor to home
 
     return EXIT_SUCCESS;
+}
+
+int main(int argc, char *argv[])
+{
+    // Report anything unexpected (filesystem, out of memory) as an error. Left
+    // uncaught it would call std::terminate and dump core. The UI has to stop
+    // first, or it would wipe the message.
+    try
+    {
+        return Run(argc, argv);
+    }
+    catch (const std::exception &e)
+    {
+        Cleanup();
+        std::cerr << "Error: " << SafeText(e.what()) << std::endl;
+        spdlog::critical("Unhandled exception: {}", SafeText(e.what()));
+    }
+    catch (...)
+    {
+        Cleanup();
+        std::cerr << "Error: unknown exception" << std::endl;
+        spdlog::critical("Unhandled unknown exception");
+    }
+    return EXIT_FAILURE;
 }

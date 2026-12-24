@@ -73,7 +73,8 @@ void InitializeLogger(bool verbose)
     namespace fs = std::filesystem;
 
     // Create log directory if it doesn't exist
-    std::string home = std::getenv("HOME") ? std::getenv("HOME") : ".";
+    const char *home_env = std::getenv("HOME");
+    std::string home = home_env ? home_env : ".";
     fs::path log_dir = fs::path(home) / ".cache" / "vibe-player";
 
     try
@@ -228,7 +229,7 @@ bool HandleCommand(int ch,
         break;
     case 'f':
     case kKeyRight:
-        player.seek(player.getPosition() + 10 * 1000);
+        player.seek(player.getPosition() + 10 * 1000LL);
         break;
     case 'b':
     case kKeyLeft:
@@ -281,7 +282,7 @@ std::string readStdin()
     return buffer.str();
 }
 
-int main(int argc, char *argv[])
+static int Run(int argc, char *argv[])
 {
     // Parse command line arguments using cxxopts
     cxxopts::Options options("vibe-player",
@@ -314,27 +315,27 @@ int main(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
-    if (result.count("help"))
+    if (result.contains("help"))
     {
         std::cout << options.help() << std::endl;
         return EXIT_SUCCESS;
     }
 
-    if (result.count("version"))
+    if (result.contains("version"))
     {
         std::cout << "vibe-player " VIBE_PLAYER_VERSION << std::endl;
         return EXIT_SUCCESS;
     }
 
-    const bool repeat = result.count("repeat") > 0;
-    const bool stdin_mode = result.count("stdin") > 0;
-    const bool file_mode = result.count("file") > 0;
-    const bool interactive = result.count("no-interactive") == 0;
-    const bool verbose = result.count("verbose") > 0;
+    const bool repeat = result.contains("repeat");
+    const bool stdin_mode = result.contains("stdin");
+    const bool file_mode = result.contains("file");
+    const bool interactive = !result.contains("no-interactive");
+    const bool verbose = result.contains("verbose");
 
     // A playlist file, --stdin and --file each name what to play: refuse more
     // than one rather than silently ignoring all but the first
-    if ((stdin_mode ? 1 : 0) + (file_mode ? 1 : 0) + (result.count("playlist") ? 1 : 0) > 1)
+    if ((stdin_mode ? 1 : 0) + (file_mode ? 1 : 0) + (result.contains("playlist") ? 1 : 0) > 1)
     {
         std::cerr << "Error: Give only one of a playlist file, --stdin or --file" << std::endl;
         return EXIT_FAILURE;
@@ -380,7 +381,7 @@ int main(int argc, char *argv[])
         }
         playlist_opt = Playlist::fromTracks({*metadata});
     }
-    else if (result.count("playlist"))
+    else if (result.contains("playlist"))
     {
         // Playlist file mode
         std::string playlist_file = result["playlist"].as<std::string>();
@@ -457,8 +458,8 @@ int main(int argc, char *argv[])
         // Check for input (only in interactive mode)
         if (interactive)
         {
-            int ch;
-            if ((ch = ReadKey()) != kNoKey)
+            const int ch = ReadKey();
+            if (ch != kNoKey)
             {
                 HandleCommand(ch, player, playlist, running);
             }
@@ -485,4 +486,28 @@ int main(int argc, char *argv[])
     player.cleanup();
 
     return EXIT_SUCCESS;
+}
+
+int main(int argc, char *argv[])
+{
+    // Report anything unexpected (filesystem, out of memory) as an error. Left
+    // uncaught it would call std::terminate, which skips Cleanup and leaves the
+    // terminal without echo.
+    try
+    {
+        return Run(argc, argv);
+    }
+    catch (const std::exception &e)
+    {
+        Cleanup();
+        std::cerr << "Error: " << SafeText(e.what()) << std::endl;
+        spdlog::critical("Unhandled exception: {}", SafeText(e.what()));
+    }
+    catch (...)
+    {
+        Cleanup();
+        std::cerr << "Error: unknown exception" << std::endl;
+        spdlog::critical("Unhandled unknown exception");
+    }
+    return EXIT_FAILURE;
 }

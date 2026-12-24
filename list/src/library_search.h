@@ -20,7 +20,7 @@
 struct SearchResult
 {
     std::vector<size_t> track_indices; // Indices into the original library
-    size_t total_matches;              // Total number of matches
+    size_t total_matches = 0;          // Total number of matches
 };
 
 class LibrarySearch

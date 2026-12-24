@@ -35,8 +35,8 @@ public:
 private:
     struct TrackScore
     {
-        size_t index;
-        double score;
+        size_t index = 0;
+        double score = 0;
         std::string reason;
     };
 

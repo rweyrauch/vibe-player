@@ -28,8 +28,11 @@ struct LlamaConfig
 class LlamaCppBackend : public AIBackend
 {
 public:
-    explicit LlamaCppBackend(const std::string &model_path);
-    ~LlamaCppBackend();
+    explicit LlamaCppBackend(std::string model_path);
+    ~LlamaCppBackend() override;
+    // Owns the model and context, so a copy would free them twice
+    LlamaCppBackend(const LlamaCppBackend &) = delete;
+    LlamaCppBackend &operator=(const LlamaCppBackend &) = delete;
 
     std::optional<std::vector<std::string>> generate(
         const std::string &user_prompt,
@@ -53,7 +56,7 @@ private:
     bool initializeModel();
     void cleanup();
 
-    std::string generateText(const std::string &prompt, StreamCallback stream_callback);
+    std::string generateText(const std::string &prompt, const StreamCallback &stream_callback);
 };
 
 #endif // AI_BACKEND_LLAMACPP_H

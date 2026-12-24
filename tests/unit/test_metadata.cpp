@@ -83,6 +83,8 @@ TEST(MetadataExtract, RejectsMissingAndUnreadableFiles)
     EXPECT_FALSE(MetadataExtractor::extract(dir.file("missing.mp3")));
     WriteFile(dir.file("garbage.mp3"), "this is not audio at all");
     EXPECT_FALSE(MetadataExtractor::extract(dir.file("garbage.mp3")));
+    // Too long for the filesystem: an error to look up, not just missing
+    EXPECT_FALSE(MetadataExtractor::extract(dir.file(std::string(5000, 'a') + ".mp3")));
 }
 
 TEST(MetadataScan, FindsAudioFilesRecursivelyAndSortsThem)
