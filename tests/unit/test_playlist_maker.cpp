@@ -17,12 +17,17 @@
 
 #include <atomic>
 #include <chrono>
+#include <csignal>
 #include <filesystem>
 #include <set>
 #include <string>
 #include <thread>
 #include <utility>
 #include <vector>
+
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 namespace
 {
@@ -381,4 +386,55 @@ TEST(PostJson, AnswersOrEndsWhenStopped)
     EXPECT_TRUE(PostJson(client, "/echo", {}, "[2]", unused.get_token()));
     server.stop();
     listening.join();
+}
+
+// The program would end if the signal got through, and take the test with it
+TEST(PostJson, SurvivesStoppingWhileItSends)
+{
+    // Connections succeed, but nothing ever reads from them
+    const int listener = socket(AF_INET, SOCK_STREAM, 0);
+    ASSERT_GE(listener, 0);
+    sockaddr_in address = {};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t size = sizeof(address);
+    auto *any_address = reinterpret_cast<sockaddr *>(&address);
+    ASSERT_EQ(bind(listener, any_address, size), 0);
+    ASSERT_EQ(listen(listener, 5), 0);
+    ASSERT_EQ(getsockname(listener, any_address, &size), 0);
+
+    // httplib::Server, in the other test, and Python turn the signal off
+    const auto before = std::signal(SIGPIPE, SIG_DFL);
+    {
+        const NoBrokenPipeSignal no_signal;
+        httplib::Client client("127.0.0.1", ntohs(address.sin_port));
+        client.set_write_timeout(60, 0);
+        std::stop_source stop;
+        std::thread canceler([&]
+                             {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            stop.request_stop(); });
+        EXPECT_FALSE(PostJson(client, "/", {}, std::string(50'000'000, 'x'), stop.get_token()));
+        canceler.join();
+        raise(SIGPIPE); // Also one that is still waiting at the end
+    }
+    sigset_t blocked;
+    pthread_sigmask(SIG_SETMASK, nullptr, &blocked);
+    EXPECT_EQ(sigismember(&blocked, SIGPIPE), 0);
+    std::signal(SIGPIPE, before);
+    close(listener);
+}
+
+TEST(CreateBackend, ReportsAModelFileItCannotLookAt)
+{
+    // Too long for a file name. A folder without permission would be no obstacle to root.
+    BackendOptions options;
+    options.type = "llamacpp";
+    options.llama_model_path = std::string(1000, 'x');
+    options.llama_context_size = 4096;
+    options.llama_threads = 1;
+    Messages messages;
+    EXPECT_EQ(CreateBackend(options, messages.reporter), nullptr);
+    ASSERT_EQ(messages.texts.size(), 1u);
+    EXPECT_TRUE(messages.texts[0].starts_with("E Can't open the model file xxx")) << messages.texts[0];
 }

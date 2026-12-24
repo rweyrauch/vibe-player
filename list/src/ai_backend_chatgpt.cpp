@@ -128,6 +128,7 @@ std::optional<std::vector<std::string>> ChatGPTBackend::runToolLoop(
     LibrarySearch search_engine(library_metadata);
 
     // Create HTTPS client
+    const NoBrokenPipeSignal no_signal;
     httplib::SSLClient client(API_ENDPOINT);
     client.set_connection_timeout(30, 0);
     client.set_read_timeout(300, 0); // Longer timeout for function calling + reasoning

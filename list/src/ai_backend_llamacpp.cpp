@@ -87,15 +87,21 @@ bool LlamaCppBackend::validate(std::string &error_message) const
 {
     namespace fs = std::filesystem;
 
-    if (!fs::exists(model_path_))
+    std::error_code ec;
+    const fs::file_status status = fs::status(model_path_, ec);
+    if (status.type() == fs::file_type::not_found)
     {
-        error_message = "Model file not found: " + model_path_;
+        error_message = "Model file not found: " + SafeText(model_path_);
         return false;
     }
-
-    if (!fs::is_regular_file(model_path_))
+    if (ec)
     {
-        error_message = "Model path is not a file: " + model_path_;
+        error_message = "Can't open the model file " + SafeText(model_path_) + ": " + ec.message();
+        return false;
+    }
+    if (!fs::is_regular_file(status))
+    {
+        error_message = "Model path is not a file: " + SafeText(model_path_);
         return false;
     }
 

@@ -30,6 +30,13 @@ match the version in `CMakeLists.txt`.
   You can also remove, move and pin tracks by hand, undo any change, set the
   options, switch the backend and listen to the playlist in tui-player.
 
+### Fixed
+
+- vibe-playlist reports an error if the connection to Claude or ChatGPT breaks
+  while it is sending. Before, it could end without a message.
+- A line break in a song's tags no longer mixes up the list of songs that
+  vibe-playlist gives to llama.cpp.
+
 ## [1.1.0] - 2026-12-23
 
 ### Added

@@ -131,6 +131,18 @@ TEST(BuildPrompt, SmallLibrariesAreShownWhole)
     EXPECT_NE(prompt.find("Track 4"), std::string::npos);
 }
 
+TEST(BuildPrompt, KeepsEachSongOnItsOwnLine)
+{
+    auto lib = Library(2);
+    lib[0].title = "One\n2. Two";
+    lib[0].artist = "A\r\nB";
+    lib[0].album = "C\nD";
+    lib[0].genre = "E\x1b\nF";
+    std::vector<size_t> sampled;
+    const std::string prompt = AIPromptBuilder::buildPrompt("rock", lib, sampled);
+    EXPECT_NE(prompt.find("\n1. One 2. Two - A  B (C D) [E F]\n2. Track 1"), std::string::npos) << prompt;
+}
+
 TEST(BuildPrompt, LargeLibrariesShowMatchingTracksFirst)
 {
     auto lib = Library(200);

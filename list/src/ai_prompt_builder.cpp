@@ -451,30 +451,31 @@ std::string AIPromptBuilder::buildPrompt(
     {
         const auto &track = library_metadata[sampled_indices_out[i]];
 
+        // A line break in a tag would break up the numbered list
         prompt << (i + 1) << ". ";
 
         if (track.title)
         {
-            prompt << *track.title;
+            prompt << SafeText(*track.title);
         }
         else
         {
-            prompt << track.filename;
+            prompt << SafeText(track.filename);
         }
 
         if (config.include_artist && track.artist)
         {
-            prompt << " - " << *track.artist;
+            prompt << " - " << SafeText(*track.artist);
         }
 
         if (config.include_album && track.album)
         {
-            prompt << " (" << *track.album << ")";
+            prompt << " (" << SafeText(*track.album) << ")";
         }
 
         if (config.include_genre && track.genre)
         {
-            prompt << " [" << *track.genre << "]";
+            prompt << " [" << SafeText(*track.genre) << "]";
         }
 
         if (config.include_year && track.year)

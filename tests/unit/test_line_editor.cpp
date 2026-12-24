@@ -76,4 +76,19 @@ TEST(LineEditor, ShowsThePartWithTheCursor)
     line.type("\u7d42\u7d42\u7d42"); // two columns each
     EXPECT_EQ(line.view(5).text, "\u7d42\u7d42");
     EXPECT_EQ(line.view(5).cursor_column, 4u);
+    line.clear();
+    line.type("abe\u0301"); // the accent takes no room of its own
+    EXPECT_EQ(line.view(3).text, "be\u0301");
+    EXPECT_EQ(line.view(3).cursor_column, 2u);
+}
+
+// Measuring all of it again for each character took minutes for this much
+TEST(LineEditor, ShowsTheEndOfAVeryLongText)
+{
+    LineEditor line;
+    line.type(std::string(200'000, 'a') + "xyz");
+    EXPECT_EQ(line.view(5).text, "axyz");
+    EXPECT_EQ(line.view(5).cursor_column, 4u);
+    line.home();
+    EXPECT_EQ(line.view(5).text, "aaaaa");
 }
