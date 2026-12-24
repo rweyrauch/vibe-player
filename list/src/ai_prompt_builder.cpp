@@ -7,6 +7,7 @@
  */
 
 #include "ai_prompt_builder.h"
+#include "similar_tracks.h"
 #include "text_util.h"
 
 #include <algorithm>
@@ -45,9 +46,49 @@ std::string AIPromptBuilder::toolSearchInstructions()
         "{\"tracks\": [index, index, ...]}, with the indices in play order.";
 }
 
-std::string AIPromptBuilder::toolSearchUserMessage(const std::string &user_request, size_t library_size)
+namespace
+{
+    // What the song's tags say, one per line
+    std::string describeTrack(const TrackMetadata &track)
+    {
+        std::ostringstream out;
+        out << "Title: " << SafeText(track.title ? *track.title : track.filename) << "\n";
+        if (track.artist)
+            out << "Artist: " << SafeText(*track.artist) << "\n";
+        if (track.album)
+            out << "Album: " << SafeText(*track.album) << "\n";
+        if (track.genre)
+            out << "Genre: " << SafeText(*track.genre) << "\n";
+        if (track.year)
+            out << "Year: " << *track.year << "\n";
+        return out.str();
+    }
+
+    constexpr const char *kLikeAdvice =
+        "Go by its style, mood, energy and era, and include other artists, not only its own. "
+        "The playlist will already start with this song, so leave it out.";
+}
+
+std::string AIPromptBuilder::toolSearchUserMessage(const std::string &user_request, size_t library_size,
+                                                   const TrackMetadata *like)
 {
     std::ostringstream msg;
+    if (like)
+    {
+        msg << "My library has " << library_size << " tracks. Make me a playlist of more songs like this one:\n\n"
+            << "<song>\n"
+            << describeTrack(*like)
+            << "</song>\n\n"
+            << kLikeAdvice;
+        if (!user_request.empty())
+        {
+            msg << " I also have this request:\n\n"
+                << "<request>\n"
+                << user_request << "\n"
+                << "</request>";
+        }
+        return msg.str();
+    }
     msg << "My library has " << library_size << " tracks. Make me a playlist for this request:\n\n"
         << "<request>\n"
         << user_request << "\n"
@@ -187,15 +228,27 @@ std::string AIPromptBuilder::buildPrompt(
     const std::string &user_request,
     const std::vector<TrackMetadata> &library_metadata,
     std::vector<size_t> &sampled_indices_out,
-    const PromptConfig &config)
+    const PromptConfig &config,
+    const TrackMetadata *like)
 {
 
     std::ostringstream prompt;
 
     prompt << "You are an expert music playlist curator. Your goal is to create a cohesive, "
            << "well-curated playlist based on the user's request.\n\n"
-           << "User's request: \"" << user_request << "\"\n\n"
-           << "CURATION PRINCIPLES:\n"
+           << "User's request: ";
+    if (like)
+    {
+        prompt << "more songs like this one\n" << describeTrack(*like) << kLikeAdvice << "\n";
+        if (!user_request.empty())
+            prompt << "The user also asks: \"" << user_request << "\"\n";
+        prompt << "\n";
+    }
+    else
+    {
+        prompt << "\"" << user_request << "\"\n\n";
+    }
+    prompt << "CURATION PRINCIPLES:\n"
            << "- Create a cohesive listening experience, not just a list of matches\n"
            << "- Balance literal matches with thematic/vibe matches (e.g., 'upbeat' means energy, not just genre)\n"
            << "- Ensure diversity: avoid more than 3-4 consecutive tracks from the same artist or album\n"
@@ -206,8 +259,8 @@ std::string AIPromptBuilder::buildPrompt(
            << "(fewer for narrow requests, more for broad ones)\n\n";
 
     // Choose which tracks to show. Small libraries are shown whole. For large ones,
-    // tracks whose tags match words in the request come first, then a random
-    // sample fills the remaining slots.
+    // tracks whose tags match words in the request, or that are like the given
+    // track, come first, then a random sample fills the remaining slots.
     sampled_indices_out.clear();
 
     if (library_metadata.size() <= config.max_tracks_in_prompt)
@@ -230,9 +283,25 @@ std::string AIPromptBuilder::buildPrompt(
         const auto keywords = requestKeywords(user_request);
         std::vector<std::pair<size_t, size_t>> scored; // (score, index)
         scored.reserve(all_indices.size());
-        for (size_t idx : all_indices)
+        if (like)
         {
-            scored.emplace_back(keywordScore(library_metadata[idx], keywords), idx);
+            constexpr size_t kMaxPerArtist = 5;
+            const std::vector<size_t> similar =
+                SimilarTracks(*like, library_metadata, config.max_tracks_in_prompt, kMaxPerArtist,
+                              [&](const TrackMetadata &track)
+                              { return static_cast<double>(keywordScore(track, keywords)); });
+            const std::unordered_set<size_t> chosen(similar.begin(), similar.end());
+            for (size_t idx : all_indices)
+            {
+                scored.emplace_back(chosen.contains(idx) ? 1 : 0, idx);
+            }
+        }
+        else
+        {
+            for (size_t idx : all_indices)
+            {
+                scored.emplace_back(keywordScore(library_metadata[idx], keywords), idx);
+            }
         }
         std::stable_sort(scored.begin(), scored.end(),
                          [](const auto &a, const auto &b)
@@ -252,7 +321,9 @@ std::string AIPromptBuilder::buildPrompt(
                << config.max_tracks_in_prompt << " of them";
         if (matched > 0)
         {
-            prompt << ": " << matched << " whose tags match words in the request, plus a random sample";
+            prompt << ": " << matched
+                   << (like ? " with tags like the song's" : " whose tags match words in the request")
+                   << ", plus a random sample";
         }
         else
         {

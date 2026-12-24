@@ -7,6 +7,7 @@ add_library(vibe-playlist-core STATIC
     src/ai_backend_keyword.cpp
     src/library_search.cpp
     src/library_tools.cpp
+    src/similar_tracks.cpp
 )
 
 target_include_directories(vibe-playlist-core PUBLIC src)

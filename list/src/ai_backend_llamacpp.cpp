@@ -384,7 +384,8 @@ std::optional<std::vector<std::string>> LlamaCppBackend::generate(
     const std::string &user_prompt,
     const std::vector<TrackMetadata> &library_metadata,
     StreamCallback stream_callback,
-    bool /*verbose*/)
+    bool /*verbose*/,
+    const TrackMetadata *like)
 {
 
     if (library_metadata.empty())
@@ -398,7 +399,7 @@ std::optional<std::vector<std::string>> LlamaCppBackend::generate(
     PromptConfig config;
     config.max_tracks_in_prompt = 50; // More conservative for local models
     std::string prompt = AIPromptBuilder::buildPrompt(
-        user_prompt, library_metadata, sampled_indices, config);
+        user_prompt, library_metadata, sampled_indices, config, like);
 
     // Log debug information
     spdlog::info("llama.cpp Backend: Generating playlist for prompt: '{}'", user_prompt);

@@ -90,7 +90,8 @@ std::optional<std::vector<std::string>> ClaudeBackend::generate(
     const std::string& user_prompt,
     const std::vector<TrackMetadata>& library_metadata,
     StreamCallback /*stream_callback*/,
-    bool /*verbose*/) {
+    bool /*verbose*/,
+    const TrackMetadata *like) {
 
     if (library_metadata.empty()) {
         std::cerr << "Error: No tracks in library" << std::endl;
@@ -119,7 +120,7 @@ std::optional<std::vector<std::string>> ClaudeBackend::generate(
     json::array_t messages;
     messages.push_back({
         {"role", "user"},
-        {"content", AIPromptBuilder::toolSearchUserMessage(user_prompt, library_metadata.size())}
+        {"content", AIPromptBuilder::toolSearchUserMessage(user_prompt, library_metadata.size(), like)}
     });
 
     // Built once: the system prompt and tools stay identical on every turn

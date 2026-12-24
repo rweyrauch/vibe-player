@@ -24,7 +24,7 @@ make_library() {
 test_help_lists_every_option() {
     run "$VIBE_PLAYLIST" --help
     expect_rc 0
-    for option in --directory --file --library --prompt --ai-backend --claude-model --chatgpt-model \
+    for option in --directory --file --library --prompt --like --ai-backend --claude-model --chatgpt-model \
         --ai-model --ai-context-size --ai-threads --force-scan --verbose --version --shuffle --save --help; do
         expect_out_has "$option"
     done
@@ -34,7 +34,7 @@ test_help_lists_every_option() {
 test_no_arguments_is_an_error() {
     run "$VIBE_PLAYLIST"
     expect_rc 1
-    expect_err_has "Please specify --directory, --file, or --prompt with --library"
+    expect_err_has "Please specify --directory, --file, or --prompt or --like with --library"
 }
 
 test_unknown_option_is_an_error() {
@@ -149,6 +149,50 @@ $PWD/lib/rock/wild_side.wav"
     expect_out_has "so_what.wav"
     expect_out_has "take_five.wav"
     expect_out_lacks "bad_guy.wav"
+}
+
+test_like_finds_similar_songs() {
+    make_library
+    # The song comes first, then the only other one in its genre
+    run "$VIBE_PLAYLIST" --library lib --like lib/jazz/so_what.wav --ai-backend keyword
+    expect_rc 0
+    expect_out_eq "$PWD/lib/jazz/so_what.wav
+$PWD/lib/jazz/take_five.wav"
+
+    # It doesn't have to be in the library, and stays first when shuffled
+    wav new.wav 300 TITLE=New ARTIST=Someone GENRE=Rock DATE=1980
+    run "$VIBE_PLAYLIST" --library lib --like new.wav --ai-backend keyword --shuffle
+    expect_rc 0
+    [[ "$(head -1 <<<"$OUT")" == "$PWD/new.wav" ]] || fail "the song is not first"
+    expect_out_has "romeo.wav"
+    expect_out_has "wild_side.wav"
+    expect_out_lacks "bad_guy.wav"
+
+    # Through a symbolic link it is still the same song
+    ln -s lib/jazz lib-link
+    run "$VIBE_PLAYLIST" --library lib --like lib-link/so_what.wav --ai-backend keyword
+    expect_rc 0
+    [[ "$(grep -c so_what <<<"$OUT")" == 1 ]] || fail "the song is in the playlist twice"
+}
+
+test_like_errors() {
+    make_library
+    run "$VIBE_PLAYLIST" --like lib/jazz/so_what.wav
+    expect_rc 1
+    expect_err_has "--library required with --like"
+    run "$VIBE_PLAYLIST" --library lib --like missing.wav --ai-backend keyword
+    expect_rc 1
+    expect_err_has "Failed to extract metadata"
+    run "$VIBE_PLAYLIST" --library lib --like lib/jazz/so_what.wav --file lib/pop/bad_guy.wav
+    expect_rc 1
+    expect_err_has "--like can't be used with"
+    run "$VIBE_PLAYLIST" --library lib --like lib/pop/bad_guy.wav --ai-backend keyword
+    expect_rc 1
+    expect_err_has "No tracks with a similar genre"
+    wav plain.wav 300
+    run "$VIBE_PLAYLIST" --library lib --like plain.wav --ai-backend keyword
+    expect_rc 1
+    expect_err_has "has no artist or genre tag"
 }
 
 test_keyword_backend_without_matches_is_an_error() {

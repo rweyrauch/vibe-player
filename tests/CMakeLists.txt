@@ -24,6 +24,7 @@ add_executable(vibe-player-tests
     unit/test_library_search.cpp
     unit/test_library_tools.cpp
     unit/test_keyword_backend.cpp
+    unit/test_similar_tracks.cpp
     unit/test_playback.cpp
     unit/test_track_stream.cpp
     unit/test_session.cpp

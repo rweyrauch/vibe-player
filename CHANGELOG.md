@@ -15,6 +15,8 @@ match the version in `CMakeLists.txt`.
 
 ### Added
 
+- `--like` in vibe-playlist finds more songs like the one you give it, with any
+  backend. `--prompt` can add what should be different.
 - `i` in tui-player pops up more about the song: the full name of its file and
   the folder it is in, its place on the album, year, genre, composer, audio
   format and size.

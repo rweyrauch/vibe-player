@@ -26,13 +26,15 @@ class AIBackend
 public:
     virtual ~AIBackend() = default;
 
-    // Generate playlist from prompt
+    // Generate playlist from prompt, from a track to find more like, or from both
+    // (the prompt then says what else to look for, and may be empty)
     // Returns vector of track indices (as strings for consistency with current API)
     virtual std::optional<std::vector<std::string>> generate(
         const std::string &user_prompt,
         const std::vector<TrackMetadata> &library_metadata,
         StreamCallback stream_callback = nullptr,
-        bool verbose = false) = 0;
+        bool verbose = false,
+        const TrackMetadata *like = nullptr) = 0;
 
     // Backend name for display/logging
     virtual std::string name() const = 0;

@@ -23,7 +23,8 @@ public:
         const std::string &user_prompt,
         const std::vector<TrackMetadata> &library_metadata,
         StreamCallback stream_callback = nullptr,
-        bool verbose = false) override;
+        bool verbose = false,
+        const TrackMetadata *like = nullptr) override;
 
     std::string name() const override { return "Keyword Matching"; }
     bool validate(std::string &error_message) const override;
@@ -48,6 +49,12 @@ private:
         const TrackMetadata &track,
         const std::set<std::string> &keywords,
         std::string &reason) const;
+
+    // The playlist for a track to find more like
+    std::optional<std::vector<std::string>> generateLike(
+        const TrackMetadata &like,
+        const std::string &user_prompt,
+        const std::vector<TrackMetadata> &library_metadata) const;
 
     // Normalize text (lowercase, remove punctuation)
     std::string normalizeText(const std::string &text) const;

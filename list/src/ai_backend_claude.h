@@ -32,7 +32,8 @@ public:
         const std::string &user_prompt,
         const std::vector<TrackMetadata> &library_metadata,
         StreamCallback stream_callback = nullptr,
-        bool verbose = false) override;
+        bool verbose = false,
+        const TrackMetadata* like = nullptr) override;
 
     std::string name() const override { return "Claude API (" + model_ + ")"; }
     bool validate(std::string &error_message) const override;
