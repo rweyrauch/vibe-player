@@ -131,14 +131,14 @@ test_default_blitter_depends_on_the_terminal() {
     command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
     wav m/long.wav 30000 TITLE=Long
     local log="$HOME/.cache/tui-player/tui-player.log"
-    KITTY_GRAPHICS=1 on_terminal q --file m/long.wav
+    KITTY_GRAPHICS=1 on_terminal q --verbose --file m/long.wav
     expect_rc 0
     grep -q "Selected blitter: pixel (requested: default)" "$log" || fail "kitty: not pixel by default"
     rm -f "$log"
-    KITTY_GRAPHICS=1 on_terminal q --blitter half --file m/long.wav
+    KITTY_GRAPHICS=1 on_terminal q --verbose --blitter half --file m/long.wav
     grep -q "Selected blitter: half-block (2x1)" "$log" || fail "kitty: --blitter half was not used"
     rm -f "$log"
-    on_terminal q --file m/long.wav
+    on_terminal q --verbose --file m/long.wav
     grep -q "Selected blitter: default" "$log" || fail "no graphics: pixel used by default"
 }
 
@@ -179,6 +179,29 @@ test_song_info_shows_the_full_file_name() {
     # A second press closes it again before anything is drawn
     on_terminal ii --file m/one.wav
     ! grep -aq "Song Info" <<<"$OUT" || fail "still open after a second press"
+}
+
+test_logs_only_problems_by_default() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    wav m/one.wav 30000 TITLE=One
+    printf '%s\n' missing.wav m/one.wav >list.txt
+    local log="$HOME/.cache/tui-player/tui-player.log"
+    on_terminal q list.txt
+    expect_rc 0
+    grep -q '\[warning\]' "$log" || fail "the missing track was not logged"
+    ! grep -qE '\[(info|debug)\]' "$log" || fail "more than problems logged"
+}
+
+test_log_view_shows_the_log() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    wav m/one.wav 30000 TITLE=One
+    on_terminal t --verbose --file m/one.wav
+    expect_rc 0
+    grep -aq "tui-player.log" <<<"$OUT" || fail "no log view"
+    grep -aq "Selected blitter" <<<"$OUT" || fail "the log's text is not shown"
+    # A second press closes it again before anything is drawn
+    on_terminal tt --file m/one.wav
+    ! grep -aq "tui-player.log" <<<"$OUT" || fail "still open after a second press"
 }
 
 test_selected_track_stays_visible_when_the_window_shrinks() {

@@ -10,6 +10,7 @@
 #include "metadata.h"
 #include "playlist.h"
 #include "playback.h"
+#include "log_tail.h"
 #include "lyrics.h"
 #include "track_info.h"
 #include "text_util.h"
@@ -79,6 +80,7 @@ struct UIPlanes {
     struct ncplane* playlist_plane = nullptr;
     struct ncplane* lyrics_plane = nullptr;
     LyricsStyle lyrics_style = LyricsStyle::Panel; // what lyrics_plane was created for
+    struct ncplane* log_plane = nullptr; // covers the whole screen
 };
 
 // Parse blitter name from command-line string; nullopt if it isn't one
@@ -217,25 +219,27 @@ int CenteredColumn(unsigned int cols, const std::string &text)
     return std::max(0, (static_cast<int>(cols) - static_cast<int>(DisplayWidth(text))) / 2);
 }
 
-void InitializeLogger(bool verbose)
+std::filesystem::path LogPath()
 {
-    namespace fs = std::filesystem;
-
-    // Create log directory if it doesn't exist
     const char *home_env = std::getenv("HOME");
     std::string home = home_env ? home_env : ".";
-    fs::path log_dir = fs::path(home) / ".cache" / "tui-player";
+    return std::filesystem::path(home) / ".cache" / "tui-player" / "tui-player.log";
+}
+
+void InitializeLogger(bool verbose)
+{
+    const std::filesystem::path log_path = LogPath();
 
     try
     {
-        fs::create_directories(log_dir);
+        // Create log directory if it doesn't exist
+        std::filesystem::create_directories(log_path.parent_path());
 
         // Create file logger
-        auto log_path = log_dir / "tui-player.log";
         auto logger = spdlog::basic_logger_mt("tui-player", log_path.string());
         spdlog::set_default_logger(logger);
 
-        // Set log level based on verbose flag
+        // Only log problems, unless asked for more
         if (verbose)
         {
             spdlog::set_level(spdlog::level::debug);
@@ -243,7 +247,7 @@ void InitializeLogger(bool verbose)
         }
         else
         {
-            spdlog::set_level(spdlog::level::info);
+            spdlog::set_level(spdlog::level::warn);
         }
 
         spdlog::info("TUI Player started");
@@ -557,7 +561,7 @@ static const HelpEntry HELP_ENTRIES[] = {
     {"+ / Up", "Volume up"},
     {"- / Down", "Volume down"},
     {"l", "Show playlist"},
-    {"i", "Song info"},
+    {"i / t", "Song info / log"},
     {"y / v", "Lyrics / layout"},
     {"j / k", "Move selection"},
     {"Enter", "Play selected"},
@@ -772,6 +776,82 @@ static void DrawInfoPopup(UIPlanes &planes, const std::vector<InfoEntry> &info)
         ncplane_set_fg_rgb8(n, 0xD4, 0xC8, 0xA8); // Warm beige
         const bool cut_off = i == shown - 1 && shown < line_count;
         ncplane_putstr_yx(n, y, 1 + pad_x + label_width + kGap, cut_off ? "…" : lines[i].value.c_str());
+    }
+}
+
+// Draws the end of the log over the whole screen, newest line at the bottom.
+// Logs nothing itself, as that would change the log it shows.
+static void DrawLogView(UIPlanes &planes, const LogTail &log)
+{
+    unsigned int rows = 0, cols = 0;
+    ncplane_dim_yx(planes.stdplane, &rows, &cols);
+    if (!planes.log_plane)
+    {
+        struct ncplane_options opts = {};
+        opts.rows = rows;
+        opts.cols = cols;
+        planes.log_plane = ncplane_create(planes.stdplane, &opts);
+        if (!planes.log_plane)
+        {
+            return;
+        }
+    }
+    struct ncplane *n = planes.log_plane;
+    ncplane_move_top(n);
+    ncplane_set_base(n, " ", 0, 0); // Opaque: nothing underneath shows through
+    ncplane_erase(n);
+
+    uint64_t border_channels = 0;
+    ncchannels_set_fg_rgb8(&border_channels, 0x8F, 0xC8, 0xD8); // Soft sky blue
+    ncplane_perimeter_rounded(n, 0, border_channels, 0);
+
+    const int text_width = static_cast<int>(cols) - 4; // inside the border and a space each side
+    const auto put_centered = [&](int y, const std::string &text)
+    {
+        const std::string fitted = FitToColumns(" " + text + " ", text_width);
+        ncplane_putstr_yx(n, y, CenteredColumn(cols, fitted), fitted.c_str());
+    };
+    ncplane_set_fg_rgb8(n, 0xF0, 0xF0, 0xE8); // Soft cream
+    ncplane_set_styles(n, NCSTYLE_BOLD);
+    const std::string path = SafeText(log.path().string());
+    const bool path_fits = static_cast<int>(DisplayWidth(path)) + 2 <= text_width;
+    put_centered(0, path_fits ? path : log.path().filename().string());
+    ncplane_set_styles(n, NCSTYLE_NONE);
+    ncplane_set_fg_rgb8(n, 0xA0, 0xA0, 0x98); // Warm gray
+    put_centered(static_cast<int>(rows) - 1,
+                 spdlog::should_log(spdlog::level::info) ? "t: close"
+                                                         : "t: close | only problems are logged without --verbose");
+
+    if (log.lines().empty())
+    {
+        put_centered(static_cast<int>(rows) / 2, "The log is empty");
+        return;
+    }
+
+    // Fill the screen from the bottom up, long lines on several rows
+    int y = static_cast<int>(rows) - 2;
+    for (auto line = log.lines().rbegin(); line != log.lines().rend() && y >= 1; ++line)
+    {
+        switch (line->level)
+        {
+        case LogLevel::Error:
+            ncplane_set_fg_rgb8(n, 0xF0, 0x9A, 0x8A); // Soft coral
+            break;
+        case LogLevel::Warning:
+            ncplane_set_fg_rgb8(n, 0xF4, 0xBF, 0x75); // Warm amber
+            break;
+        case LogLevel::Info:
+            ncplane_set_fg_rgb8(n, 0xD4, 0xC8, 0xA8); // Warm beige
+            break;
+        case LogLevel::Debug:
+            ncplane_set_fg_rgb8(n, 0xA0, 0xA0, 0x98); // Warm gray
+            break;
+        }
+        const auto parts = WrapWhole(line->text, text_width);
+        for (auto part = parts.rbegin(); part != parts.rend() && y >= 1; ++part, --y)
+        {
+            ncplane_putstr_yx(n, y, 2, part->c_str());
+        }
     }
 }
 
@@ -1639,9 +1719,18 @@ bool HandleCommand(char32_t ch,
                    bool &show_info,
                    bool &show_playlist,
                    bool &show_lyrics,
+                   bool &show_log,
                    LyricsLayout &lyrics_layout,
                    size_t &playlist_cursor)
 {
+    // Shows or hides a view. The log covers the others, so with the log open
+    // their keys close it and show the view.
+    const auto toggle = [&show_log](bool &view)
+    {
+        view = show_log || !view;
+        show_log = false;
+    };
+
     switch (ch)
     {
     case 'q':
@@ -1650,17 +1739,25 @@ bool HandleCommand(char32_t ch,
         break;
     case 'h':
     case 'H':
-        show_help = !show_help;
+        toggle(show_help);
         show_info = false; // Only one pop-up at a time
         break;
     case 'i':
     case 'I':
-        show_info = !show_info;
+        toggle(show_info);
         show_help = false;
         break;
+    case 't':
+    case 'T':
+        show_log = !show_log;
+        break;
     case NCKEY_ESC:
-        // Close the topmost overlay: help or song info, then the playlist or lyrics
-        if (show_help || show_info)
+        // Close the topmost overlay: the log, help or song info, then the playlist or lyrics
+        if (show_log)
+        {
+            show_log = false;
+        }
+        else if (show_help || show_info)
         {
             show_help = false;
             show_info = false;
@@ -1729,7 +1826,7 @@ bool HandleCommand(char32_t ch,
     case 'l':
     case 'L':
         // Toggle playlist view
-        show_playlist = !show_playlist;
+        toggle(show_playlist);
         if (show_playlist)
         {
             // Initialize cursor to current playing track
@@ -1740,7 +1837,7 @@ bool HandleCommand(char32_t ch,
     case 'y':
     case 'Y':
         // Toggle lyrics view
-        show_lyrics = !show_lyrics;
+        toggle(show_lyrics);
         if (show_lyrics)
         {
             show_playlist = false;
@@ -1754,10 +1851,11 @@ bool HandleCommand(char32_t ch,
                                                                : LyricsLayout::Beside;
         show_lyrics = true;
         show_playlist = false;
+        show_log = false;
         break;
     case 'j':
     case 'J':
-        if (show_playlist && !playlist.empty())
+        if (show_playlist && !show_log && !playlist.empty())
         {
             // Move cursor down
             if (playlist_cursor < playlist.size() - 1)
@@ -1768,7 +1866,7 @@ bool HandleCommand(char32_t ch,
         break;
     case 'k':
     case 'K':
-        if (show_playlist && !playlist.empty())
+        if (show_playlist && !show_log && !playlist.empty())
         {
             // Move cursor up
             if (playlist_cursor > 0)
@@ -1780,7 +1878,7 @@ bool HandleCommand(char32_t ch,
     case NCKEY_ENTER:
     case '\n':
     case '\r':
-        if (show_playlist)
+        if (show_playlist && !show_log)
         {
             // Play selected track
             if (playlist_cursor < playlist.size())
@@ -2060,6 +2158,7 @@ static int Run(int argc, char *argv[])
         if (planes.art_plane) ncplane_destroy(planes.art_plane);
         if (planes.playlist_plane) ncplane_destroy(planes.playlist_plane);
         if (planes.lyrics_plane) ncplane_destroy(planes.lyrics_plane);
+        if (planes.log_plane) ncplane_destroy(planes.log_plane);
 
         // Reset to nullptr to avoid using stale pointers
         planes.status_plane = nullptr;
@@ -2067,6 +2166,7 @@ static int Run(int argc, char *argv[])
         planes.art_plane = nullptr;
         planes.playlist_plane = nullptr;
         planes.lyrics_plane = nullptr; // Recreated at the new size when next drawn
+        planes.log_plane = nullptr;    // Likewise
 
         // Get current dimensions
         unsigned int rows = 0, cols = 0;
@@ -2209,6 +2309,10 @@ static int Run(int argc, char *argv[])
     size_t playlist_cursor = 0;           // Currently selected song in playlist view
     size_t playlist_scroll_offset = 0;    // Top visible line for scrolling
 
+    // Log view state
+    bool show_log = false;
+    LogTail log(LogPath());
+
     // Lyrics view state
     bool show_lyrics = lyrics_at_start;
     LyricsLayout lyrics_layout = initial_lyrics_layout;
@@ -2293,8 +2397,21 @@ static int Run(int argc, char *argv[])
             needs_full_redraw = true;
         }
 
-        // Render based on what needs updating
-        if (needs_full_redraw)
+        // Render based on what needs updating. In a terminal that is too small
+        // there are no planes, only a message.
+        if (show_log && planes.art_plane)
+        {
+            // Write out what is still in memory, so the log is up to date
+            spdlog::default_logger()->flush();
+            if (log.update() || needs_full_redraw)
+            {
+                ncplane_erase(planes.art_plane); // An image would hide the log
+                DrawLogView(planes, log);
+                notcurses_render(nc);
+                needs_full_redraw = false;
+            }
+        }
+        else if (needs_full_redraw)
         {
             // An image hides anything drawn over it, so the art is drawn with
             // characters while something covers it
@@ -2303,6 +2420,11 @@ static int Run(int argc, char *argv[])
             if (show_info && !track_info)
             {
                 track_info = LoadTrackInfo(playlist.current());
+            }
+            if (planes.log_plane)
+            {
+                ncplane_destroy(planes.log_plane);
+                planes.log_plane = nullptr;
             }
             DrawUI(planes, player, playlist, show_help, show_info ? &*track_info : nullptr, art_blitter);
 
@@ -2371,16 +2493,17 @@ static int Run(int argc, char *argv[])
             bool prev_show_info = show_info;
             bool prev_show_playlist = show_playlist;
             bool prev_show_lyrics = show_lyrics;
+            bool prev_show_log = show_log;
             LyricsLayout prev_lyrics_layout = lyrics_layout;
 
             HandleCommand(ch, player, playlist, running, show_help, show_info, show_playlist, show_lyrics,
-                          lyrics_layout, playlist_cursor);
+                          show_log, lyrics_layout, playlist_cursor);
 
             // Full redraw needed if help toggled, playlist toggled, or track changed
             // For other commands (volume, seek, play/pause), status update is sufficient
             const bool view_changed =
                 show_help != prev_show_help || show_info != prev_show_info ||
-                show_playlist != prev_show_playlist ||
+                show_playlist != prev_show_playlist || show_log != prev_show_log ||
                 show_lyrics != prev_show_lyrics || lyrics_layout != prev_lyrics_layout ||
                 ch == 'n' || ch == 'N' || ch == 'p' || ch == 'P' || ch == 'l' || ch == 'L';
             const bool playlist_navigated =
@@ -2415,6 +2538,10 @@ static int Run(int argc, char *argv[])
     if (planes.lyrics_plane)
     {
         ncplane_destroy(planes.lyrics_plane);
+    }
+    if (planes.log_plane)
+    {
+        ncplane_destroy(planes.log_plane);
     }
 
     // Clear the screen before stopping

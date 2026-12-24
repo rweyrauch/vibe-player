@@ -18,6 +18,11 @@ match the version in `CMakeLists.txt`.
 - `i` in tui-player pops up more about the song: the full name of its file and
   the folder it is in, its place on the album, year, genre, composer, audio
   format and size.
+- `t` in tui-player shows the end of its log and follows it as it grows.
+
+### Changed
+
+- Only warnings and errors are logged by default. `--verbose` logs everything.
 
 ## [1.0.3] - 2026-12-23
 
