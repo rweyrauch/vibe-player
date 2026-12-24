@@ -14,6 +14,7 @@ add_library(vibe-playlist-core STATIC
     src/reporter.cpp
     src/playlist_maker.cpp
     src/api_usage.cpp
+    src/chat_history.cpp
     src/chat_rules.cpp
     src/chat_session.cpp
     src/line_editor.cpp

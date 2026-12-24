@@ -279,6 +279,24 @@ test_tui_does_not_send_pasted_line_breaks() {
     expect_out_has "lou reed"
 }
 
+test_tui_remembers_what_was_typed() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    make_library
+    # The answer to the question isn't kept
+    chat 'jazz<pause>\r<pause>lou reed<pause>\r<pause>/quit<pause>\r<pause>yes<pause>\r'
+    expect_rc 0
+    local history="$HOME/.local/state/vibe-playlist/history"
+    expect_true "the history is wrong: $(cat "$history")" test "$(cat "$history")" = "jazz
+lou reed
+/quit"
+    expect_true "others can read the history" test "$(stat -c %a "$history")" = 600
+    chat '\x1b[A\x1b[A<pause>\r<pause>/save out.txt<pause>\r'
+    expect_rc 0
+    expect_true "the wrong message came back: $(cat out.txt)" \
+        test "$(cat out.txt)" = "$PWD/lib/rock/romeo.wav
+$PWD/lib/rock/wild_side.wav"
+}
+
 test_tui_edits_the_playlist() {
     command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
     make_library
