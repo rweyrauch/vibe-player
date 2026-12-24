@@ -30,6 +30,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 - AI backends: Claude, ChatGPT, llama.cpp (local), or plain keyword matching
 - The Claude and ChatGPT backends search the whole library using tool calls; llama.cpp is shown 50 tracks, chosen to match words in the prompt
 - Extracts and caches track metadata
+- Shows the tokens used and an estimated cost after each Claude or ChatGPT playlist
 - Optional shuffle
 - Writes to stdout, or to an M3U or text file
 
@@ -354,6 +355,16 @@ The `keyword` backend matches words in the prompt against track metadata, withou
 
 With `--like`, the song you give is always first in the playlist, and it doesn't have to be in the library. Claude and ChatGPT get its tags and search from there. The `keyword` backend compares genre, artist and year, takes at most three songs by one artist, and gives a different playlist each time when many songs are equally close.
 
+### Cost
+
+After making a playlist with Claude or ChatGPT, vibe-playlist shows on stderr how many tokens it used and about what that cost, for example:
+
+```text
+claude-haiku-5-5: 43,900 tokens in, 1,310 out, in 4 requests. Estimated cost: $0.0050 at December 2026 prices, which may have changed.
+```
+
+The estimate uses standard prices built into the program. Your account may have others. For models whose prices it doesn't know, it shows only the tokens. The provider's own usage page has the actual cost.
+
 ### Claude
 
 ```bash
@@ -367,7 +378,7 @@ export ANTHROPIC_API_KEY="sk-ant-your-key-here"
 | `balanced` | Claude Sonnet 5.5 |
 | `best` | Claude Opus 5.5 |
 
-vibe-playlist prints only the playlist. Its progress, including each search Claude runs, goes to the [log](#logs) with `--verbose`.
+vibe-playlist prints the playlist to stdout. Its progress, including each search Claude runs, goes to the [log](#logs) with `--verbose`.
 
 ### ChatGPT
 

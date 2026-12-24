@@ -17,6 +17,8 @@ match the version in `CMakeLists.txt`.
 
 - `--like` in vibe-playlist finds more songs like the one you give it, with any
   backend. `--prompt` can add what should be different.
+- vibe-playlist shows the tokens used and an estimated cost after making a
+  playlist with Claude or ChatGPT.
 - `i` in tui-player pops up more about the song: the full name of its file and
   the folder it is in, its place on the album, year, genre, composer, audio
   format and size.

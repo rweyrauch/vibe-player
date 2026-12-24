@@ -91,7 +91,18 @@ std::optional<std::vector<std::string>> ClaudeBackend::generate(
     const std::vector<TrackMetadata>& library_metadata,
     StreamCallback /*stream_callback*/,
     bool /*verbose*/,
-    const TrackMetadata *like) {
+    const TrackMetadata* like) {
+    UsageMeter meter(model_);
+    auto playlist = runToolLoop(user_prompt, library_metadata, like, meter);
+    meter.report(); // Also after an error: the requests before it still cost something
+    return playlist;
+}
+
+std::optional<std::vector<std::string>> ClaudeBackend::runToolLoop(
+    const std::string& user_prompt,
+    const std::vector<TrackMetadata>& library_metadata,
+    const TrackMetadata* like,
+    UsageMeter& meter) const {
 
     if (library_metadata.empty()) {
         std::cerr << "Error: No tracks in library" << std::endl;
@@ -180,6 +191,7 @@ std::optional<std::vector<std::string>> ClaudeBackend::generate(
         }
 
         spdlog::debug("Response: {}", response_json.dump(2));
+        meter.add(ClaudeUsage(response_json));
 
         // Check stop reason
         std::string stop_reason = response_json.value("stop_reason", "");
