@@ -14,6 +14,7 @@
 #include "settings.h"
 #include "log_tail.h"
 #include "lyrics.h"
+#include "playlist_search.h"
 #include "playlist_view.h"
 #include "theme.h"
 #include "track_info.h"
@@ -83,6 +84,17 @@ struct KeyPress
     // For the mouse, the place on the screen
     int row = 0;
     int column = 0;
+    std::string text; // what the key types, if anything
+};
+
+// A search in the playlist, while the user types it
+struct ActiveSearch
+{
+    PlaylistSearch search;
+    // To go back to when it is canceled
+    PlaylistPosition position;
+    bool show_playlist = false;
+    bool show_lyrics = false;
 };
 
 // Structure to hold all UI planes
@@ -652,7 +664,7 @@ static const HelpEntry HELP_ENTRIES[] = {
     {"+ / Up", "Volume up"},
     {"- / Down", "Volume down"},
     {"z / r", "Shuffle/repeat"},
-    {"l", "Show playlist"},
+    {"l, /", "Playlist/search"},
     {"i / t", "Song info / log"},
     {"y / v", "Lyrics / layout"},
     {"j/k/Enter", "Select and play"},
@@ -1094,10 +1106,64 @@ void DrawUI(UIPlanes& planes, AudioPlayer &player, const Playlist &playlist, Rep
     }
 }
 
+// The line the user types a search in, on the bottom border of the playlist
+static void DrawSearchLine(struct ncplane *plane, const PlaylistSearch &search, size_t cursor)
+{
+    unsigned int rows = 0, cols = 0;
+    ncplane_dim_yx(plane, &rows, &cols);
+
+    const std::vector<size_t> &matches = search.matches();
+    std::string found;
+    if (const auto match = std::ranges::find(matches, cursor); match != matches.end())
+    {
+        found = std::to_string(match - matches.begin() + 1) + " of " + std::to_string(matches.size()) +
+                (matches.size() > 1 ? " (↑/↓) " : " ");
+    }
+    else if (!matches.empty())
+    {
+        found = std::to_string(matches.size()) + " found (↑/↓) ";
+    }
+    else if (!search.query().empty())
+    {
+        found = "no match ";
+    }
+
+    // In a narrow terminal, leave room for the query rather than for the rest
+    const std::string label = cols >= 40 ? " Search: " : " /";
+    const auto room_beside = [&](const std::string &text)
+    { return static_cast<int>(cols) - 4 - static_cast<int>(DisplayWidth(label) + DisplayWidth(text)) - 2; };
+    if (room_beside(found) < 10)
+    {
+        found.clear();
+    }
+    const int room = room_beside(found);
+
+    // Show the end of a query that is too long
+    std::string query = search.query();
+    while (!query.empty() && static_cast<int>(DisplayWidth(query)) > room)
+    {
+        do
+        {
+            query.erase(0, 1);
+        } while (!query.empty() && (static_cast<unsigned char>(query[0]) & 0xC0) == 0x80);
+    }
+
+    const int row = static_cast<int>(rows) - 1;
+    ncplane_set_fg_rgb(plane, theme.key);
+    ncplane_putstr_yx(plane, row, 2, label.c_str());
+    ncplane_set_fg_rgb(plane, theme.strong);
+    ncplane_set_styles(plane, NCSTYLE_BOLD);
+    ncplane_putstr(plane, (query + "▏").c_str());
+    ncplane_set_styles(plane, NCSTYLE_NONE);
+    ncplane_set_fg_rgb(plane, theme.muted);
+    ncplane_putstr(plane, (" " + found).c_str());
+}
+
 void DrawPlaylistView(struct ncplane* playlist_plane,
                       const Playlist& playlist,
                       size_t cursor_position,
-                      size_t scroll_offset)
+                      size_t scroll_offset,
+                      const PlaylistSearch *search)
 {
     if (!playlist_plane)
     {
@@ -1249,6 +1315,12 @@ void DrawPlaylistView(struct ncplane* playlist_plane,
                 ncplane_putstr_yx(playlist_plane, i, cols - 2, "░");
             }
         }
+    }
+
+    if (search)
+    {
+        DrawSearchLine(playlist_plane, *search, cursor_position);
+        return;
     }
 
     // Draw footer with hints
@@ -1999,6 +2071,55 @@ bool HandleCommand(char32_t ch,
     return running;
 }
 
+// Handles a key while the user types a search: letters are text, not commands.
+// Returns whether the search goes on.
+static bool HandleSearchKey(const KeyPress &key, ActiveSearch &active, AudioPlayer &player, Playlist &playlist,
+                            bool &show_playlist, bool &show_lyrics, PlaylistPosition &position)
+{
+    PlaylistSearch &search = active.search;
+    switch (key.id)
+    {
+    case NCKEY_ESC:
+        position = active.position;
+        show_playlist = active.show_playlist;
+        show_lyrics = active.show_lyrics;
+        return false;
+    case NCKEY_ENTER:
+    case '\n':
+    case '\r':
+        if (search.query().empty())
+        {
+            return false;
+        }
+        if (!search.matches().empty())
+        {
+            PlaySelected(player, playlist, position.cursor, show_playlist);
+            return false;
+        }
+        break;
+    case NCKEY_DOWN:
+        position.cursor = search.after(position.cursor).value_or(position.cursor);
+        break;
+    case NCKEY_UP:
+        position.cursor = search.before(position.cursor).value_or(position.cursor);
+        break;
+    case NCKEY_BACKSPACE:
+    case 0x08:
+    case 0x7F:
+        search.erase();
+        position.cursor = search.from(active.position.cursor).value_or(active.position.cursor);
+        break;
+    default:
+        if (!key.text.empty())
+        {
+            search.type(key.text);
+            position.cursor = search.from(active.position.cursor).value_or(active.position.cursor);
+        }
+        break;
+    }
+    return true;
+}
+
 // Whether a place on the screen is on a plane, and if so, the row and column in it
 static bool IsOnPlane(const struct ncplane *plane, int &row, int &column)
 {
@@ -2068,6 +2189,34 @@ bool CheckAutoAdvance(AudioPlayer &player, Playlist &playlist, RepeatMode repeat
     return AdvanceIfFinished(player, playlist, repeat);
 }
 
+// The text a key types, which depends on Shift and the keyboard's layout; empty
+// for shortcuts and keys such as the arrows
+static std::string TypedText(const ncinput &input)
+{
+    if (input.modifiers & (NCKEY_MOD_ALT | NCKEY_MOD_CTRL | NCKEY_MOD_SUPER | NCKEY_MOD_HYPER | NCKEY_MOD_META))
+    {
+        return "";
+    }
+    std::string text;
+    for (const uint32_t character : input.eff_text)
+    {
+        if (character == 0)
+        {
+            break;
+        }
+        // Not the arrows and the like, nor keys the terminal numbers in the
+        // private use area
+        unsigned char utf8[8] = {};
+        const bool is_private = character >= 0xE000 && character <= 0xF8FF;
+        if (character <= 0x10FFFF && !is_private && notcurses_ucs32_to_utf8(&character, 1, utf8, sizeof(utf8)) > 0)
+        {
+            text += reinterpret_cast<const char *>(utf8);
+        }
+    }
+    const bool is_control = text.size() == 1 && (static_cast<unsigned char>(text[0]) < 0x20 || text[0] == 0x7F);
+    return is_control ? "" : text;
+}
+
 // Returns the next key or mouse button pressed, waiting until deadline (on
 // CLOCK_MONOTONIC; null for no wait); its id is 0 if there is none. Terminals with the kitty keyboard
 // protocol also report keys being released, which must not count as another
@@ -2088,7 +2237,7 @@ static KeyPress ReadKeyPress(struct notcurses *context, const struct timespec *d
         }
         if (ch == 0 || ni.evtype != NCTYPE_RELEASE)
         {
-            return {ch, ni.y, ni.x};
+            return {ch, ni.y, ni.x, TypedText(ni)};
         }
     }
 }
@@ -2594,6 +2743,7 @@ static int Run(int argc, char *argv[])
     // Playlist view state
     bool show_playlist = false;           // Is playlist view visible
     PlaylistPosition playlist_position;
+    std::optional<ActiveSearch> search;   // While one is being typed
 
     // Log view state
     bool show_log = false;
@@ -2724,7 +2874,8 @@ static int Run(int argc, char *argv[])
                 // Keep the selected track in view, also after a resize
                 ScrollToCursor(playlist_position, playlist.size(), PlaylistRows(planes));
                 DrawPlaylistView(planes.playlist_plane, playlist,
-                                playlist_position.cursor, playlist_position.scroll);
+                                playlist_position.cursor, playlist_position.scroll,
+                                search ? &search->search : nullptr);
             }
             else if (planes.playlist_plane)
             {
@@ -2794,10 +2945,38 @@ static int Run(int argc, char *argv[])
             {
                 HandleMouse(key, planes, player, playlist, show_playlist, show_log, playlist_position);
             }
+            else if (search)
+            {
+                if (!HandleSearchKey(key, *search, player, playlist, show_playlist, show_lyrics, playlist_position))
+                {
+                    search.reset();
+                }
+                needs_full_redraw = true;
+            }
+            else if (key.text == "/")
+            {
+                search = ActiveSearch{PlaylistSearch(playlist.tracks()), playlist_position, show_playlist, show_lyrics};
+                if (!show_playlist)
+                {
+                    playlist_position.cursor = playlist.currentIndex();
+                    search->position.cursor = playlist_position.cursor;
+                }
+                show_playlist = true;
+                show_lyrics = false; // The two panels share the art area
+                show_help = false;
+                show_info = false;
+                show_log = false;
+                needs_full_redraw = true;
+            }
             else
             {
                 HandleCommand(ch, player, playlist, running, show_help, show_info, show_playlist, show_lyrics,
                               show_log, lyrics_layout, playlist_position.cursor, PlaylistRows(planes), repeat);
+            }
+
+            if (!show_playlist)
+            {
+                search.reset(); // A click on a track ends it too
             }
 
             // Full redraw needed if help toggled, playlist toggled, or track changed

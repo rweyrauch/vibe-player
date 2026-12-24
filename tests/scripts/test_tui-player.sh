@@ -299,6 +299,40 @@ test_page_keys_move_through_the_playlist() {
     expect_track_after "$end\r" 1
 }
 
+# Like make_long_playlist, with something to find on tracks 21 and 24
+make_playlist_to_search() {
+    wav m/one.wav 30000 TITLE=One
+    wav m/query.wav 30000 "TITLE=Quiet /n Jóga" ARTIST=Björk
+    printf 'm/one.wav\n%.0s' {1..20} >long.txt
+    printf 'm/query.wav\nm/one.wav\nm/one.wav\nm/query.wav\n' >>long.txt
+    printf 'm/one.wav\n%.0s' {1..36} >>long.txt
+}
+
+test_search_finds_and_plays_a_track() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    make_playlist_to_search
+    # Letters that are commands elsewhere, q for one, are text here
+    expect_track_after '/bjork q\r' 21
+    expect_track_after '/bjork\x1b[B\r' 24
+    expect_track_after '/bjork\x1b[A\r' 24
+    expect_track_after '/bjorkx\x7f\r' 21
+    # A / typed with Shift+7, as on a German keyboard, in the kitty protocol
+    expect_track_after '\x1b[55;2;47ubjork\r' 21
+}
+
+test_search_can_be_canceled() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    make_playlist_to_search
+    # Without a match, Enter plays nothing; Esc goes back
+    expect_track_after '/polka\r' 1
+    expect_track_after 'ljj/bjork\x1b[27u\r' 3
+    RESIZE_ROWS=30 on_terminal '/bjork' long.txt
+    grep -aq "Search: bjork" <<<"$OUT" || fail "the search is not shown"
+    grep -aq "1 of 2" <<<"$OUT" || fail "the number of matches is not shown"
+    RESIZE_ROWS=30 on_terminal '/bjork\x1b[27u' long.txt
+    ! grep -aqE "Search|Playlist" <<<"$OUT" || fail "Esc did not close the playlist the search opened"
+}
+
 test_mouse_scrolls_and_plays_in_the_playlist() {
     command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
     make_long_playlist

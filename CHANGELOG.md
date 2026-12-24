@@ -29,6 +29,8 @@ match the version in `CMakeLists.txt`.
 - Page Up, Page Down, Home and End move through the playlist in tui-player, and
   the mouse works too: scroll the playlist, click a track to play it, or click
   the progress bar to go there. To select text, hold Shift in most terminals.
+- `/` in tui-player searches the playlist by artist, title, album or file name
+  while you type.
 - `--theme` in tui-player picks one of the built-in themes: `dark`, `light`,
   `nord`, `gruvbox` or `solarized-light`.
 - A settings file for both players, `~/.config/vibe-player/settings.conf`, for
