@@ -2191,6 +2191,13 @@ static int Run(int argc, char *argv[])
             {
                 // Move playlist to top so it's visible over album art
                 ncplane_move_top(planes.playlist_plane);
+
+                // Keep the selected track in view, also after a resize
+                unsigned int playlist_rows = 0, playlist_cols = 0;
+                ncplane_dim_yx(planes.playlist_plane, &playlist_rows, &playlist_cols);
+                int content_height = static_cast<int>(playlist_rows) - 2;  // Subtract borders
+                UpdatePlaylistScroll(playlist_cursor, playlist_scroll_offset,
+                                     playlist.size(), content_height);
                 DrawPlaylistView(planes.playlist_plane, playlist,
                                 playlist_cursor, playlist_scroll_offset);
             }
@@ -2247,16 +2254,6 @@ static int Run(int argc, char *argv[])
 
             HandleCommand(ch, player, playlist, running, show_help, show_playlist, show_lyrics,
                           lyrics_layout, playlist_cursor);
-
-            // Update playlist scroll if playlist is visible
-            if (show_playlist && planes.playlist_plane)
-            {
-                unsigned int playlist_rows = 0, playlist_cols = 0;
-                ncplane_dim_yx(planes.playlist_plane, &playlist_rows, &playlist_cols);
-                int content_height = playlist_rows - 2;  // Subtract borders
-                UpdatePlaylistScroll(playlist_cursor, playlist_scroll_offset,
-                                     playlist.size(), content_height);
-            }
 
             // Full redraw needed if help toggled, playlist toggled, or track changed
             // For other commands (volume, seek, play/pause), status update is sufficient

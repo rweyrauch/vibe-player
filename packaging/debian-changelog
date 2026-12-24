@@ -1,3 +1,14 @@
+vibe-player (1.0.2) unstable; urgency=medium
+
+  * Draw album art with pixels by default in terminals with Kitty graphics.
+  * Keep pixel album art from hiding the help, the playlist and the lyrics.
+  * Fix a crash on playlists with paths that can't be looked up.
+  * Don't treat key releases as key presses in tui-player.
+  * Fit vibe-player's status line to the terminal.
+  * See CHANGELOG.md in the source for the full list of changes.
+
+ -- Rick Weyrauch <rpweyrauch@gmail.com>  Wed, 23 Dec 2026 20:45:00 -0500
+
 vibe-player (1.0.1) unstable; urgency=medium
 
   * Fix "Illegal instruction" crash in vibe-playlist's llama.cpp backend on

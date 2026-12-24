@@ -7,3 +7,7 @@
 # the stack only while dlopen runs a library's constructors, so this covers
 # leaks made there and nothing in our own code.
 leak:_dl_catch_exception
+
+# JACK also leaks when it fails to connect to its server, if it couldn't open its
+# database. That happens now and then when several tests start at the same time.
+leak:ma_context_open_client__jack
