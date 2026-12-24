@@ -269,6 +269,8 @@ Single keys, no Enter needed. Letter keys work in upper or lower case.
 | `r` | Repeat: off, the whole playlist, or one track | tui-player |
 | `l` | Show / hide the playlist | tui-player |
 | `j` / `k` | Move the playlist selection down / up | tui-player |
+| `PgDn` / `PgUp` | Move the playlist selection down / up by a page | tui-player |
+| `Home` / `End` | Select the first / last playlist track | tui-player |
 | `Enter` | Play the selected playlist track | tui-player |
 | `y` | Show / hide the lyrics | tui-player |
 | `v` | Lyrics beside / over the album art | tui-player |
@@ -277,6 +279,8 @@ Single keys, no Enter needed. Letter keys work in upper or lower case.
 | `Esc` | Close the log, the help or song info, then the playlist or lyrics | tui-player |
 | `h` | Help: shown on screen in tui-player, printed to the terminal in vibe-player | Both |
 | `q` | Quit | Both |
+
+tui-player also takes the mouse: the wheel scrolls the playlist, a click on a track plays it, and a click on the progress bar goes to that place in the song. To select text on the screen with the mouse, hold `Shift` in most terminals.
 
 vibe-player's status line looks like this:
 

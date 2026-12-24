@@ -26,6 +26,9 @@ match the version in `CMakeLists.txt`.
 - `z` in tui-player turns shuffle on and off, and `r` switches between no repeat,
   repeating the playlist and repeating one track. The line with the volume shows
   which are on.
+- Page Up, Page Down, Home and End move through the playlist in tui-player, and
+  the mouse works too: scroll the playlist, click a track to play it, or click
+  the progress bar to go there. To select text, hold Shift in most terminals.
 - Both players remember the playlist, track and position on quitting. `--resume`
   continues there, and without a playlist they ask whether to.
 - Gapless playback in vibe-player and tui-player, for live and continuous
