@@ -32,6 +32,7 @@ add_executable(vibe-player-tests
     unit/test_playlist_length.cpp
     unit/test_tag_filter.cpp
     unit/test_variety.cpp
+    unit/test_playlist_maker.cpp
     unit/test_api_usage.cpp
     unit/test_playback.cpp
     unit/test_track_stream.cpp

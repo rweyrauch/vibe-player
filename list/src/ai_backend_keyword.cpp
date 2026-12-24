@@ -13,7 +13,6 @@
 #include <algorithm>
 #include <cctype>
 #include <sstream>
-#include <iostream>
 #include <map>
 
 KeywordBackend::KeywordBackend() = default;
@@ -227,8 +226,8 @@ std::optional<std::vector<std::string>> KeywordBackend::generateLike(
 {
     if (!HasTagsToCompare(like))
     {
-        std::cerr << "Error: " << SafeText(like.filename)
-                  << " has no artist or genre tag, which the keyword backend needs to find similar songs" << std::endl;
+        reporter_.error(SafeText(like.filename) +
+                        " has no artist or genre tag, which the keyword backend needs to find similar songs");
         return std::nullopt;
     }
 
@@ -243,7 +242,7 @@ std::optional<std::vector<std::string>> KeywordBackend::generateLike(
                       });
     if (tracks.empty())
     {
-        std::cerr << "Error: No tracks with a similar genre or the same artist" << std::endl;
+        reporter_.error("No tracks with a similar genre or the same artist");
         return std::nullopt;
     }
 
@@ -266,7 +265,7 @@ std::optional<std::vector<std::string>> KeywordBackend::generate(
 {
     if (library_metadata.empty())
     {
-        std::cerr << "Error: No tracks in library" << std::endl;
+        reporter_.error("No tracks in library");
         return std::nullopt;
     }
 
@@ -283,18 +282,18 @@ std::optional<std::vector<std::string>> KeywordBackend::generate(
 
     if (keywords.empty())
     {
-        std::cerr << "Error: No keywords found in prompt" << std::endl;
+        reporter_.error("No keywords found in prompt");
         return std::nullopt;
     }
 
     if (verbose)
     {
-        std::cerr << "Extracted keywords: ";
+        std::string text = "Extracted keywords:";
         for (const auto &kw : keywords)
         {
-            std::cerr << kw << " ";
+            text += " " + SafeText(kw);
         }
-        std::cerr << std::endl;
+        reporter_.info(text);
     }
 
     spdlog::debug("Keywords: {}", [&keywords]()
@@ -323,7 +322,7 @@ std::optional<std::vector<std::string>> KeywordBackend::generate(
 
     if (scored_tracks.empty())
     {
-        std::cerr << "Error: No tracks matched the keywords" << std::endl;
+        reporter_.error("No tracks matched the keywords");
         return std::nullopt;
     }
 
@@ -356,17 +355,18 @@ std::optional<std::vector<std::string>> KeywordBackend::generate(
 
     if (verbose)
     {
-        std::cerr << "\nTop matches:" << std::endl;
+        std::ostringstream text;
+        text << "\nTop matches:\n";
         for (size_t i = 0; i < std::min(size_t(10), scored_tracks.size()); ++i)
         {
             const auto &ts = scored_tracks[i];
             const auto &track = library_metadata[ts.index];
-            std::cerr << "  " << (i + 1) << ". "
-                      << track.artist.value_or("Unknown") << " - "
-                      << track.title.value_or("Unknown")
-                      << " (score: " << ts.score << ") [" << ts.reason << "]" << std::endl;
+            text << "  " << (i + 1) << ". "
+                 << SafeText(track.artist.value_or("Unknown")) << " - "
+                 << SafeText(track.title.value_or("Unknown"))
+                 << " (score: " << ts.score << ") [" << SafeText(ts.reason) << "]\n";
         }
-        std::cerr << std::endl;
+        reporter_.info(text.str());
     }
 
     // Convert to result format

@@ -13,7 +13,6 @@
 #include <algorithm>
 #include <numeric>
 #include <sstream>
-#include <iostream>
 #include <nlohmann/json.hpp>
 #include <random>
 #include <unordered_set>
@@ -495,7 +494,8 @@ std::string AIPromptBuilder::describeApiError(const std::string &response_body)
 
 std::vector<std::string> AIPromptBuilder::parseJsonResponse(
     const std::string &response_text,
-    const std::vector<size_t> &sampled_indices)
+    const std::vector<size_t> &sampled_indices,
+    const Reporter &reporter)
 {
 
     try
@@ -506,7 +506,7 @@ std::vector<std::string> AIPromptBuilder::parseJsonResponse(
             // The reply can be long (up to the token limit): keep it in the
             // log, not on the terminal
             spdlog::error("No JSON array of song numbers in the model's reply:\n{}", response_text);
-            std::cerr << "Error: The model's reply has no list of song numbers (full reply in ~/.cache/vibe-playlist/vibe-playlist.log)" << std::endl;
+            reporter.error("The model's reply has no list of song numbers (full reply in ~/.cache/vibe-playlist/vibe-playlist.log)");
             return {};
         }
 
@@ -534,7 +534,7 @@ std::vector<std::string> AIPromptBuilder::parseJsonResponse(
     }
     catch (const std::exception &e)
     {
-        std::cerr << "Error parsing AI response: " << e.what() << std::endl;
+        reporter.error(std::string("Failed to parse AI response: ") + e.what());
         return {};
     }
 }
