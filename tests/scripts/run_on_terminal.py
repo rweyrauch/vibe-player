@@ -13,7 +13,8 @@
 # if the program never drew anything.
 #
 # With KITTY_GRAPHICS=1 in the environment, the terminal says it is kitty, which
-# tells notcurses that it can show images.
+# tells notcurses that it can show images. With RESIZE_ROWS=N, the terminal gets N
+# rows after the keys, and only what is drawn from then on is printed.
 #
 # Copyright (c) 2026 Rick Weyrauch
 # SPDX-License-Identifier: MIT
@@ -55,10 +56,17 @@ def main():
     started = None
     begin = time.monotonic()
     typed = None
+    resize_rows = int(os.environ.get("RESIZE_ROWS", 0))
     while True:
         now = time.monotonic()
         if typed is not None and now - typed > KEY_DELAY:
-            break
+            if not resize_rows:
+                break
+            size = struct.pack("HHHH", resize_rows, columns, columns * 10, resize_rows * 20)
+            fcntl.ioctl(terminal, termios.TIOCSWINSZ, size)
+            resize_rows = 0
+            typed = now
+            output = b""
         if started is None and now - begin > 15:
             break  # it never drew anything
         if select.select([terminal], [], [], 0.05)[0]:

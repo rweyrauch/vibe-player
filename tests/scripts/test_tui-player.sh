@@ -160,6 +160,19 @@ test_pixel_art_does_not_hide_what_is_over_it() {
     ! drew_art_with_characters || fail "the art shows through the playlist"
 }
 
+test_selected_track_stays_visible_when_the_window_shrinks() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    local i
+    for i in {10..39}; do
+        wav "m/$i.wav" 30000 "TITLE=Song$i"
+        echo "m/$i.wav"
+    done >list.m3u
+    # Open the playlist and go down to Song34, then leave room for about ten tracks
+    RESIZE_ROWS=24 on_terminal "l$(printf 'j%.0s' {1..24})" list.m3u
+    expect_rc 0
+    grep -aq "Song34" <<<"$OUT" || fail "the selected track is out of view after shrinking"
+}
+
 test_rejects_extra_arguments() {
     make_tracks
     run "$TUI_PLAYER" list.txt other.txt

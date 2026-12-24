@@ -408,20 +408,14 @@ std::optional<std::vector<std::string>> LlamaCppBackend::generate(
     spdlog::debug("Context size: {}, Threads: {}", config_.context_size, config_.threads);
 
     // Flush logs before potentially crashing operation
-    if (auto logger = spdlog::get("vibe-player"))
-    {
-        logger->flush();
-    }
+    spdlog::default_logger()->flush();
 
     // Show progress on stderr: stdout carries the playlist
     std::cerr << "Generating playlist with llama.cpp..." << std::endl;
 
     // Generate text with streaming
     spdlog::debug("About to call generateText()");
-    if (auto logger = spdlog::get("vibe-player"))
-    {
-        logger->flush();
-    }
+    spdlog::default_logger()->flush();
 
     std::string response_text;
     try

@@ -11,6 +11,8 @@ match the version in `CMakeLists.txt`.
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-23
+
 ### Added
 
 - `tidy` build target that checks the code with clang-tidy, using the checks in
@@ -49,6 +51,10 @@ match the version in `CMakeLists.txt`.
 - Parts of the album art showed through the playlist.
 - With `--blitter pixel` in a terminal without graphics, lyrics over the album
   art are tinted by the art again.
+- The selected track in tui-player's playlist stays in view when the window
+  shrinks.
+- vibe-playlist saves its log before running a llama.cpp model, so the log isn't
+  lost if that crashes.
 
 ## [1.0.1] - 2026-12-23
 
@@ -154,6 +160,7 @@ The first packaged release.
   log messages are removed before they are shown. Invalid UTF-8, including
   encoded surrogates, is replaced.
 
-[Unreleased]: https://github.com/rweyrauch/vibe-player/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/rweyrauch/vibe-player/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/rweyrauch/vibe-player/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/rweyrauch/vibe-player/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/rweyrauch/vibe-player/releases/tag/v1.0.0
