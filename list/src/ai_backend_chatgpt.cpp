@@ -138,7 +138,7 @@ std::optional<std::vector<std::string>> ChatGPTBackend::runToolLoop(
     // Initialize conversation (Responses API input items)
     json input_items = json::array();
     input_items.push_back({{"role", "user"},
-                           {"content", AIPromptBuilder::toolSearchUserMessage(user_prompt, library_metadata.size(), like)}});
+                           {"content", AIPromptBuilder::toolSearchUserMessage(user_prompt, library_metadata.size(), like, track_count_)}});
 
     // Built once: the instructions and tools stay identical on every turn
     const std::string instructions = AIPromptBuilder::toolSearchInstructions();

@@ -31,6 +31,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 - The Claude and ChatGPT backends search the whole library using tool calls; llama.cpp is shown 50 tracks, chosen to match words in the prompt
 - Extracts and caches track metadata
 - Shows the tokens used and an estimated cost after each Claude or ChatGPT playlist
+- Makes the playlist as long as you ask, in tracks or playing time, with every backend
 - Optional shuffle
 - Writes to stdout, or to an M3U or text file
 
@@ -186,6 +187,10 @@ Playlist from a directory:
 ./vibe-playlist --library ~/Music --like song.mp3
 ./vibe-playlist --library ~/Music --like song.mp3 --prompt "but slower"
 
+# With a set length
+./vibe-playlist --library ~/Music --prompt "jazz" --tracks 20
+./vibe-playlist --library ~/Music --prompt "road trip" --duration 1h30m
+
 # With another AI backend
 ./vibe-playlist --library ~/Music --prompt "jazz" --ai-backend chatgpt --chatgpt-model balanced
 ```
@@ -206,11 +211,21 @@ Options:
 | `--ai-model <path>` | GGUF model file (required for `llamacpp`) |
 | `--ai-threads <n>` | CPU threads for llama.cpp (default: 4) |
 | `--ai-context-size <n>` | Context size for llama.cpp (default: 4096) |
+| `--tracks <n>` | Number of tracks in the playlist (see [Length](#playlist-length)) |
+| `--duration <time>` | About how long it should play: minutes, or a time such as `2h` or `1h30m` |
 | `--shuffle` | Shuffle the playlist |
 | `--save <file>` | Save to a file instead of stdout: M3U if the name ends in `.m3u` or `.m3u8`, otherwise one path per line |
 | `--force-scan` | Rescan metadata, ignoring the cache |
 | `--verbose` | Log everything, not only warnings and errors |
 | `--version` | Print the version |
+
+#### Playlist length
+
+`--tracks` and `--duration` don't rely on the AI to count. They ask it for a few tracks more than needed, and vibe-playlist then leaves out what doesn't fit. If there are too few, it adds tracks from your library like the ones already chosen, going by genre, artist and year, and says how many. If nothing similar is left, the playlist stays shorter, with a warning.
+
+With `--duration`, the playlist ends as close to that time as the tracks allow, usually within a few minutes. Tracks whose playing time isn't known are left out. The song given with `--like` always stays and counts toward the length.
+
+With `--directory`, the playlist is cut but not filled up. Add `--shuffle` for a random pick.
 
 ### Playing playlists
 

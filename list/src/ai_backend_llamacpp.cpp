@@ -398,6 +398,7 @@ std::optional<std::vector<std::string>> LlamaCppBackend::generate(
     std::vector<size_t> sampled_indices;
     PromptConfig config;
     config.max_tracks_in_prompt = 50; // More conservative for local models
+    config.track_count = track_count_;
     std::string prompt = AIPromptBuilder::buildPrompt(
         user_prompt, library_metadata, sampled_indices, config, like);
 

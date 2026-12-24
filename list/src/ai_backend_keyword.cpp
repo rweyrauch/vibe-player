@@ -236,7 +236,7 @@ std::optional<std::vector<std::string>> KeywordBackend::generateLike(
     const std::set<std::string> keywords = extractKeywords(user_prompt);
     constexpr size_t kMaxPerArtist = 3;
     const std::vector<size_t> tracks =
-        SimilarTracks(like, library_metadata, max_results_, kMaxPerArtist, [&](const TrackMetadata &track)
+        SimilarTracks(like, library_metadata, maxResults(), kMaxPerArtist, [&](const TrackMetadata &track)
                       {
                           std::string reason;
                           return scoreTrack(track, keywords, reason);
@@ -336,9 +336,9 @@ std::optional<std::vector<std::string>> KeywordBackend::generate(
               });
 
     // Limit to max_results
-    if (scored_tracks.size() > max_results_)
+    if (scored_tracks.size() > maxResults())
     {
-        scored_tracks.resize(max_results_);
+        scored_tracks.resize(maxResults());
     }
 
     if (verbose)
