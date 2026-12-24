@@ -19,16 +19,17 @@
 #include <chrono>
 #include <algorithm>
 #include <sstream>
+#include <utility>
 
 using json = nlohmann::json;
 
-ClaudeBackend::ClaudeBackend(const std::string &api_key, ClaudeModel model)
-    : api_key_(api_key), model_(getModelId(model))
+ClaudeBackend::ClaudeBackend(std::string api_key, ClaudeModel model)
+    : api_key_(std::move(api_key)), model_(getModelId(model))
 {
 }
 
-ClaudeBackend::ClaudeBackend(const std::string &api_key, const std::string &model_id)
-    : api_key_(api_key), model_(model_id)
+ClaudeBackend::ClaudeBackend(std::string api_key, std::string model_id)
+    : api_key_(std::move(api_key)), model_(std::move(model_id))
 {
 }
 
@@ -88,8 +89,8 @@ json ClaudeBackend::buildToolDefinitions() const
 std::optional<std::vector<std::string>> ClaudeBackend::generate(
     const std::string& user_prompt,
     const std::vector<TrackMetadata>& library_metadata,
-    StreamCallback stream_callback,
-    bool verbose) {
+    StreamCallback /*stream_callback*/,
+    bool /*verbose*/) {
 
     if (library_metadata.empty()) {
         std::cerr << "Error: No tracks in library" << std::endl;

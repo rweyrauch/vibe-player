@@ -110,7 +110,7 @@ BUILD_DIR=build bash tests/scripts/test_vibe-player.sh keys
 
 The keyboard tests for vibe-player use `script` from util-linux. Without it, they are skipped.
 
-GitHub Actions runs the tests on every pull request and every push to `main`, in a Release build and in a sanitizer build ([.github/workflows/tests.yml](.github/workflows/tests.yml)).
+GitHub Actions runs the tests on every pull request and every push to `main`, in a Release build and in a sanitizer build, and checks the code with clang-tidy ([.github/workflows/tests.yml](.github/workflows/tests.yml)).
 
 To check for memory errors and undefined behavior, build with AddressSanitizer and UBSan in a separate folder and run the tests there:
 
@@ -121,6 +121,16 @@ cd build-san && ctest
 ```
 
 To run tui-player from that build, set `ASAN_OPTIONS=use_sigaltstack=0`, since notcurses sets up its own signal stack.
+
+### Static analysis
+
+With clang-tidy installed (`sudo apt install clang-tidy`, version 18 or later), check the project's own code from any configured build folder:
+
+```bash
+cmake --build build --target tidy
+```
+
+The checks are listed in [.clang-tidy](.clang-tidy), with the reasons some are left out. Any finding is an error. If one is a false alarm, add `// NOLINT(check-name): reason` to the line. If you install clang-tidy after configuring, run `cmake` again to get the `tidy` target.
 
 ## Quick start
 

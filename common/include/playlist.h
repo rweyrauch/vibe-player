@@ -64,7 +64,7 @@ public:
 
 private:
     Playlist(const std::vector<TrackMetadata>& tracks);
-    Playlist(const std::vector<std::string>& paths, const std::string& base_path);
+    Playlist(const std::vector<std::string>& paths, std::string base_path);
 
     std::string resolvePath(const std::string& path) const;
 

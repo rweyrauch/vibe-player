@@ -103,6 +103,19 @@ test_plays_a_single_file() {
     [[ "$(plain "$OUT")" == *"Two"* ]] || fail "did not play"
 }
 
+test_skips_paths_too_long_to_look_up() {
+    make_tracks
+    local long
+    long="$(printf 'a%.0s' {1..5000})"
+    printf '%s\n' "$long" "/$long" "$PWD/m/two.wav" >long.txt
+    run --timeout 15 "$VIBE_PLAYER" --no-interactive long.txt
+    expect_rc 0
+    [[ "$(plain "$OUT")" == *"Two"* ]] || fail "did not play the good track"
+    run "$VIBE_PLAYER" --no-interactive --file "$long"
+    expect_rc 1
+    expect_err_has "Failed to extract metadata"
+}
+
 test_skips_unreadable_tracks() {
     make_tracks
     echo "not audio" >m/broken.mp3

@@ -34,7 +34,8 @@ void InitializeLogger(bool verbose)
     namespace fs = std::filesystem;
 
     // Create log directory if it doesn't exist
-    std::string home = std::getenv("HOME") ? std::getenv("HOME") : ".";
+    const char *home_env = std::getenv("HOME");
+    std::string home = home_env ? home_env : ".";
     fs::path log_dir = fs::path(home) / ".cache" / "vibe-playlist";
 
     try
@@ -148,22 +149,22 @@ static int Run(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
-    if (result.count("help"))
+    if (result.contains("help"))
     {
         std::cout << options.help() << std::endl;
         return EXIT_SUCCESS;
     }
 
-    if (result.count("version"))
+    if (result.contains("version"))
     {
         std::cout << "vibe-playlist " VIBE_PLAYER_VERSION << std::endl;
         return EXIT_SUCCESS;
     }
 
-    const bool shuffle = result.count("shuffle") > 0;
-    const bool force_scan = result.count("force-scan") > 0;
-    const bool verbose = result.count("verbose") > 0;
-    const bool save_to_file = result.count("save") > 0;
+    const bool shuffle = result.contains("shuffle");
+    const bool force_scan = result.contains("force-scan");
+    const bool verbose = result.contains("verbose");
+    const bool save_to_file = result.contains("save");
 
     // Initialize logger
     InitializeLogger(verbose);
@@ -171,9 +172,9 @@ static int Run(int argc, char *argv[])
     std::vector<TrackMetadata> playlist_tracks;
 
     // AI Playlist mode
-    if (result.count("prompt"))
+    if (result.contains("prompt"))
     {
-        if (!result.count("library"))
+        if (!result.contains("library"))
         {
             std::cerr << "Error: --library required with --prompt" << std::endl;
             std::cerr << options.help() << std::endl;
@@ -228,7 +229,7 @@ static int Run(int argc, char *argv[])
         else if (backend_type == "llamacpp")
         {
             // Check for model path
-            if (!result.count("ai-model"))
+            if (!result.contains("ai-model"))
             {
                 std::cerr << "Error: --ai-model required for llamacpp backend" << std::endl;
                 std::cerr << "Example: --ai-model=/path/to/model.gguf" << std::endl;
@@ -349,7 +350,7 @@ static int Run(int argc, char *argv[])
 
         spdlog::info("Generated AI playlist with {} tracks", playlist_tracks.size());
     }
-    else if (result.count("directory"))
+    else if (result.contains("directory"))
     {
         // Directory mode. Make the path absolute so the playlist's paths are
         // too: the players resolve relative paths against the playlist's
@@ -367,12 +368,12 @@ static int Run(int argc, char *argv[])
 
         spdlog::info("Found {} audio file(s) in directory", playlist_tracks.size());
     }
-    else if (result.count("file") || result.count("input"))
+    else if (result.contains("file") || result.contains("input"))
     {
         // Single file mode: --file, or a file named without an option
         // (made absolute, as in directory mode)
         std::string file_path = MetadataCache::normalizeLibraryPath(
-            result[result.count("file") ? "file" : "input"].as<std::string>());
+            result[result.contains("file") ? "file" : "input"].as<std::string>());
 
         // Extract metadata for the single file
         auto metadata = MetadataExtractor::extract(file_path, verbose);

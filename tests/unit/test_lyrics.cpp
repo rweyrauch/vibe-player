@@ -23,6 +23,7 @@ namespace
 std::vector<int64_t> Times(const Lyrics &l)
 {
     std::vector<int64_t> t;
+    t.reserve(l.lines.size());
     for (const auto &line : l.lines)
         t.push_back(line.time_ms);
     return t;
@@ -30,6 +31,7 @@ std::vector<int64_t> Times(const Lyrics &l)
 std::vector<std::string> Texts(const Lyrics &l)
 {
     std::vector<std::string> t;
+    t.reserve(l.lines.size());
     for (const auto &line : l.lines)
         t.push_back(line.text);
     return t;

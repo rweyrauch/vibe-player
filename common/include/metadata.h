@@ -22,8 +22,8 @@ struct TrackMetadata {
     std::optional<std::string> album;
     std::optional<std::string> genre;
     std::optional<int> year;
-    int64_t duration_ms;           // Duration in milliseconds
-    int64_t file_mtime;            // Last modification time in ns (for cache invalidation)
+    int64_t duration_ms = 0;       // Duration in milliseconds
+    int64_t file_mtime = 0;        // Last modification time in ns (for cache invalidation)
 
     // Convert to JSON
     nlohmann::json toJson() const;

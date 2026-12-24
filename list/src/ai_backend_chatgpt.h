@@ -25,8 +25,8 @@ enum class ChatGPTModel
 class ChatGPTBackend : public AIBackend
 {
 public:
-    explicit ChatGPTBackend(const std::string &api_key, ChatGPTModel model = ChatGPTModel::FAST);
-    explicit ChatGPTBackend(const std::string &api_key, const std::string &model_id);
+    explicit ChatGPTBackend(std::string api_key, ChatGPTModel model = ChatGPTModel::FAST);
+    explicit ChatGPTBackend(std::string api_key, std::string model_id);
 
     std::optional<std::vector<std::string>> generate(
         const std::string &user_prompt,

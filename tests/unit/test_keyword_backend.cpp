@@ -12,6 +12,8 @@
 
 #include <gtest/gtest.h>
 
+#include <utility>
+
 using Strings = std::vector<std::string>;
 
 namespace
@@ -23,8 +25,8 @@ TrackMetadata Make(const std::string &title, std::optional<std::string> artist, 
     t.filepath = "/lib/" + title + ".mp3";
     t.filename = title + ".mp3";
     t.title = title;
-    t.artist = artist;
-    t.genre = genre;
+    t.artist = std::move(artist);
+    t.genre = std::move(genre);
     t.year = year;
     t.duration_ms = 1000;
     t.file_mtime = 0;

@@ -7,7 +7,7 @@
  */
 
 // Include stb_vorbis before miniaudio to enable OGG support
-#include "extras/stb_vorbis.c"
+#include "extras/stb_vorbis.c" // NOLINT(bugprone-suspicious-include): a single-file library
 // stb_vorbis leaves these one-letter macros defined; they break later headers (spdlog)
 #undef L
 #undef C
@@ -32,7 +32,8 @@ void AudioPlayer::DataCallback(ma_device *pDevice, void *pOutput, const void *pI
         return;
     }
 
-    const size_t bufferBytes = frameCount * ma_get_bytes_per_frame(pDevice->playback.format, pDevice->playback.channels);
+    const size_t bufferBytes =
+        static_cast<size_t>(frameCount) * ma_get_bytes_per_frame(pDevice->playback.format, pDevice->playback.channels);
 
     // If paused, output silence
     if (pPlayer->paused_)
@@ -78,12 +79,6 @@ void AudioPlayer::DataCallback(ma_device *pDevice, void *pOutput, const void *pI
     (void)pInput; // Unused
 }
 
-AudioPlayer::AudioPlayer()
-{
-    memset(&decoder_, 0, sizeof(decoder_));
-    memset(&device_, 0, sizeof(device_));
-}
-
 AudioPlayer::~AudioPlayer()
 {
     cleanup();
@@ -109,7 +104,7 @@ bool AudioPlayer::loadFile(const std::string &filename)
     position_frames_ = 0;
 
     // Get duration
-    ma_uint64 lengthInFrames;
+    ma_uint64 lengthInFrames = 0;
     result = ma_decoder_get_length_in_pcm_frames(&decoder_, &lengthInFrames);
     if (result == MA_SUCCESS && sample_rate_ > 0)
     {
@@ -130,7 +125,7 @@ bool AudioPlayer::loadFile(const std::string &filename)
     deviceConfig.dataCallback = DataCallback;
     deviceConfig.pUserData = this;
 
-    result = ma_device_init(NULL, &deviceConfig, &device_);
+    result = ma_device_init(nullptr, &deviceConfig, &device_);
     if (result != MA_SUCCESS)
     {
         spdlog::error("Can't initialize audio device: {}", ma_result_description(result));
@@ -263,7 +258,7 @@ void AudioPlayer::seek(int64_t position)
     {
         targetFrame = std::min(targetFrame, length_frames_);
     }
-    ma_result result;
+    ma_result result = MA_ERROR;
     {
         std::lock_guard<std::mutex> lock(decoder_mutex_);
         result = ma_decoder_seek_to_pcm_frame(&decoder_, targetFrame);

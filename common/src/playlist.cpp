@@ -12,14 +12,15 @@
 #include <sstream>
 #include <iostream>
 #include <filesystem>
+#include <utility>
 
 Playlist::Playlist(const std::vector<TrackMetadata> &tracks)
     : tracks_(tracks), current_index_(0)
 {
 }
 
-Playlist::Playlist(const std::vector<std::string> &paths, const std::string &base_path)
-    : paths_(paths), base_path_(base_path), current_index_(0)
+Playlist::Playlist(const std::vector<std::string> &paths, std::string base_path)
+    : paths_(paths), base_path_(std::move(base_path)), current_index_(0)
 {
 }
 
@@ -43,16 +44,14 @@ std::string Playlist::resolvePath(const std::string &path) const
         }
     }
 
-    // Check if absolute path
+    // Return the canonical path of a file that exists. One that doesn't, or
+    // can't be looked up, is returned as it is (loading it fails later).
+    std::error_code ec;
     fs::path p(resolved);
     if (p.is_absolute())
     {
-        // Return canonical path if file exists, otherwise return as-is
-        if (fs::exists(p))
-        {
-            return fs::canonical(p).string();
-        }
-        return resolved;
+        const fs::path found = fs::canonical(p, ec);
+        return ec ? resolved : found.string();
     }
 
     // Relative path - resolve against base_path_
@@ -60,20 +59,16 @@ std::string Playlist::resolvePath(const std::string &path) const
     {
         fs::path base(base_path_);
         fs::path full = base / p;
-        if (fs::exists(full))
+        const fs::path found = fs::canonical(full, ec);
+        if (!ec)
         {
-            return fs::canonical(full).string();
+            return found.string();
         }
     }
 
     // Try current working directory as fallback
-    if (fs::exists(p))
-    {
-        return fs::canonical(p).string();
-    }
-
-    // Return as-is if file doesn't exist (will fail later)
-    return resolved;
+    const fs::path found = fs::canonical(p, ec);
+    return ec ? resolved : found.string();
 }
 
 std::optional<Playlist> Playlist::fromPaths(const std::vector<std::string> &paths, const std::string &base_path)

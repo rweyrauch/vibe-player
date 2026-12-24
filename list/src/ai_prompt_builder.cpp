@@ -81,8 +81,9 @@ std::vector<std::string> AIPromptBuilder::parsePlaylistIndices(const std::string
         else if (parsed.is_array())
             indices = parsed;
     }
-    catch (const std::exception &)
+    catch (const std::exception &e)
     {
+        spdlog::debug("The reply is not plain JSON: {}", e.what());
     }
 
     // Fallback: the first [ ... last ] span, for replies with text around the JSON
@@ -137,7 +138,7 @@ namespace
             bool numeric = !word.empty() &&
                            std::all_of(word.begin(), word.end(), [](unsigned char c)
                                        { return std::isdigit(c); });
-            if (word.size() >= 3 && !numeric && !stopwords.count(word) &&
+            if (word.size() >= 3 && !numeric && !stopwords.contains(word) &&
                 std::find(words.begin(), words.end(), word) == words.end())
             {
                 words.push_back(word);

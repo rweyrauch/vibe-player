@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cstring>
 #include <mutex>
+#include <utility>
 
 namespace
 {
@@ -63,7 +64,7 @@ void LlamaLogCallback(ggml_log_level level, const char *text, void * /*user_data
         g_llama_log_level = level;
     }
     g_llama_log_line += text ? text : "";
-    size_t newline;
+    size_t newline = 0;
     while ((newline = g_llama_log_line.find('\n')) != std::string::npos)
     {
         EmitLlamaLogLine(g_llama_log_level, g_llama_log_line.substr(0, newline));
@@ -72,8 +73,8 @@ void LlamaLogCallback(ggml_log_level level, const char *text, void * /*user_data
 }
 } // namespace
 
-LlamaCppBackend::LlamaCppBackend(const std::string &model_path)
-    : model_path_(model_path)
+LlamaCppBackend::LlamaCppBackend(std::string model_path)
+    : model_path_(std::move(model_path))
 {
 }
 
@@ -173,7 +174,7 @@ void LlamaCppBackend::cleanup()
     }
 }
 
-std::string LlamaCppBackend::generateText(const std::string &prompt, StreamCallback stream_callback)
+std::string LlamaCppBackend::generateText(const std::string &prompt, const StreamCallback &stream_callback)
 {
     spdlog::debug("Entering generateText()");
 
@@ -383,7 +384,7 @@ std::optional<std::vector<std::string>> LlamaCppBackend::generate(
     const std::string &user_prompt,
     const std::vector<TrackMetadata> &library_metadata,
     StreamCallback stream_callback,
-    bool verbose)
+    bool /*verbose*/)
 {
 
     if (library_metadata.empty())

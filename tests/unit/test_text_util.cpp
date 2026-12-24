@@ -77,6 +77,7 @@ TEST(SafeText, RemovesControlCharacters)
     EXPECT_EQ(SafeText("bell\x07"), "bell");
     EXPECT_EQ(SafeText("del\x7F"), "del");
     EXPECT_EQ(SafeText("csi\xC2\x9B" "2J"), "csi2J");          // 8-bit CSI (U+009B)
+    // NOLINTNEXTLINE(bugprone-string-literal-with-embedded-nul)
     EXPECT_EQ(SafeText("nul\0x"), "nul");                       // C string stops at NUL
     EXPECT_EQ(SafeText(std::string("a\0b", 3)), "ab");
 }

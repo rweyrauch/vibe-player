@@ -191,12 +191,14 @@ std::optional<TrackMetadata> TrackMetadata::fromJson(const nlohmann::json &j)
     }
 }
 
-std::optional<TrackMetadata> MetadataExtractor::extract(const std::string &filepath, bool verbose)
+std::optional<TrackMetadata> MetadataExtractor::extract(const std::string &filepath, bool /*verbose*/)
 {
     namespace fs = std::filesystem;
 
-    // Check if file exists
-    if (!fs::exists(filepath))
+    // Check if file exists. A path that can't be looked up (too long, or in a
+    // folder without permission) counts as missing.
+    std::error_code ec;
+    if (!fs::exists(filepath, ec))
     {
         return std::nullopt;
     }
@@ -407,7 +409,7 @@ std::vector<TrackMetadata> MetadataExtractor::extractFromDirectory(
 
 int64_t MetadataExtractor::getFileModificationTime(const std::string &filepath)
 {
-    struct stat st;
+    struct stat st{};
     if (stat(filepath.c_str(), &st) == 0)
     {
         return static_cast<int64_t>(st.st_mtim.tv_sec) * 1000000000 + st.st_mtim.tv_nsec;
