@@ -8,6 +8,8 @@ vibe-player (1.1.0) unstable; urgency=medium
   * Add page keys and mouse support to the playlist in tui-player, and seeking
     by clicking the progress bar.
   * Use the terminal's own colors in tui-player, and add themes with --theme.
+  * Read the usual options from ~/.config/vibe-player/settings.conf in both
+    players, and add --volume.
   * Resume where either player last quit, with --resume.
   * Play tracks one after another without a gap in vibe-player and tui-player.
   * Log only warnings and errors unless --verbose is given.

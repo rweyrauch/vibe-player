@@ -49,6 +49,9 @@ The keyboard controls still work, because keys are read from the terminal.
 .BR \-r ", " \-\-repeat
 Start the playlist again when it ends.
 .TP
+.BI \-\-volume " percent"
+The volume to start with, from 0 to 100. The default is 25.
+.TP
 .B \-\-resume
 Continue where either player last quit: the same playlist, track, position,
 shuffled order and repeat.
@@ -107,6 +110,28 @@ Print the list of keys.
 .BR q " or " Ctrl+C
 Quit.
 .SH FILES
+.TP
+.I ~/.config/vibe-player/settings.conf
+Your usual options, for both players.
+Each line has a setting, such as
+.BR "volume = 40" ,
+and
+.B #
+starts a comment.
+The settings are
+.BR volume ,
+.B repeat
+(off, all or one),
+.B lyrics
+(on or off),
+.BR lyrics\-layout ,
+.B blitter
+and
+.BR theme .
+This player uses only the first two, and does not repeat one track.
+Options on the command line override them;
+.B \-\-repeat=false
+turns repeating off.
 .TP
 .I ~/.local/state/vibe-player/session
 What was playing when a player last quit.

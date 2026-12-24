@@ -7,6 +7,7 @@ add_library(vibe-player-common STATIC
     src/playlist.cpp
     src/playback.cpp
     src/session.cpp
+    src/settings.cpp
     src/text_util.cpp
 )
 

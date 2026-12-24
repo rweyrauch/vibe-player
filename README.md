@@ -228,6 +228,7 @@ Options:
 | `--stdin` | Read the playlist from stdin | Both |
 | `--file <path>` | Play a single audio file | Both |
 | `--repeat` | Restart the playlist when it ends | Both |
+| `--volume <percent>` | Volume to start with, 0 to 100 (default: 25) | Both |
 | `--resume` | Continue where either player last quit (see [Resuming](#resuming)) | Both |
 | `--verbose` | Log everything, not only warnings and errors | Both |
 | `--version` | Print the version | Both |
@@ -236,6 +237,24 @@ Options:
 | `--lyrics-layout beside\|over` | Put the lyrics beside the album art (the default, when there is room) or over it | tui-player |
 | `--blitter <type>` | How to draw the album art: `default`, `ascii`, `half`, `quad`, `sextant`, `braille` or `pixel` (needs a terminal with Sixel or Kitty graphics). The default is `pixel` in terminals with Kitty graphics, such as kitty, and `half` in others | tui-player |
 | `--theme <theme>` | Colors: `terminal` (the default) uses the terminal's own, or a [built-in theme](#themes) | tui-player |
+
+### Settings file
+
+Put the options you usually want in `~/.config/vibe-player/settings.conf`. Both players read it, and options on the command line override it:
+
+```ini
+# Both players
+volume = 40            # 0 to 100
+repeat = all           # off, all or one (one: tui-player only)
+
+# tui-player
+theme = nord           # see Themes below
+lyrics = on            # on or off
+lyrics-layout = over   # beside or over
+blitter = half         # see --blitter above
+```
+
+Leave out what you don't want to change. To turn a setting off for one run, use `--repeat=false` or `--lyrics=false`. When you resume a playlist, it goes on with the repeat mode it had. If the file has a mistake, the players say where and don't start.
 
 ### Themes
 

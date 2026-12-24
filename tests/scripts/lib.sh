@@ -132,6 +132,12 @@ expect_true() {
     fi
 }
 
+# The players' settings file, with these lines: settings LINE...
+settings() {
+    mkdir -p "$HOME/.config/vibe-player"
+    printf '%s\n' "$@" >"$HOME/.config/vibe-player/settings.conf"
+}
+
 # Silent tagged WAV files: wav PATH DURATION_MS [TAG=VALUE ...]
 wav() {
     mkdir -p "$(dirname "$1")"

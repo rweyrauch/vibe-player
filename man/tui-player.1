@@ -73,6 +73,9 @@ The
 .B r
 key changes this while playing.
 .TP
+.BI \-\-volume " percent"
+The volume to start with, from 0 to 100. The default is 25.
+.TP
 .B \-\-resume
 Continue where either player last quit: the same playlist, track, position,
 shuffled order and repeat.
@@ -209,6 +212,30 @@ Close the log, the help or the song info, then the playlist or the lyrics.
 .B q
 Quit.
 .SH FILES
+.TP
+.I ~/.config/vibe-player/settings.conf
+Your usual options, for both players.
+Each line has a setting, such as
+.BR "volume = 40" ,
+and
+.B #
+starts a comment.
+The settings are
+.BR volume ,
+.B repeat
+(off, all or one),
+.B lyrics
+(on or off),
+.BR lyrics\-layout ,
+.B blitter
+and
+.BR theme .
+The last four are only for this player.
+Options on the command line override them;
+.B \-\-repeat=false
+and
+.B \-\-lyrics=false
+turn those off.
 .TP
 .I ~/.local/state/vibe-player/session
 What was playing when a player last quit.

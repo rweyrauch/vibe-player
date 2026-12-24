@@ -31,6 +31,9 @@ match the version in `CMakeLists.txt`.
   the progress bar to go there. To select text, hold Shift in most terminals.
 - `--theme` in tui-player picks one of the built-in themes: `dark`, `light`,
   `nord`, `gruvbox` or `solarized-light`.
+- A settings file for both players, `~/.config/vibe-player/settings.conf`, for
+  the options you usually want. Options on the command line override it.
+- `--volume` in both players sets the volume to start with.
 - Both players remember the playlist, track and position on quitting. `--resume`
   continues there, and without a playlist they ask whether to.
 - Gapless playback in vibe-player and tui-player, for live and continuous

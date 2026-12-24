@@ -19,7 +19,7 @@ make_tracks() {
 test_help_lists_every_option() {
     run "$TUI_PLAYER" --help
     expect_rc 0
-    for option in --file --stdin --repeat --resume --lyrics --lyrics-layout --blitter --theme --verbose --version --help; do
+    for option in --file --stdin --repeat --volume --resume --lyrics --lyrics-layout --blitter --theme --verbose --version --help; do
         expect_out_has "$option"
     done
     expect_out_lacks "--no-interactive"
@@ -354,6 +354,36 @@ test_themes() {
     on_terminal x --file m/long.wav
     expect_color fg 7FC8A0
     ! drew_color bg 101014 || fail "painted a background without a theme"
+}
+
+test_settings_file() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    wav m/long.wav 30000 TITLE=Long
+    echo m/long.wav >list.txt
+    settings "volume = 40" "repeat = one" "lyrics = yes" "theme = nord"
+    KEEP_ESCAPES=1 on_terminal x list.txt
+    expect_rc 0
+    expect_color bg 2E3440
+    on_terminal x list.txt
+    grep -aqE "Volume: +40%.*Repeat one" <<<"$OUT" || fail "volume or repeat is not from the settings"
+    grep -aq "No lyrics found" <<<"$OUT" || fail "the lyrics are not shown"
+    # The command line goes first
+    KEEP_ESCAPES=1 on_terminal x --theme gruvbox list.txt
+    expect_color bg 282828
+    on_terminal x --volume 70 --repeat --lyrics=false list.txt
+    grep -aqE "Volume: +70%.*Repeat all" <<<"$OUT" || fail "the options did not override the settings"
+    ! grep -aq "No lyrics found" <<<"$OUT" || fail "the lyrics are shown with --lyrics=false"
+}
+
+test_reports_mistakes_in_settings() {
+    make_tracks
+    local file="$HOME/.config/vibe-player/settings.conf" setting
+    for setting in "theme = plaid" "blitter = crayon" "lyrics = maybe" "lyrics-layout = sideways"; do
+        settings "$setting"
+        run "$TUI_PLAYER" list.txt
+        expect_rc 1
+        expect_err_has "Error: ${setting%% *} in $file must be"
+    done
 }
 
 test_rejects_extra_arguments() {
