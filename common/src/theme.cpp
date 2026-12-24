@@ -1,6 +1,6 @@
 /*
  * vibe-player
- * tui_player/src/theme.cpp
+ * common/src/theme.cpp
  *
  * Copyright (c) 2026 Rick Weyrauch
  * SPDX-License-Identifier: MIT
@@ -161,6 +161,16 @@ const std::vector<std::string> &BuiltInThemes()
         return result;
     }();
     return names;
+}
+
+std::string ThemeChoices()
+{
+    std::string choices = kTerminalTheme;
+    for (const std::string &name : BuiltInThemes())
+    {
+        choices += (name == BuiltInThemes().back() ? " or " : ", ") + name;
+    }
+    return choices;
 }
 
 std::optional<Theme> BuiltInTheme(const std::string &name)

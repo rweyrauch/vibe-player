@@ -38,6 +38,7 @@ public:
 
     std::string name() const override { return "ChatGPT API (" + model_ + ")"; }
     bool validate(std::string &error_message) const override;
+    bool costsMoney() const override { return true; }
 
     // Helper to convert model enum to model ID string
     static std::string getModelId(ChatGPTModel model);

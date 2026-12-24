@@ -102,6 +102,7 @@ std::optional<std::vector<std::string>> ChatGPTBackend::generate(
 {
     UsageMeter meter(model_);
     auto playlist = runToolLoop(user_prompt, library_metadata, like, meter);
+    spending_.add(meter);
     meter.report(reporter_); // Also after an error: the requests before it still cost something
     return playlist;
 }

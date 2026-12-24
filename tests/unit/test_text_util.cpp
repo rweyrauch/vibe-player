@@ -169,3 +169,15 @@ TEST(PadToColumns, PadsByColumns)
     EXPECT_EQ(PadToColumns("abcdefgh", 6), "abc...");
     EXPECT_EQ(DisplayWidth(PadToColumns("a" + kKanji + kKanji + kKanji, 6)), 6u);
 }
+
+TEST(WrapText, BreaksBetweenWords)
+{
+    using Lines = std::vector<std::string>;
+    EXPECT_EQ(WrapText("one two three", 7), (Lines{"one two", "three"}));
+    EXPECT_EQ(WrapText("one\n\ntwo", 7), (Lines{"one", "", "two"}));
+    EXPECT_EQ(WrapText("a abcdefgh b", 3), (Lines{"a", "abc", "def", "gh", "b"}));
+    EXPECT_EQ(WrapText("\u7d42\u7d42\u7d42", 5), (Lines{"\u7d42\u7d42", "\u7d42"}));
+    EXPECT_TRUE(WrapText("text", 0).empty());
+    EXPECT_TRUE(WrapText("\u7d42", 1).empty());
+    EXPECT_TRUE(WrapText("", 5).empty());
+}

@@ -3,7 +3,8 @@
  * common/include/settings.h
  *
  * The settings file, which has the user's usual options for vibe-player and
- * tui-player. Options on the command line go before it.
+ * tui-player. Options on the command line go before it. The chat of vibe-playlist
+ * only uses the theme.
  *
  * Copyright (c) 2026 Rick Weyrauch
  * SPDX-License-Identifier: MIT

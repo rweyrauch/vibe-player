@@ -14,6 +14,8 @@ add_library(vibe-playlist-core STATIC
     src/reporter.cpp
     src/playlist_maker.cpp
     src/api_usage.cpp
+    src/chat_session.cpp
+    src/line_editor.cpp
 )
 
 target_include_directories(vibe-playlist-core PUBLIC src)
@@ -35,10 +37,12 @@ target_link_libraries(vibe-playlist-core PUBLIC
 # Playlist generator executable
 add_executable(vibe-playlist
     src/main.cpp
+    src/chat_screen.cpp
 )
 
 target_link_libraries(vibe-playlist
     vibe-playlist-core
+    vibe-player-terminal
     cxxopts::cxxopts
 )
 

@@ -50,6 +50,9 @@ public:
     // One line for the user; empty if no request was answered
     std::string summary() const;
 
+    bool used() const { return total_.allInput() + total_.output > 0; }
+    std::optional<double> cost() const { return cost_; }
+
     // Reports the summary, if there is one
     void report(const Reporter &reporter) const;
 
@@ -58,6 +61,22 @@ private:
     int requests_ = 0;
     TokenUsage total_;
     std::optional<double> cost_ = 0.0; // nothing if the prices aren't known
+};
+
+// What several playlists cost together
+class Spending
+{
+public:
+    void add(const UsageMeter &meter);
+
+    // For the user, such as "about $0.0123", "more than $0.0123" if the prices of
+    // some requests aren't known, or "unknown"
+    std::string describe() const;
+
+private:
+    double dollars_ = 0.0;
+    bool some_known_ = false;
+    bool some_unknown_ = false;
 };
 
 #endif // API_USAGE_H

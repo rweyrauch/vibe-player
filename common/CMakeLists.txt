@@ -7,10 +7,12 @@ add_library(vibe-player-common STATIC
     src/metadata_cache.cpp
     src/playlist.cpp
     src/playback.cpp
+    src/playlist_view.cpp
     src/sample_tap.cpp
     src/session.cpp
     src/settings.cpp
     src/text_util.cpp
+    src/theme.cpp
 )
 
 target_include_directories(vibe-player-common PUBLIC include)
@@ -23,4 +25,16 @@ target_link_libraries(vibe-player-common
     spdlog::spdlog
     tag
     unistring # to search without regard to case and accents; notcurses needs it too
+)
+
+# Shared by the full-screen programs. The core of notcurses is enough for it: only
+# showing images takes the rest, and FFmpeg.
+add_library(vibe-player-terminal STATIC
+    src/terminal_ui.cpp
+)
+
+target_include_directories(vibe-player-terminal PUBLIC include)
+
+target_link_libraries(vibe-player-terminal PUBLIC
+    notcurses-core-static
 )

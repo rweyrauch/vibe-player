@@ -176,7 +176,7 @@ void UsageMeter::add(const TokenUsage &usage)
 
 std::string UsageMeter::summary() const
 {
-    if (total_.allInput() + total_.output == 0)
+    if (!used())
     {
         return "";
     }
@@ -206,4 +206,25 @@ void UsageMeter::report(const Reporter &reporter) const
         spdlog::info("{}", text);
         reporter.info(text);
     }
+}
+
+void Spending::add(const UsageMeter &meter)
+{
+    if (!meter.used())
+    {
+        return;
+    }
+    const std::optional<double> cost = meter.cost();
+    dollars_ += cost.value_or(0.0);
+    (cost ? some_known_ : some_unknown_) = true;
+}
+
+std::string Spending::describe() const
+{
+    if (!some_known_)
+    {
+        return some_unknown_ ? "unknown" : "nothing";
+    }
+    return some_unknown_ ? "more than " + Dollars(dollars_) :
+           dollars_ < 0.0001 ? Dollars(dollars_) : "about " + Dollars(dollars_);
 }

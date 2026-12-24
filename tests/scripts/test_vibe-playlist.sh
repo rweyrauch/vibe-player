@@ -24,7 +24,7 @@ make_library() {
 test_help_lists_every_option() {
     run "$VIBE_PLAYLIST" --help
     expect_rc 0
-    for option in --directory --file --library --prompt --like --refine --ai-backend --claude-model --chatgpt-model \
+    for option in --directory --file --library --prompt --like --refine --tui --theme --ai-backend --claude-model --chatgpt-model \
         --ai-model --ai-context-size --ai-threads --genre --artist --year --tracks --duration --max-per-artist --spread-artists --force-scan --verbose --version --shuffle --save --help; do
         expect_out_has "$option"
     done
@@ -221,6 +221,74 @@ test_refine_errors() {
     expect_rc 1
     expect_out_eq ""
     expect_err_has "The keyword backend can't change a playlist"
+}
+
+# Types keys into the chat on a terminal and leaves what it drew in OUT
+chat() {
+    local keys="$1"
+    shift
+    # As for tui-player, see there
+    ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}use_sigaltstack=0" READY_TEXT=vibe-playlist \
+        run --timeout 25 python3 "$SCRIPTS_DIR/run_on_terminal.py" 100 30 "$keys" -- \
+        "$VIBE_PLAYLIST" --tui --library lib --ai-backend keyword "$@"
+}
+
+test_tui_errors() {
+    make_library
+    run "$VIBE_PLAYLIST" --tui
+    expect_rc 1
+    expect_err_has "--library required with --tui"
+    run "$VIBE_PLAYLIST" --tui --library lib --ai-backend keyword
+    expect_rc 1
+    expect_err_has "--tui needs a terminal"
+    run "$VIBE_PLAYLIST" --tui --library lib --like lib/jazz/so_what.wav
+    expect_rc 1
+    expect_err_has "--tui can't be used with"
+    run "$VIBE_PLAYLIST" --tui --library lib --theme plaid
+    expect_rc 1
+    expect_err_has "--theme must be terminal, dark, light, nord, gruvbox or solarized-light"
+    run "$VIBE_PLAYLIST" --library lib --prompt jazz --theme nord
+    expect_rc 1
+    expect_err_has "--theme only works with --tui"
+    settings "theme = plaid"
+    run "$VIBE_PLAYLIST" --tui --library lib
+    expect_rc 1
+    expect_err_has "settings.conf must be terminal"
+}
+
+test_tui_makes_and_saves_a_playlist() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    make_library
+    # The second message replaces the playlist, and is saved to the file from --save
+    chat 'lou reed<pause>\r<pause>/save<pause>\r<pause>/quit<pause>\r' --prompt jazz --save out.txt
+    expect_rc 0
+    expect_out_has "So What"
+    expect_out_lacks "Estimated cost"
+    expect_true "the playlist is wrong: $(cat out.txt)" \
+        test "$(cat out.txt)" = "$PWD/lib/rock/romeo.wav
+$PWD/lib/rock/wild_side.wav"
+}
+
+test_tui_does_not_send_pasted_line_breaks() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    make_library
+    chat 'lou\rreed\r'
+    expect_rc 0
+    expect_out_lacks "Made a playlist"
+    RESIZE_ROWS=28 chat 'lou\rreed\r'
+    expect_out_has "lou reed"
+}
+
+test_tui_ends_on_signals() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    make_library
+    END_SIGNAL=TERM chat 'x' --prompt jazz
+    expect_rc 0
+    # Ctrl-C asks first, as the playlist isn't saved
+    END_SIGNAL=INT chat 'x' --prompt jazz
+    expect_rc 4
+    END_SIGNAL=INT chat 'x'
+    expect_rc 0
 }
 
 test_filters_pick_tracks_without_ai() {

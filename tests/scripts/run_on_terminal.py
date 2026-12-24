@@ -9,7 +9,8 @@
 #
 # KEYS may contain Python escapes such as \x1b. They are sent all at once, 1.5
 # seconds after the start. The program is then left running for 1.5 seconds,
-# unless it exits. Prints its output without escape sequences, and exits with 3
+# unless it exits. Where KEYS has <pause>, it waits half a second before going on.
+# Prints its output without escape sequences, and exits with 3
 # if the program never drew anything.
 #
 # With KITTY_GRAPHICS=1 in the environment, the terminal says it is kitty, which
@@ -19,7 +20,8 @@
 # gets 3 seconds to exit, or else this exits with 4.
 #
 # TERMINAL_COLORS="TEXT BACKGROUND COLOR0 COLOR1..." has the terminal report these
-# colors, each as RRGGBB. With KEEP_ESCAPES=1, the output is printed as it is.
+# colors, each as RRGGBB. READY_TEXT is what the program draws once it has started,
+# "Volume" unless given. With KEEP_ESCAPES=1, the output is printed as it is.
 #
 # Copyright (c) 2026 Rick Weyrauch
 # SPDX-License-Identifier: MIT
@@ -37,12 +39,14 @@ import time
 
 START_DELAY = 1.5
 KEY_DELAY = 1.5
+PAUSE = 0.5
 
 
 def main():
     columns, rows, keys = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
     command = sys.argv[5:]
-    keys = keys.encode().decode("unicode_escape").encode("latin-1")
+    keys = [part.encode().decode("unicode_escape").encode("latin-1") for part in keys.split("<pause>")]
+    ready_text = os.environ.get("READY_TEXT", "Volume").encode()
 
     # "I am a VT220 with the kitty keyboard protocol switched on"
     answers = b"\x1b[?27u\x1b[?62;22c"
@@ -67,6 +71,7 @@ def main():
     started = None
     begin = time.monotonic()
     typed = None
+    pause_until = None
     resize_rows = int(os.environ.get("RESIZE_ROWS", 0))
     while True:
         now = time.monotonic()
@@ -88,11 +93,14 @@ def main():
             output += data
             if b"\x1b[c" in data:
                 os.write(terminal, answers)
-            if started is None and b"Volume" in output:
+            if started is None and ready_text in output:
                 started = time.monotonic()
         if typed is None and started is not None and time.monotonic() - started > START_DELAY:
-            os.write(terminal, keys)
-            typed = time.monotonic()
+            if pause_until is None or time.monotonic() >= pause_until:
+                os.write(terminal, keys.pop(0))
+                pause_until = time.monotonic() + PAUSE
+                if not keys:
+                    typed = time.monotonic()
 
     end_signal = os.environ.get("END_SIGNAL")
     exited = False

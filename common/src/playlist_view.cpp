@@ -1,6 +1,6 @@
 /*
  * vibe-player
- * tui_player/src/playlist_view.cpp
+ * common/src/playlist_view.cpp
  *
  * Copyright (c) 2026 Rick Weyrauch
  * SPDX-License-Identifier: MIT

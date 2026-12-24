@@ -11,12 +11,18 @@
 #include "playlist.h"
 #include "text_util.h"
 #include "ai_backend.h"
+#include "chat_screen.h"
+#include "chat_session.h"
 #include "playlist_length.h"
 #include "playlist_maker.h"
 #include "reporter.h"
+#include "settings.h"
 #include "tag_filter.h"
+#include "theme.h"
 #include "variety.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -27,6 +33,7 @@
 #include <vector>
 
 #include <cxxopts.hpp>
+#include <unistd.h>
 #include <spdlog/spdlog.h>
 #include <spdlog/sinks/basic_file_sink.h>
 
@@ -92,6 +99,48 @@ static std::optional<TagFilter> ReadFilter(const cxxopts::ParseResult &result)
     return filter;
 }
 
+// Reads --theme or the theme in the settings file: a built-in theme, or nothing inside for
+// the terminal's colors. Prints an error and returns nothing if there is no such theme.
+static std::optional<std::optional<Theme>> ReadTheme(const cxxopts::ParseResult &result)
+{
+    std::string problem;
+    const std::optional<Settings> settings = Settings::load(problem);
+    if (!settings)
+    {
+        std::cerr << "Error: " << problem << std::endl;
+        return std::nullopt;
+    }
+    const std::optional<std::string> given =
+        result.contains("theme") ? std::optional(result["theme"].as<std::string>()) : std::nullopt;
+    const OptionValue option = settings->choose("theme", given, kTerminalTheme);
+    std::string name = option.value;
+    std::ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const std::optional<Theme> theme = BuiltInTheme(name);
+    if (!theme && name != kTerminalTheme)
+    {
+        std::cerr << "Error: " << option.source << " must be " << ThemeChoices() << std::endl;
+        return std::nullopt;
+    }
+    return std::optional(theme);
+}
+
+static int RunChat(std::unique_ptr<AIBackend> backend, std::vector<TrackMetadata> library, ChatOptions options,
+                   const std::string &first_message, const std::optional<Theme> &theme)
+{
+    ChatSession session(std::move(backend), std::move(library), std::move(options));
+    session.submit(first_message);
+    if (!RunChatScreen(session, theme))
+    {
+        std::cerr << "Error: This terminal can't show the chat" << std::endl;
+        return EXIT_FAILURE;
+    }
+    if (const std::string cost = session.cost(); !cost.empty())
+    {
+        std::cerr << "Estimated cost of this chat: " << cost << std::endl;
+    }
+    return EXIT_SUCCESS;
+}
+
 static int Run(int argc, char *argv[])
 {
     // Parse command line arguments using cxxopts
@@ -107,6 +156,8 @@ static int Run(int argc, char *argv[])
         ("p,prompt", "Generate AI playlist from description", cxxopts::value<std::string>())
         ("like", "Generate AI playlist of songs like this audio file", cxxopts::value<std::string>())
         ("refine", "Change this playlist file with AI, as --prompt says", cxxopts::value<std::string>())
+        ("tui", "Make and change a playlist in a full-screen chat")
+        ("theme", "Colors of the chat: " + ThemeChoices(), cxxopts::value<std::string>())
         ("ai-backend", "AI backend: 'claude', 'chatgpt', 'llamacpp' or 'keyword'", cxxopts::value<std::string>()->default_value("claude"))
         ("claude-model", "Claude model preset: 'fast' (Haiku), 'balanced' (Sonnet), 'best' (Opus) or full model ID", cxxopts::value<std::string>()->default_value("fast"))
         ("chatgpt-model", "ChatGPT model preset: 'fast' (GPT-6.1 Terra), 'balanced' (GPT-6.2 Sol), 'best' (GPT-6.3 Astra) or full model ID", cxxopts::value<std::string>()->default_value("fast"))
@@ -176,6 +227,29 @@ static int Run(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
+    const bool use_chat = result.contains("tui");
+    std::optional<Theme> theme;
+    if (use_chat)
+    {
+        if (result.contains("file") || result.contains("input") || result.contains("directory") ||
+            result.contains("like"))
+        {
+            std::cerr << "Error: --tui can't be used with --directory, --file or --like" << std::endl;
+            return EXIT_FAILURE;
+        }
+        const auto chosen = ReadTheme(result);
+        if (!chosen)
+        {
+            return EXIT_FAILURE;
+        }
+        theme = *chosen;
+    }
+    else if (result.contains("theme"))
+    {
+        std::cerr << "Error: --theme only works with --tui" << std::endl;
+        return EXIT_FAILURE;
+    }
+
     if (result.contains("refine"))
     {
         if (result.contains("file") || result.contains("input") || result.contains("directory") ||
@@ -184,7 +258,7 @@ static int Run(int argc, char *argv[])
             std::cerr << "Error: --refine can't be used with --directory, --file or --like" << std::endl;
             return EXIT_FAILURE;
         }
-        if (!result.contains("prompt"))
+        if (!result.contains("prompt") && !use_chat)
         {
             std::cerr << "Error: --refine needs --prompt to say what to change" << std::endl;
             return EXIT_FAILURE;
@@ -270,12 +344,18 @@ static int Run(int argc, char *argv[])
     std::unique_ptr<AIBackend> backend;
 
     // AI Playlist mode
-    if (result.contains("prompt") || result.contains("like"))
+    if (result.contains("prompt") || result.contains("like") || use_chat)
     {
         if (!result.contains("library"))
         {
-            std::cerr << "Error: --library required with " << (result.contains("like") ? "--like" : "--prompt") << std::endl;
+            std::cerr << "Error: --library required with " << (use_chat ? "--tui" : result.contains("like") ? "--like" : "--prompt") << std::endl;
             std::cerr << options.help() << std::endl;
+            return EXIT_FAILURE;
+        }
+
+        if (use_chat && (isatty(STDIN_FILENO) == 0 || isatty(STDOUT_FILENO) == 0))
+        {
+            std::cerr << "Error: --tui needs a terminal, and can't read or write a pipe" << std::endl;
             return EXIT_FAILURE;
         }
 
@@ -308,6 +388,10 @@ static int Run(int argc, char *argv[])
             }
         }
 
+        if (use_chat)
+        {
+            std::cerr << "Reading the library..." << std::endl;
+        }
         library = LoadLibrary(result["library"].as<std::string>(), force_scan, verbose);
         if (library.empty())
         {
@@ -342,6 +426,16 @@ static int Run(int argc, char *argv[])
         if (!backend)
         {
             return EXIT_FAILURE;
+        }
+
+        if (use_chat)
+        {
+            ChatOptions chat;
+            const std::string first_message = std::exchange(request.prompt, "");
+            chat.playlist = std::exchange(request.refine, {});
+            chat.rules = std::move(request);
+            chat.file = save_to_file ? result["save"].as<std::string>() : "";
+            return RunChat(std::move(backend), std::move(library), std::move(chat), first_message, theme);
         }
     }
     else if (result.contains("directory"))
