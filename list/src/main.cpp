@@ -15,6 +15,7 @@
 #include "ai_backend_llamacpp.h"
 #include "ai_backend_chatgpt.h"
 #include "ai_backend_keyword.h"
+#include "playlist_length.h"
 
 #include <algorithm>
 #include <charconv>
@@ -134,6 +135,8 @@ static int Run(int argc, char *argv[])
         ("ai-model", "Path to GGUF model file (required for llamacpp backend)", cxxopts::value<std::string>())
         ("ai-context-size", "Context size for llama.cpp", cxxopts::value<int>()->default_value("4096"))
         ("ai-threads", "Number of threads for llama.cpp", cxxopts::value<int>()->default_value("4"))
+        ("tracks", "Number of tracks in the playlist", cxxopts::value<std::string>())
+        ("duration", "Approximate playing time: minutes, or for example 1h30m", cxxopts::value<std::string>())
         ("force-scan", "Force rescan library metadata (ignore cache)")
         ("verbose", "Display AI prompts and debug information")
         ("s,shuffle", "Shuffle playlist")
@@ -190,6 +193,43 @@ static int Run(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
+    PlaylistLength length;
+    const bool has_length = result.contains("tracks") || result.contains("duration");
+    if (has_length)
+    {
+        if (result.contains("tracks") && result.contains("duration"))
+        {
+            std::cerr << "Error: Give either --tracks or --duration, not both" << std::endl;
+            return EXIT_FAILURE;
+        }
+        if (result.contains("file") || result.contains("input"))
+        {
+            std::cerr << "Error: --tracks and --duration can't be used with a single file" << std::endl;
+            return EXIT_FAILURE;
+        }
+        if (result.contains("tracks"))
+        {
+            const auto tracks = ParseTrackCount(result["tracks"].as<std::string>());
+            if (!tracks)
+            {
+                std::cerr << "Error: --tracks must be a number from 1 to 10000" << std::endl;
+                return EXIT_FAILURE;
+            }
+            length.tracks = *tracks;
+        }
+        else
+        {
+            const auto duration = ParsePlayingTime(result["duration"].as<std::string>());
+            if (!duration)
+            {
+                std::cerr << "Error: --duration must be a number of minutes, or a time such as 2h or 1h30m"
+                             " (at most 1000h)" << std::endl;
+                return EXIT_FAILURE;
+            }
+            length.duration_ms = *duration;
+        }
+    }
+
     const bool shuffle = result.contains("shuffle");
     const bool force_scan = result.contains("force-scan");
     const bool verbose = result.contains("verbose");
@@ -199,6 +239,7 @@ static int Run(int argc, char *argv[])
     InitializeLogger(verbose);
 
     std::vector<TrackMetadata> playlist_tracks;
+    bool cut_after_shuffling = false;
 
     // AI Playlist mode
     if (result.contains("prompt") || result.contains("like"))
@@ -363,6 +404,11 @@ static int Run(int argc, char *argv[])
             return EXIT_FAILURE;
         }
 
+        if (has_length)
+        {
+            backend->setTrackCount(TracksToAskFor(length, library_metadata));
+        }
+
         // Generate playlist
         auto track_indices = backend->generate(prompt_text, library_metadata, stream_cb, verbose, like ? &*like : nullptr);
 
@@ -401,6 +447,19 @@ static int Run(int argc, char *argv[])
             playlist_tracks.insert(playlist_tracks.begin(), *like);
         }
 
+        if (has_length)
+        {
+            playlist_tracks = CutToLength(playlist_tracks, length, like ? 1 : 0);
+            const size_t kept = playlist_tracks.size();
+            playlist_tracks = FillToLength(std::move(playlist_tracks), length, library_metadata);
+            if (playlist_tracks.size() > kept)
+            {
+                const size_t added = playlist_tracks.size() - kept;
+                std::cerr << "Added " << added << (added == 1 ? " similar track" : " similar tracks")
+                          << " to reach the length" << std::endl;
+            }
+        }
+
         spdlog::info("Generated AI playlist with {} tracks", playlist_tracks.size());
     }
     else if (result.contains("directory"))
@@ -420,6 +479,7 @@ static int Run(int argc, char *argv[])
         }
 
         spdlog::info("Found {} audio file(s) in directory", playlist_tracks.size());
+        cut_after_shuffling = has_length; // so that each run picks other tracks
     }
     else if (result.contains("file") || result.contains("input"))
     {
@@ -455,6 +515,25 @@ static int Run(int argc, char *argv[])
         // The song given with --like stays first
         std::shuffle(playlist_tracks.begin() + (result.contains("like") ? 1 : 0), playlist_tracks.end(), g);
         spdlog::info("Playlist shuffled");
+    }
+
+    if (has_length)
+    {
+        if (cut_after_shuffling)
+        {
+            playlist_tracks = CutToLength(playlist_tracks, length);
+        }
+        if (playlist_tracks.empty())
+        {
+            std::cerr << "Error: No tracks fit in " << DescribePlayingTime(length.duration_ms) << std::endl;
+            return EXIT_FAILURE;
+        }
+        if (IsTooShort(playlist_tracks, length))
+        {
+            std::cerr << "Warning: Not enough tracks to reach the length" << std::endl;
+        }
+        std::cerr << "Playlist: " << playlist_tracks.size() << (playlist_tracks.size() == 1 ? " track, " : " tracks, ")
+                  << DescribePlayingTime(PlayingTime(playlist_tracks)) << std::endl;
     }
 
     // Create playlist object

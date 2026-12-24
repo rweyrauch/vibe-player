@@ -15,11 +15,16 @@
 
 #include <cstddef>
 #include <functional>
+#include <string>
 #include <vector>
 
 // How alike two tracks are, from their genre, artist and year. 0 unless they
 // share an artist or (part of) a genre: the same year alone says little.
 double Similarity(const TrackMetadata &a, const TrackMetadata &b);
+
+// Artist and title, for telling whether two tracks are the same song; empty if
+// either is missing
+std::string SongName(const TrackMetadata &track);
 
 // Whether a track has a tag that Similarity can go by
 bool HasTagsToCompare(const TrackMetadata &track);

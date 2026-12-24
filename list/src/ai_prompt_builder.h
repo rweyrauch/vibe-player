@@ -21,6 +21,7 @@ struct PromptConfig
     bool include_album = true;
     bool include_genre = true;
     bool include_year = true;
+    size_t track_count = 0; // How many to ask for; 0 leaves it to the model
 };
 
 class AIPromptBuilder
@@ -33,9 +34,9 @@ public:
     static std::string toolSearchInstructions();
 
     // First user message: the library size and the user's request, the track to
-    // find more like, or both.
+    // find more like, or both. With a track_count, asks for that many tracks.
     static std::string toolSearchUserMessage(const std::string &user_request, size_t library_size,
-                                             const TrackMetadata *like = nullptr);
+                                             const TrackMetadata *like = nullptr, size_t track_count = 0);
 
     // JSON Schema for the final answer: {"tracks": [library indices in play order]}
     static nlohmann::json playlistSchema();

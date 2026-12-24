@@ -62,7 +62,10 @@ private:
     // Check if a year keyword matches
     bool matchesYear(const std::string &keyword, const std::string &year) const;
 
-    size_t max_results_ = 50; // Maximum number of tracks to return
+    // The maximum number of tracks to return
+    size_t maxResults() const { return track_count_ > 0 ? track_count_ : max_results_; }
+
+    size_t max_results_ = 50; // unless setTrackCount() says otherwise
     double min_score_ = 0.0;  // Minimum score threshold
 };
 

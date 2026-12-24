@@ -15,6 +15,9 @@ match the version in `CMakeLists.txt`.
 
 - `e` in tui-player shows a live spectrum of the music below the album art.
   `--spectrum`, or `spectrum = on` in the settings file, shows it from the start.
+- `--tracks` and `--duration` in vibe-playlist set the length of the playlist,
+  with every backend. vibe-playlist cuts it to that length, or adds similar
+  tracks if there are too few.
 
 ## [1.1.0] - 2026-12-23
 

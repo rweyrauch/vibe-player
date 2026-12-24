@@ -67,15 +67,14 @@ namespace
         }
         return words;
     }
-
-    // Artist and title; empty if either is missing
-    std::string SongName(const TrackMetadata &track)
-    {
-        const std::string artist = Normalize(track.artist);
-        const std::string title = Normalize(track.title);
-        return artist.empty() || title.empty() ? "" : artist + "\n" + title;
-    }
 } // namespace
+
+std::string SongName(const TrackMetadata &track)
+{
+    const std::string artist = Normalize(track.artist);
+    const std::string title = Normalize(track.title);
+    return artist.empty() || title.empty() ? "" : artist + "\n" + title;
+}
 
 bool HasTagsToCompare(const TrackMetadata &track)
 {

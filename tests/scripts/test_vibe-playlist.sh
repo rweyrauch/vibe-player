@@ -25,7 +25,7 @@ test_help_lists_every_option() {
     run "$VIBE_PLAYLIST" --help
     expect_rc 0
     for option in --directory --file --library --prompt --like --ai-backend --claude-model --chatgpt-model \
-        --ai-model --ai-context-size --ai-threads --force-scan --verbose --version --shuffle --save --help; do
+        --ai-model --ai-context-size --ai-threads --tracks --duration --force-scan --verbose --version --shuffle --save --help; do
         expect_out_has "$option"
     done
     expect_out_lacks "(default: claude) (default: claude)"
@@ -193,6 +193,73 @@ test_like_errors() {
     run "$VIBE_PLAYLIST" --library lib --like plain.wav --ai-backend keyword
     expect_rc 1
     expect_err_has "has no artist or genre tag"
+}
+
+test_tracks_sets_the_number_of_tracks() {
+    make_library
+    # Fewer than match
+    run "$VIBE_PLAYLIST" --library lib --prompt "lou reed" --ai-backend keyword --tracks 1
+    expect_rc 0
+    expect_out_eq "$PWD/lib/rock/romeo.wav"
+    expect_err_has "Playlist: 1 track, "
+    # More than match: the rest are similar ones
+    wav lib/rock/heroes.wav 300 TITLE=Heroes ARTIST="David Bowie" GENRE=Rock DATE=1977
+    run "$VIBE_PLAYLIST" --library lib --prompt "lou reed" --ai-backend keyword --tracks 3
+    expect_rc 0
+    expect_out_eq "$PWD/lib/rock/romeo.wav
+$PWD/lib/rock/wild_side.wav
+$PWD/lib/rock/heroes.wav"
+    expect_err_has "Added 1 similar track to"
+    # More than there are
+    run "$VIBE_PLAYLIST" --library lib --prompt "lou reed" --ai-backend keyword --tracks 9
+    expect_rc 0
+    [[ "$(wc -l <<<"$OUT")" == 3 ]] || fail "expected 3 tracks"
+    expect_err_has "Not enough tracks"
+    # The song given with --like counts too
+    run "$VIBE_PLAYLIST" --library lib --like lib/rock/heroes.wav --ai-backend keyword --tracks 2 --shuffle
+    expect_rc 0
+    [[ "$(wc -l <<<"$OUT")" == 2 && "$(head -1 <<<"$OUT")" == *heroes.wav ]] || fail "expected heroes.wav and another"
+    # Without AI
+    run "$VIBE_PLAYLIST" --directory lib --tracks 2
+    expect_rc 0
+    expect_out_eq "$PWD/lib/jazz/so_what.wav
+$PWD/lib/jazz/take_five.wav"
+}
+
+test_duration_sets_the_playing_time() {
+    local i
+    for i in 1 2 3 4 5 6; do wav m/$i.wav 25000 TITLE=$i ARTIST=A$i GENRE=Rock; done
+    run "$VIBE_PLAYLIST" --directory m --duration 1
+    expect_rc 0
+    [[ "$(wc -l <<<"$OUT")" == 2 ]] || fail "expected 2 tracks" # 50 s is closer than 75
+    expect_err_has "Playlist: 2 tracks, 50 s"
+    run "$VIBE_PLAYLIST" --library m --prompt rock --ai-backend keyword --duration 2m
+    expect_rc 0
+    [[ "$(wc -l <<<"$OUT")" == 5 ]] || fail "expected 5 tracks" # 125 s
+    run "$VIBE_PLAYLIST" --directory m --duration 1h
+    expect_rc 0
+    expect_err_has "Not enough tracks"
+    rm m/*
+    wav m/long.wav 130000
+    run "$VIBE_PLAYLIST" --directory m --duration 1
+    expect_rc 1
+    expect_err_has "No tracks fit in 1 min"
+}
+
+test_length_errors() {
+    make_library
+    run "$VIBE_PLAYLIST" --directory lib --tracks 2 --duration 10
+    expect_rc 1
+    expect_err_has "not both"
+    run "$VIBE_PLAYLIST" --directory lib --tracks none
+    expect_rc 1
+    expect_err_has "--tracks must be a number"
+    run "$VIBE_PLAYLIST" --directory lib --duration 1:30
+    expect_rc 1
+    expect_err_has "--duration must be"
+    run "$VIBE_PLAYLIST" lib/pop/bad_guy.wav --tracks 2
+    expect_rc 1
+    expect_err_has "can't be used with a single file"
 }
 
 test_keyword_backend_without_matches_is_an_error() {

@@ -96,7 +96,7 @@ Only 50 tracks of the library are offered to the model in each request.
 .TP
 .B keyword
 Matches the words of the description against artist, genre, year, album and
-title, and returns the 50 best matches.
+title, and returns the 50 best matches unless a length is given.
 Runs offline and needs no setup.
 .RE
 .TP
@@ -135,6 +135,30 @@ The default is 4.
 .TP
 .B \-\-force\-scan
 Read the tags of every track in the library again, ignoring the cache.
+.TP
+.BI \-\-tracks " n"
+Make a playlist of
+.I n
+tracks.
+If the backend chooses more, the last ones are left out.
+If it chooses fewer, tracks from the library like the chosen ones are added,
+going by genre, artist and year.
+The song given with
+.B \-\-like
+counts too.
+With
+.BR \-\-directory ,
+the playlist is only cut, after shuffling.
+.TP
+.BI \-\-duration " time"
+The same for the playing time:
+.I time
+is a number of minutes, or a time such as
+.B 2h
+or
+.BR 1h30m .
+The playlist gets as close to it as the tracks allow.
+Tracks whose playing time isn't known are left out.
 .TP
 .BR \-s ", " \-\-shuffle
 Shuffle the playlist.

@@ -67,12 +67,21 @@ namespace
     constexpr const char *kLikeAdvice =
         "Go by its style, mood, energy and era, and include other artists, not only its own. "
         "The playlist will already start with this song, so leave it out.";
+
+    // The program cuts the playlist to the exact length
+    std::string askForTracks(size_t count, const std::string &noun)
+    {
+        return "Choose " + std::to_string(count) + " " + noun +
+               ", even if the request names another number. The playlist is cut to length afterwards, "
+               "so the last few may be left out.";
+    }
 }
 
 std::string AIPromptBuilder::toolSearchUserMessage(const std::string &user_request, size_t library_size,
-                                                   const TrackMetadata *like)
+                                                   const TrackMetadata *like, size_t track_count)
 {
     std::ostringstream msg;
+    const std::string length = track_count > 0 ? "\n\n" + askForTracks(track_count, "tracks") : "";
     if (like)
     {
         msg << "My library has " << library_size << " tracks. Make me a playlist of more songs like this one:\n\n"
@@ -87,12 +96,13 @@ std::string AIPromptBuilder::toolSearchUserMessage(const std::string &user_reque
                 << user_request << "\n"
                 << "</request>";
         }
+        msg << length;
         return msg.str();
     }
     msg << "My library has " << library_size << " tracks. Make me a playlist for this request:\n\n"
         << "<request>\n"
         << user_request << "\n"
-        << "</request>";
+        << "</request>" << length;
     return msg.str();
 }
 
@@ -255,8 +265,13 @@ std::string AIPromptBuilder::buildPrompt(
            << "- Consider flow and pacing: vary energy levels, mix eras and styles thoughtfully\n"
            << "- For broad requests (e.g., 'rock'), sample across subgenres and decades\n"
            << "- For specific requests (e.g., 'Beatles'), include variety from their catalog\n"
-           << "- If the user asks for a specific number of tracks, follow it; otherwise aim for 15-30 "
-           << "(fewer for narrow requests, more for broad ones)\n\n";
+           << "- ";
+    if (config.track_count > 0)
+        prompt << askForTracks(std::min({config.track_count, config.max_tracks_in_prompt, library_metadata.size()}), "songs");
+    else
+        prompt << "If the user asks for a specific number of tracks, follow it; otherwise aim for 15-30 "
+               << "(fewer for narrow requests, more for broad ones)";
+    prompt << "\n\n";
 
     // Choose which tracks to show. Small libraries are shown whole. For large ones,
     // tracks whose tags match words in the request, or that are like the given

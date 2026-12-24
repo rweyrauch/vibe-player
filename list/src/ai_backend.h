@@ -36,12 +36,19 @@ public:
         bool verbose = false,
         const TrackMetadata *like = nullptr) = 0;
 
+    // Asks for about this many tracks, instead of leaving it to the backend. The
+    // result can still have more or fewer.
+    void setTrackCount(size_t count) { track_count_ = count; }
+
     // Backend name for display/logging
     virtual std::string name() const = 0;
 
     // Validate backend is ready (model loaded, API key present, etc.)
     // Returns true if valid, false otherwise with error_message populated
     virtual bool validate(std::string &error_message) const = 0;
+
+protected:
+    size_t track_count_ = 0; // 0 if the backend decides
 };
 
 #endif // AI_BACKEND_H
