@@ -22,6 +22,8 @@ match the version in `CMakeLists.txt`.
 - `z` in tui-player turns shuffle on and off, and `r` switches between no repeat,
   repeating the playlist and repeating one track. The line with the volume shows
   which are on.
+- Both players remember the playlist, track and position on quitting. `--resume`
+  continues there, and without a playlist they ask whether to.
 - Gapless playback in vibe-player and tui-player, for live and continuous
   albums. Tracks follow each other without a pause when they have the same sample
   rate and number of channels. The silence that MP3 encoders add at both ends of

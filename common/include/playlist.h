@@ -61,6 +61,10 @@ public:
     // Turning it off goes on from the current track in the playlist's own order.
     void setShuffle(bool shuffle);
     bool shuffled() const { return !order_.empty(); }
+    // The play order, to restore later; empty unless shuffled. An order that
+    // doesn't list every track exactly once is ignored.
+    const std::vector<size_t>& playOrder() const { return order_; }
+    void setPlayOrder(const std::vector<size_t>& order);
     // When shuffled, has this track play right after the current one, so that
     // jumping to it doesn't pass over the tracks still to come
     void bringForward(size_t index);

@@ -14,7 +14,9 @@
 #
 # With KITTY_GRAPHICS=1 in the environment, the terminal says it is kitty, which
 # tells notcurses that it can show images. With RESIZE_ROWS=N, the terminal gets N
-# rows after the keys, and only what is drawn from then on is printed.
+# rows after the keys, and only what is drawn from then on is printed. With
+# END_SIGNAL=NAME, such as TERM, the program is sent that signal at the end and
+# gets 3 seconds to exit, or else this exits with 4.
 #
 # Copyright (c) 2026 Rick Weyrauch
 # SPDX-License-Identifier: MIT
@@ -83,13 +85,28 @@ def main():
             os.write(terminal, keys)
             typed = time.monotonic()
 
-    try:
-        os.kill(pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    os.waitpid(pid, 0)
+    end_signal = os.environ.get("END_SIGNAL")
+    exited = False
+    if end_signal:
+        os.kill(pid, signal.Signals["SIG" + end_signal])
+        deadline = time.monotonic() + 3
+        while not exited and time.monotonic() < deadline:
+            if select.select([terminal], [], [], 0.05)[0]:
+                try:
+                    os.read(terminal, 65536)  # or it may wait for room to write
+                except OSError:
+                    pass
+            exited = os.waitpid(pid, os.WNOHANG)[0] == pid
+    if not exited:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        os.waitpid(pid, 0)
     text = re.sub(rb"\x1b\[[0-9;:?=<>]*[A-Za-z]", b"", output)
     sys.stdout.buffer.write(text)
+    if end_signal and not exited:
+        sys.exit(4)
     sys.exit(0 if started is not None else 3)
 
 
