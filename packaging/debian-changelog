@@ -7,6 +7,7 @@ vibe-player (1.1.0) unstable; urgency=medium
   * Add keys for shuffle (z) and repeat (r) to tui-player.
   * Add page keys and mouse support to the playlist in tui-player, and seeking
     by clicking the progress bar.
+  * Search the playlist in tui-player, with the / key.
   * Use the terminal's own colors in tui-player, and add themes with --theme.
   * Read the usual options from ~/.config/vibe-player/settings.conf in both
     players, and add --volume.

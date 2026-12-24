@@ -302,6 +302,7 @@ Single keys, no Enter needed. Letter keys work in upper or lower case.
 | `PgDn` / `PgUp` | Move the playlist selection down / up by a page | tui-player |
 | `Home` / `End` | Select the first / last playlist track | tui-player |
 | `Enter` | Play the selected playlist track | tui-player |
+| `/` | Search the playlist (see [below](#searching-the-playlist)) | tui-player |
 | `y` | Show / hide the lyrics | tui-player |
 | `v` | Lyrics beside / over the album art | tui-player |
 | `i` | Song info: file name and folder, album track, year, genre, composer, audio format and size | tui-player |
@@ -310,7 +311,17 @@ Single keys, no Enter needed. Letter keys work in upper or lower case.
 | `h` | Help: shown on screen in tui-player, printed to the terminal in vibe-player | Both |
 | `q` | Quit | Both |
 
+### Searching the playlist
+
+Press `/` in tui-player and type a few letters of a song's artist, title, album or file name. The selection jumps to the first match from the current one on. Several words can be from different places, such as `order faith` for New Order's True Faith. Case, accents and apostrophes don't matter.
+
+`↑` and `↓` go to the other matches, `Enter` plays the selected one, and `Esc` cancels the search. While you type, letters are not commands.
+
+### Mouse
+
 tui-player also takes the mouse: the wheel scrolls the playlist, a click on a track plays it, and a click on the progress bar goes to that place in the song. To select text on the screen with the mouse, hold `Shift` in most terminals.
+
+### On the screen
 
 vibe-player's status line looks like this:
 

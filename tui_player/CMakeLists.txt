@@ -2,6 +2,7 @@
 add_library(tui-player-core STATIC
     src/lyrics.cpp
     src/log_tail.cpp
+    src/playlist_search.cpp
     src/playlist_view.cpp
     src/theme.cpp
     src/track_info.cpp
@@ -13,6 +14,7 @@ target_link_libraries(tui-player-core PUBLIC
     vibe-player-common
     spdlog::spdlog
     tag
+    unistring # to search without regard to case and accents; notcurses needs it too
 )
 
 # Player executable
