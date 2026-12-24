@@ -8,19 +8,22 @@
 
 #include "playlist.h"
 #include "text_util.h"
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 #include <iostream>
 #include <filesystem>
+#include <numeric>
+#include <random>
 #include <utility>
 
 Playlist::Playlist(const std::vector<TrackMetadata> &tracks)
-    : tracks_(tracks), current_index_(0)
+    : tracks_(tracks)
 {
 }
 
 Playlist::Playlist(const std::vector<std::string> &paths, std::string base_path)
-    : paths_(paths), base_path_(std::move(base_path)), current_index_(0)
+    : paths_(paths), base_path_(std::move(base_path))
 {
 }
 
@@ -341,30 +344,29 @@ bool Playlist::saveToFile(const std::string &filepath, PlaylistFormat format) co
 
 const TrackMetadata &Playlist::current() const
 {
-    return tracks_[current_index_];
+    return tracks_[currentIndex()];
 }
 
 const std::string &Playlist::currentPath() const
 {
     if (!paths_.empty())
     {
-        return paths_[current_index_];
+        return paths_[currentIndex()];
     }
     // Fallback to filepath from metadata
     static std::string empty_path;
-    if (!tracks_.empty() && current_index_ < tracks_.size())
+    if (!tracks_.empty() && currentIndex() < tracks_.size())
     {
-        return tracks_[current_index_].filepath;
+        return tracks_[currentIndex()].filepath;
     }
     return empty_path;
 }
 
 bool Playlist::advance()
 {
-    size_t total_size = !paths_.empty() ? paths_.size() : tracks_.size();
-    if (current_index_ + 1 < total_size)
+    if (hasNext())
     {
-        current_index_++;
+        position_++;
         return true;
     }
     return false;
@@ -372,9 +374,9 @@ bool Playlist::advance()
 
 bool Playlist::previous()
 {
-    if (current_index_ > 0)
+    if (hasPrevious())
     {
-        current_index_--;
+        position_--;
         return true;
     }
     return false;
@@ -382,13 +384,12 @@ bool Playlist::previous()
 
 bool Playlist::hasPrevious() const
 {
-    return current_index_ > 0;
+    return position_ > 0;
 }
 
 bool Playlist::hasNext() const
 {
-    size_t total_size = !paths_.empty() ? paths_.size() : tracks_.size();
-    return current_index_ + 1 < total_size;
+    return position_ + 1 < size();
 }
 
 size_t Playlist::size() const
@@ -396,23 +397,74 @@ size_t Playlist::size() const
     return !paths_.empty() ? paths_.size() : tracks_.size();
 }
 
+size_t Playlist::indexAt(size_t position) const
+{
+    return order_.empty() ? position : order_[position];
+}
+
 size_t Playlist::currentIndex() const
 {
-    return current_index_;
+    return indexAt(position_);
+}
+
+std::optional<size_t> Playlist::nextIndex() const
+{
+    return hasNext() ? std::optional(indexAt(position_ + 1)) : std::nullopt;
+}
+
+std::optional<size_t> Playlist::previousIndex() const
+{
+    return hasPrevious() ? std::optional(indexAt(position_ - 1)) : std::nullopt;
+}
+
+size_t Playlist::firstIndex() const
+{
+    return indexAt(0);
 }
 
 void Playlist::setIndex(size_t index)
 {
-    size_t total_size = !paths_.empty() ? paths_.size() : tracks_.size();
-    if (index < total_size)
+    if (index < size())
     {
-        current_index_ = index;
+        position_ = order_.empty()
+                        ? index
+                        : static_cast<size_t>(std::ranges::find(order_, index) - order_.begin());
     }
 }
 
 void Playlist::reset()
 {
-    current_index_ = 0;
+    position_ = 0;
+}
+
+void Playlist::setShuffle(bool shuffle)
+{
+    const size_t current = currentIndex();
+    order_.clear();
+    position_ = current;
+    if (!shuffle || size() == 0)
+    {
+        return;
+    }
+
+    order_.resize(size());
+    std::iota(order_.begin(), order_.end(), size_t{0});
+    std::swap(order_.front(), order_[current]);
+    std::mt19937 random(std::random_device{}());
+    std::shuffle(order_.begin() + 1, order_.end(), random);
+    position_ = 0;
+}
+
+void Playlist::bringForward(size_t index)
+{
+    if (order_.empty() || index >= size() || index == currentIndex())
+    {
+        return;
+    }
+    const size_t current = currentIndex();
+    std::erase(order_, index);
+    setIndex(current); // It moves if the track was before it
+    order_.insert(order_.begin() + static_cast<std::ptrdiff_t>(position_) + 1, index);
 }
 
 void Playlist::extractAllMetadata()

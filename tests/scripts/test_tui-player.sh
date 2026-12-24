@@ -181,6 +181,25 @@ test_song_info_shows_the_full_file_name() {
     ! grep -aq "Song Info" <<<"$OUT" || fail "still open after a second press"
 }
 
+test_shuffle_and_repeat_keys() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    wav m/one.wav 30000 TITLE=One
+    wav m/two.wav 30000 TITLE=Two
+    printf '%s\n' m/one.wav m/two.wav >list.txt
+    on_terminal zr list.txt
+    expect_rc 0
+    grep -aq "Shuffle" <<<"$OUT" || fail "shuffle is not shown"
+    # Only what changes on the screen is sent, which may leave out the space
+    grep -aqE "Repeat ?all" <<<"$OUT" || fail "repeat all is not shown"
+    on_terminal rr list.txt
+    grep -aqE "Repeat ?one" <<<"$OUT" || fail "repeat one is not shown"
+    # --repeat starts with repeat all
+    on_terminal q --repeat list.txt
+    grep -aq "Repeat all" <<<"$OUT" || fail "--repeat is not shown"
+    on_terminal zz list.txt
+    ! grep -aq "Shuffle" <<<"$OUT" || fail "shuffle still on after a second press"
+}
+
 test_logs_only_problems_by_default() {
     command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
     wav m/one.wav 30000 TITLE=One

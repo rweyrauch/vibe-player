@@ -48,6 +48,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 - Shows album art embedded in MP3, FLAC, Ogg Vorbis and M4A files
 - Shows lyrics in time with the song, from `.lrc` files or the file's tags (see [Lyrics](#lyrics))
 - Shows title, artist, album, playback state, a progress bar, volume and track number
+- Shuffles with `z`, and repeats the playlist or one track with `r`
 - Pops up more about the song with `i`, including its full file name
 - Follows its own log on screen with `t`
 - Adapts to terminal resizing; needs at least 30 × 15 characters
@@ -236,6 +237,8 @@ Single keys, no Enter needed. Letter keys work in upper or lower case.
 | `b` or `←` | Back 10 seconds | Both |
 | `+` / `-` | Volume up / down (5%) | Both |
 | `↑` / `↓`, `=` / `_` | Volume up / down (5%) | tui-player |
+| `z` | Shuffle on / off: plays the other tracks once in random order, then goes back to the playlist's own order when turned off | tui-player |
+| `r` | Repeat: off, the whole playlist, or one track | tui-player |
 | `l` | Show / hide the playlist | tui-player |
 | `j` / `k` | Move the playlist selection down / up | tui-player |
 | `Enter` | Play the selected playlist track | tui-player |

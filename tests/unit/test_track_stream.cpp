@@ -73,13 +73,13 @@ TEST_F(TrackStreamTest, TheNextTrackFollowsOnTheVeryNextSample)
     for (const uint32_t chunk : {1U, 77U, 1000U, 4096U})
     {
         ASSERT_TRUE(stream_.open(a_));
-        ASSERT_TRUE(stream_.queueNext(b_));
+        ASSERT_TRUE(stream_.queueNext(b_, 7));
         const std::vector<float> samples = ReadAll(stream_, chunk);
         ASSERT_EQ(samples.size(), 1500U) << chunk;
         for (size_t i = 0; i < samples.size(); ++i)
             ASSERT_EQ(std::lround(samples[i] * 32768.0F), static_cast<long>(i) + 1) << chunk;
         EXPECT_TRUE(stream_.finished());
-        EXPECT_TRUE(stream_.takeAdvance());
+        EXPECT_EQ(stream_.takeAdvance(), 7U);
         EXPECT_FALSE(stream_.takeAdvance()); // only once
     }
 }
@@ -87,7 +87,7 @@ TEST_F(TrackStreamTest, TheNextTrackFollowsOnTheVeryNextSample)
 TEST_F(TrackStreamTest, PositionAndDurationAreTheNewTracks)
 {
     ASSERT_TRUE(stream_.open(a_));
-    ASSERT_TRUE(stream_.queueNext(b_));
+    ASSERT_TRUE(stream_.queueNext(b_, 7));
     EXPECT_EQ(stream_.duration(), 125);
     std::vector<float> buffer(1080);
     ASSERT_EQ(stream_.read(buffer.data(), 1080), 1080U);
@@ -104,18 +104,18 @@ TEST_F(TrackStreamTest, PositionAndDurationAreTheNewTracks)
 TEST_F(TrackStreamTest, AThirdTrackCanBeQueuedOnceTheSecondPlays)
 {
     ASSERT_TRUE(stream_.open(a_));
-    ASSERT_TRUE(stream_.queueNext(b_));
+    ASSERT_TRUE(stream_.queueNext(b_, 7));
     std::vector<float> buffer(1200);
     ASSERT_EQ(stream_.read(buffer.data(), 1200), 1200U);
     ASSERT_TRUE(stream_.takeAdvance());
-    ASSERT_TRUE(stream_.queueNext(a_));
+    ASSERT_TRUE(stream_.queueNext(a_, 7));
     EXPECT_EQ(ReadAll(stream_, 64).size(), 1300U);
 }
 
 TEST_F(TrackStreamTest, SeekingBackKeepsTheQueuedTrack)
 {
     ASSERT_TRUE(stream_.open(a_));
-    ASSERT_TRUE(stream_.queueNext(b_));
+    ASSERT_TRUE(stream_.queueNext(b_, 7));
     std::vector<float> buffer(900);
     ASSERT_EQ(stream_.read(buffer.data(), 900), 900U);
     ASSERT_TRUE(stream_.rewind());
@@ -130,18 +130,45 @@ TEST_F(TrackStreamTest, OtherFormatsAndUnreadableFilesAreNotQueued)
     for (const std::string &next : {other_rate, dir_.file("bad.mp3"), dir_.file("missing.wav")})
     {
         ASSERT_TRUE(stream_.open(a_));
-        EXPECT_FALSE(stream_.queueNext(next)) << next;
+        EXPECT_FALSE(stream_.queueNext(next, 7)) << next;
         EXPECT_EQ(ReadAll(stream_, 64).size(), 1000U);
         EXPECT_TRUE(stream_.finished());
         EXPECT_FALSE(stream_.takeAdvance());
     }
 }
 
+TEST_F(TrackStreamTest, TheQueuedTrackCanBeReplacedOrDropped)
+{
+    ASSERT_TRUE(stream_.open(a_));
+    ASSERT_TRUE(stream_.queueNext(a_, 1));
+    ASSERT_TRUE(stream_.queueNext(b_, 2));
+    EXPECT_EQ(ReadAll(stream_, 64).size(), 1500U);
+    EXPECT_EQ(stream_.takeAdvance(), 2U);
+
+    ASSERT_TRUE(stream_.open(a_));
+    ASSERT_TRUE(stream_.queueNext(b_, 2));
+    stream_.clearNext();
+    EXPECT_EQ(ReadAll(stream_, 64).size(), 1000U);
+    EXPECT_FALSE(stream_.takeAdvance());
+}
+
+TEST_F(TrackStreamTest, ATrackThatHasTakenOverIsNotReplaced)
+{
+    ASSERT_TRUE(stream_.open(a_));
+    ASSERT_TRUE(stream_.queueNext(b_, 2));
+    std::vector<float> buffer(1200);
+    ASSERT_EQ(stream_.read(buffer.data(), 1200), 1200U);
+    EXPECT_FALSE(stream_.queueNext(a_, 1)); // too late: takeAdvance() comes first
+    EXPECT_EQ(stream_.takeAdvance(), 2U);
+    EXPECT_TRUE(stream_.queueNext(a_, 1));
+    EXPECT_EQ(ReadAll(stream_, 64).size(), 1300U);
+}
+
 TEST_F(TrackStreamTest, NothingToReadWhenClosed)
 {
     float sample = 0.0F;
     EXPECT_FALSE(stream_.isOpen());
-    EXPECT_FALSE(stream_.queueNext(a_));
+    EXPECT_FALSE(stream_.queueNext(a_, 7));
     EXPECT_EQ(stream_.read(&sample, 1), 0U);
 }
 
@@ -152,7 +179,7 @@ TEST_F(TrackStreamTest, SilenceAddedByMp3EncodersIsLeftOut)
     const std::string media = TEST_MEDIA_DIR;
     ASSERT_TRUE(stream_.open(media + "/tone1.mp3"));
     EXPECT_EQ(stream_.duration(), 1000);
-    ASSERT_TRUE(stream_.queueNext(media + "/tone2.mp3"));
+    ASSERT_TRUE(stream_.queueNext(media + "/tone2.mp3", 7));
     const std::vector<float> samples = ReadAll(stream_, 512);
     ASSERT_EQ(samples.size(), 2U * 44100U);
 

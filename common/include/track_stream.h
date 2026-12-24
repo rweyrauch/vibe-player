@@ -12,9 +12,11 @@
 #define TRACK_STREAM_H
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 
 // Threading: read() is for the audio thread. Everything else is for the thread
@@ -35,11 +37,14 @@ public:
 
     // Gets the file ready to play right after the current track. That only works
     // if both have the same sample rate and number of channels. Returns whether
-    // it will; a file is tried once per track, so this is cheap to call again.
-    bool queueNext(const std::string &filename);
+    // it will. id is the caller's name for the track: calling again with the same
+    // id does nothing, and with another one replaces the queued track.
+    bool queueNext(const std::string &filename, size_t id);
+    // Forgets the queued track, if there is one
+    void clearNext();
 
-    // Returns true once after the queued track has taken over from the current one
-    bool takeAdvance();
+    // Returns the id of the queued track, once, after it has taken over
+    std::optional<size_t> takeAdvance();
 
     // Reads up to frame_count frames of interleaved samples, going on to the queued
     // track when the current one ends. Returns the number of frames read.
@@ -65,12 +70,15 @@ private:
     bool seekToFrame(uint64_t frame);
 
     // Guards the tracks and their decoders while read() can run. Held only
-    // briefly, except to seek.
+    // briefly, except to seek, and only when there is something to change: read()
+    // returns nothing while it is held.
     std::mutex mutex_;
     std::unique_ptr<Track> current_;
     std::unique_ptr<Track> next_;
     std::unique_ptr<Track> previous_; // played to its end; freed by takeAdvance(), not by the audio thread
-    bool next_tried_ = false;         // queueNext() has been called for the current track
+    std::optional<size_t> next_id_;   // the last id given to queueNext() during the current track
+    bool next_accepted_ = false;      // whether that track was queued
+    std::atomic<bool> advanced_{false}; // previous_ is set
     std::atomic<bool> finished_{false};
     std::atomic<uint64_t> position_frames_{0};
     std::atomic<int64_t> duration_ms_{0};

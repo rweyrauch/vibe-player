@@ -432,8 +432,37 @@ void RemoveLegacyAlbumArtFiles()
     }
 }
 
+// The volume, the track number, and shuffle and repeat when they are on. Shorter
+// where the terminal is too narrow.
+static std::string StatusInfo(int volume_percent, const Playlist &playlist, RepeatMode repeat, unsigned int columns)
+{
+    const std::string track = std::to_string(playlist.currentIndex() + 1);
+    const std::string count = std::to_string(playlist.size());
+    const std::string volume = std::to_string(volume_percent) + "%";
+
+    std::string info = "Volume: " + std::string(4 - std::min<size_t>(4, volume.size()), ' ') + volume;
+    std::string brief = "Vol " + volume;
+    if (playlist.size() > 1)
+    {
+        info += "  |  Track " + track + " of " + count;
+        brief += "  " + track + "/" + count;
+    }
+    if (playlist.shuffled())
+    {
+        info += "  |  Shuffle";
+        brief += "  Shuf";
+    }
+    if (repeat != RepeatMode::Off)
+    {
+        const std::string which = repeat == RepeatMode::One ? "one" : "all";
+        info += "  |  Repeat " + which;
+        brief += "  Rep " + which;
+    }
+    return info.size() <= columns ? info : brief;
+}
+
 // Update only the dynamic status information (time, progress, volume, state)
-void DrawStatusUpdate(struct ncplane* status_plane, AudioPlayer &player, const Playlist &playlist)
+void DrawStatusUpdate(struct ncplane* status_plane, AudioPlayer &player, const Playlist &playlist, RepeatMode repeat)
 {
     // If status_plane is null (terminal too small), skip drawing
     if (!status_plane)
@@ -528,24 +557,15 @@ void DrawStatusUpdate(struct ncplane* status_plane, AudioPlayer &player, const P
     }
 
     // Line 6: Volume and track info - centered
-    char info_buf[64];
-    // Rounded: steps of 0.05 leave the volume a hair under a whole percent
-    const int volume_percent = static_cast<int>(std::lround(vol * 100));
-    if (playlist.size() > 1)
-    {
-        snprintf(info_buf, sizeof(info_buf), "Volume: %3d%%  |  Track %zu of %zu",
-                 volume_percent, playlist.currentIndex() + 1, playlist.size());
-    }
-    else
-    {
-        snprintf(info_buf, sizeof(info_buf), "Volume: %3d%%", volume_percent);
-    }
-    int info_x = (term_cols - strlen(info_buf)) / 2;
+    const std::string info = StatusInfo(static_cast<int>(std::lround(vol * 100)), playlist, repeat, term_cols);
+    const int info_x = CenteredColumn(term_cols, info);
     ncplane_set_fg_rgb8(status_plane, 0xC4, 0xA7, 0xD6); // Soft purple
-    ncplane_putstr_yx(status_plane, 6, info_x, info_buf);
+    ncplane_putstr_yx(status_plane, 6, info_x, info.c_str());
 }
 
 // Keyboard controls shown in the help overlay. Keep in sync with HandleCommand().
+// No more than 13 entries, and 15 characters for the action, fit in the smallest
+// terminal.
 struct HelpEntry
 {
     const char *keys;
@@ -560,13 +580,12 @@ static const HelpEntry HELP_ENTRIES[] = {
     {"b / Left", "Back 10s"},
     {"+ / Up", "Volume up"},
     {"- / Down", "Volume down"},
+    {"z / r", "Shuffle/repeat"},
     {"l", "Show playlist"},
     {"i / t", "Song info / log"},
     {"y / v", "Lyrics / layout"},
-    {"j / k", "Move selection"},
-    {"Enter", "Play selected"},
-    {"h / Esc", "Close help"},
-    {"q", "Quit"},
+    {"j/k/Enter", "Select and play"},
+    {"h / q", "Close help/quit"},
 };
 
 // Creates the pop-up plane: a box centered on the screen, with a border and a
@@ -856,7 +875,7 @@ static void DrawLogView(UIPlanes &planes, const LogTail &log)
 }
 
 // info is the song info to pop up, or nullptr
-void DrawUI(UIPlanes& planes, AudioPlayer &player, const Playlist &playlist, bool show_help,
+void DrawUI(UIPlanes& planes, AudioPlayer &player, const Playlist &playlist, RepeatMode repeat, bool show_help,
             const std::vector<InfoEntry> *info, ncblitter_e blitter)
 {
     // If planes are null (terminal too small), skip drawing
@@ -981,7 +1000,7 @@ void DrawUI(UIPlanes& planes, AudioPlayer &player, const Playlist &playlist, boo
     // Line 3: Empty line for spacing
 
     // Lines 4-6: Dynamic status (state, progress, volume) - drawn by DrawStatusUpdate
-    DrawStatusUpdate(planes.status_plane, player, playlist);
+    DrawStatusUpdate(planes.status_plane, player, playlist, repeat);
 
     // Hint on the bottom row, below the status block
     if (!show_help)
@@ -1721,7 +1740,8 @@ bool HandleCommand(char32_t ch,
                    bool &show_lyrics,
                    bool &show_log,
                    LyricsLayout &lyrics_layout,
-                   size_t &playlist_cursor)
+                   size_t &playlist_cursor,
+                   RepeatMode &repeat)
 {
     // Shows or hides a view. The log covers the others, so with the log open
     // their keys close it and show the view.
@@ -1811,17 +1831,28 @@ bool HandleCommand(char32_t ch,
         break;
     case 'n':
     case 'N':
-        if (playlist.hasNext())
+        if (const auto next = playlist.nextIndex())
         {
-            JumpToTrack(player, playlist, playlist.currentIndex() + 1, +1);
+            JumpToTrack(player, playlist, *next, +1);
         }
         break;
     case 'p':
     case 'P':
-        if (playlist.hasPrevious())
+        if (const auto previous = playlist.previousIndex())
         {
-            JumpToTrack(player, playlist, playlist.currentIndex() - 1, -1);
+            JumpToTrack(player, playlist, *previous, -1);
         }
+        break;
+    case 'z':
+    case 'Z':
+        playlist.setShuffle(!playlist.shuffled());
+        break;
+    case 'r':
+    case 'R':
+        // Off, all, one, and off again
+        repeat = repeat == RepeatMode::Off   ? RepeatMode::All
+                 : repeat == RepeatMode::All ? RepeatMode::One
+                                             : RepeatMode::Off;
         break;
     case 'l':
     case 'L':
@@ -1883,6 +1914,7 @@ bool HandleCommand(char32_t ch,
             // Play selected track
             if (playlist_cursor < playlist.size())
             {
+                playlist.bringForward(playlist_cursor);
                 JumpToTrack(player, playlist, playlist_cursor, +1);
                 show_playlist = false;  // Close playlist after selection
             }
@@ -1896,7 +1928,7 @@ bool HandleCommand(char32_t ch,
 
 // Starts the next track once the current one has played to its end.
 // Returns true when there is nothing left to play.
-bool CheckAutoAdvance(AudioPlayer &player, Playlist &playlist, bool repeat)
+bool CheckAutoAdvance(AudioPlayer &player, Playlist &playlist, RepeatMode repeat)
 {
     return AdvanceIfFinished(player, playlist, repeat);
 }
@@ -2005,7 +2037,7 @@ static int Run(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
-    const bool repeat = result.contains("repeat");
+    RepeatMode repeat = result.contains("repeat") ? RepeatMode::All : RepeatMode::Off;
     const bool stdin_mode = result.contains("stdin");
     const bool file_mode = result.contains("file");
     const bool verbose = result.contains("verbose");
@@ -2426,7 +2458,7 @@ static int Run(int argc, char *argv[])
                 ncplane_destroy(planes.log_plane);
                 planes.log_plane = nullptr;
             }
-            DrawUI(planes, player, playlist, show_help, show_info ? &*track_info : nullptr, art_blitter);
+            DrawUI(planes, player, playlist, repeat, show_help, show_info ? &*track_info : nullptr, art_blitter);
 
             // Draw playlist overlay if visible, otherwise move it to bottom of stack
             if (show_playlist && planes.playlist_plane)
@@ -2464,7 +2496,7 @@ static int Run(int argc, char *argv[])
         }
         else
         {
-            DrawStatusUpdate(planes.status_plane, player, playlist);
+            DrawStatusUpdate(planes.status_plane, player, playlist, repeat);
 
             // Move the lyrics on when the song reaches the next line
             if (show_lyrics && planes.art_plane &&
@@ -2497,7 +2529,7 @@ static int Run(int argc, char *argv[])
             LyricsLayout prev_lyrics_layout = lyrics_layout;
 
             HandleCommand(ch, player, playlist, running, show_help, show_info, show_playlist, show_lyrics,
-                          show_log, lyrics_layout, playlist_cursor);
+                          show_log, lyrics_layout, playlist_cursor, repeat);
 
             // Full redraw needed if help toggled, playlist toggled, or track changed
             // For other commands (volume, seek, play/pause), status update is sufficient

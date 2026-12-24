@@ -19,6 +19,9 @@ match the version in `CMakeLists.txt`.
   the folder it is in, its place on the album, year, genre, composer, audio
   format and size.
 - `t` in tui-player shows the end of its log and follows it as it grows.
+- `z` in tui-player turns shuffle on and off, and `r` switches between no repeat,
+  repeating the playlist and repeating one track. The line with the volume shows
+  which are on.
 - Gapless playback in vibe-player and tui-player, for live and continuous
   albums. Tracks follow each other without a pause when they have the same sample
   rate and number of channels. The silence that MP3 encoders add at both ends of

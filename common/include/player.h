@@ -10,7 +10,9 @@
 #define PLAYER_H
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include "miniaudio.h"
@@ -28,9 +30,10 @@ public:
     bool loadFile(const std::string &filename);
     // Has the file play right after the current track, without a gap, if the two
     // have the same audio format. See TrackStream.
-    bool queueNext(const std::string &filename) { return stream_.queueNext(filename); }
-    // Returns true once after playback has gone on to the queued file
-    bool takeAdvance() { return stream_.takeAdvance(); }
+    bool queueNext(const std::string &filename, size_t id) { return stream_.queueNext(filename, id); }
+    void clearNext() { stream_.clearNext(); }
+    // Returns the queued file's id, once, after playback has gone on to it
+    std::optional<size_t> takeAdvance() { return stream_.takeAdvance(); }
     void play();
     void pause();
     void stop();

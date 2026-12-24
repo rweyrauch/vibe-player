@@ -2,6 +2,7 @@ vibe-player (1.1.0) unstable; urgency=medium
 
   * Add a song info pop-up to tui-player, on the i key.
   * Add a live view of the log to tui-player, on the t key.
+  * Add keys for shuffle (z) and repeat (r) to tui-player.
   * Play tracks one after another without a gap in vibe-player and tui-player.
   * Log only warnings and errors unless --verbose is given.
 

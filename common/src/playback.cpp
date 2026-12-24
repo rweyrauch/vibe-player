@@ -9,6 +9,8 @@
 #include "playback.h"
 #include "text_util.h"
 
+#include <optional>
+
 #include <spdlog/spdlog.h>
 
 namespace
@@ -116,22 +118,30 @@ bool JumpToTrack(AudioPlayer &player, Playlist &playlist, size_t index, int step
     return false;
 }
 
-bool AdvanceIfFinished(AudioPlayer &player, Playlist &playlist, bool repeat, size_t *skipped)
+bool AdvanceIfFinished(AudioPlayer &player, Playlist &playlist, RepeatMode repeat, size_t *skipped)
 {
     // Asked for first: a track that ends right after this is dealt with next time
     const bool finished = player.hasFinished();
 
-    // Playback has already gone on to the track queued below
-    if (player.takeAdvance())
+    // Playback has already gone on to the track queued below. The play order may
+    // have changed since then.
+    if (const std::optional<size_t> index = player.takeAdvance())
     {
-        if (playlist.hasNext())
+        if (index != playlist.firstIndex())
         {
-            playlist.advance();
+            playlist.bringForward(*index);
         }
-        else
-        {
-            playlist.reset();
-        }
+        playlist.setIndex(*index);
+    }
+
+    std::optional<size_t> next = playlist.nextIndex();
+    if (repeat == RepeatMode::One)
+    {
+        next = playlist.currentIndex();
+    }
+    else if (!next && repeat == RepeatMode::All)
+    {
+        next = playlist.firstIndex();
     }
 
     if (!finished)
@@ -141,28 +151,24 @@ bool AdvanceIfFinished(AudioPlayer &player, Playlist &playlist, bool repeat, siz
         constexpr int64_t kQueueAheadMs = 10'000;
         const int64_t duration = player.getDuration(); // 0 if unknown
         const bool near_end = duration == 0 || duration - player.getPosition() < kQueueAheadMs;
-        if (near_end && (playlist.hasNext() || repeat))
+        if (near_end && next)
         {
-            const size_t next = playlist.hasNext() ? playlist.currentIndex() + 1 : 0;
-            player.queueNext(playlist.tracks()[next].filepath);
+            player.queueNext(playlist.tracks()[*next].filepath, *next);
+        }
+        else
+        {
+            player.clearNext(); // Repeat or shuffle may have changed since it was queued
         }
         return false;
     }
 
-    if (playlist.hasNext())
-    {
-        playlist.advance();
-    }
-    else if (repeat)
-    {
-        playlist.reset();
-    }
-    else
+    if (!next)
     {
         return true; // End of playlist
     }
 
-    if (LoadFirstPlayable(player, playlist, repeat, skipped))
+    playlist.setIndex(*next);
+    if (LoadFirstPlayable(player, playlist, repeat != RepeatMode::Off, skipped))
     {
         player.play();
         return false;

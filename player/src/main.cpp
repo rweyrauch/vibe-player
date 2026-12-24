@@ -317,7 +317,7 @@ bool HandleCommand(int ch,
 
 // Starts the next track once the current one has played to its end.
 // Returns true when there is nothing left to play.
-bool CheckAutoAdvance(AudioPlayer &player, Playlist &playlist, bool repeat)
+bool CheckAutoAdvance(AudioPlayer &player, Playlist &playlist, RepeatMode repeat)
 {
     const bool finished = player.hasFinished();
     const size_t index = playlist.currentIndex();
@@ -390,7 +390,7 @@ static int Run(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
-    const bool repeat = result.contains("repeat");
+    const RepeatMode repeat = result.contains("repeat") ? RepeatMode::All : RepeatMode::Off;
     const bool stdin_mode = result.contains("stdin");
     const bool file_mode = result.contains("file");
     const bool interactive = !result.contains("no-interactive");

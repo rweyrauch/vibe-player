@@ -39,7 +39,8 @@ public:
     std::string toM3u() const;
     bool saveToFile(const std::string& filepath, PlaylistFormat format = PlaylistFormat::TEXT) const;
 
-    // Navigation
+    // Navigation. Indexes are places in the playlist as written; shuffling
+    // changes only the order in which advance() and the like go through them.
     const TrackMetadata& current() const;
     const std::string& currentPath() const;
     bool advance();
@@ -49,7 +50,20 @@ public:
     size_t size() const;
     size_t currentIndex() const;
     void setIndex(size_t index);
-    void reset();  // Reset to beginning
+    void reset();  // Go to the first track to play
+
+    // The tracks before and after the current one in play order, if any
+    std::optional<size_t> nextIndex() const;
+    std::optional<size_t> previousIndex() const;
+    size_t firstIndex() const;
+
+    // Shuffled, every other track follows the current one once, in random order.
+    // Turning it off goes on from the current track in the playlist's own order.
+    void setShuffle(bool shuffle);
+    bool shuffled() const { return !order_.empty(); }
+    // When shuffled, has this track play right after the current one, so that
+    // jumping to it doesn't pass over the tracks still to come
+    void bringForward(size_t index);
 
     // Access
     const std::vector<TrackMetadata>& tracks() const { return tracks_; }
@@ -66,12 +80,14 @@ private:
     Playlist(const std::vector<TrackMetadata>& tracks);
     Playlist(const std::vector<std::string>& paths, std::string base_path);
 
+    size_t indexAt(size_t position) const; // of the track at a place in play order
     std::string resolvePath(const std::string& path) const;
 
     std::vector<TrackMetadata> tracks_;
     std::vector<std::string> paths_;
     std::string base_path_;
-    size_t current_index_;
+    std::vector<size_t> order_; // the tracks in play order; empty unless shuffled
+    size_t position_ = 0;       // of the current track, in play order
 };
 
 #endif // PLAYLIST_H
