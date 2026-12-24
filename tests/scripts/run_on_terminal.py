@@ -12,6 +12,9 @@
 # unless it exits. Prints its output without escape sequences, and exits with 3
 # if the program never drew anything.
 #
+# With KITTY_GRAPHICS=1 in the environment, the terminal says it is kitty, which
+# tells notcurses that it can show images.
+#
 # Copyright (c) 2026 Rick Weyrauch
 # SPDX-License-Identifier: MIT
 
@@ -35,9 +38,16 @@ def main():
     command = sys.argv[5:]
     keys = keys.encode().decode("unicode_escape").encode("latin-1")
 
+    # "I am a VT220 with the kitty keyboard protocol switched on"
+    answers = b"\x1b[?27u\x1b[?62;22c"
+    if os.environ.get("KITTY_GRAPHICS") == "1":
+        answers = b"\x1bP>|kitty(0.38.0)\x1b\\" + answers
+
     pid, terminal = pty.fork()
     if pid == 0:
-        fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
+        # Images need the size in pixels too: 10 x 20 for each character
+        size = struct.pack("HHHH", rows, columns, columns * 10, rows * 20)
+        fcntl.ioctl(0, termios.TIOCSWINSZ, size)
         os.environ.update(TERM="xterm-256color", LC_ALL="C.UTF-8")
         os.execvp(command[0], command)
 
@@ -58,8 +68,7 @@ def main():
                 break  # the program has exited
             output += data
             if b"\x1b[c" in data:
-                # "I am a VT220 with the kitty keyboard protocol switched on"
-                os.write(terminal, b"\x1b[?27u\x1b[?62;22c")
+                os.write(terminal, answers)
             if started is None and b"Volume" in output:
                 started = time.monotonic()
         if typed is None and started is not None and time.monotonic() - started > START_DELAY:

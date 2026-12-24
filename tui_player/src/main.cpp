@@ -116,6 +116,28 @@ const char* BlitterName(ncblitter_e blitter) {
     }
 }
 
+// Whether the terminal has the Kitty graphics protocol (kitty, Ghostty and others)
+bool HasKittyGraphics(const struct notcurses* context) {
+    switch (notcurses_check_pixel_support(context)) {
+        case NCPIXEL_KITTY_STATIC:
+        case NCPIXEL_KITTY_ANIMATED:
+        case NCPIXEL_KITTY_SELFREF:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// Picks the blitter for --blitter default: real pixels where the terminal has
+// Kitty graphics, else what notcurses picks, which is never pixels. Sixel is
+// left to --blitter pixel: it has fewer colors and is slow to redraw.
+ncblitter_e ResolveBlitter(const struct notcurses* context, ncblitter_e requested) {
+    if (requested == NCBLIT_DEFAULT && HasKittyGraphics(context)) {
+        return NCBLIT_PIXEL;
+    }
+    return requested;
+}
+
 // Try to blit with fallback support
 struct ncplane* BlitWithFallback(struct notcurses* nc, struct ncvisual* visual,
                                  struct ncvisual_options* vopts, ncblitter_e preferred_blitter) {
@@ -807,7 +829,9 @@ void DrawPlaylistView(struct ncplane* playlist_plane,
         return;
     }
 
-    // Clear the plane
+    // Clear the plane. Its empty cells are spaces, so the album art doesn't show
+    // through them.
+    ncplane_set_base(playlist_plane, " ", 0, 0);
     ncplane_erase(playlist_plane);
 
     // Get dimensions
@@ -1811,12 +1835,9 @@ static int Run(int argc, char *argv[])
                   << std::endl;
         return EXIT_FAILURE;
     }
-    const ncblitter_e selected_blitter = *parsed_blitter;
 
     // Initialize logger
     InitializeLogger(verbose);
-
-    spdlog::info("Selected blitter: {}", BlitterName(selected_blitter));
 
     // Load playlist
     std::optional<Playlist> playlist_opt;
@@ -1908,6 +1929,11 @@ static int Run(int argc, char *argv[])
         std::cerr << "Error: Failed to initialize notcurses" << std::endl;
         return EXIT_FAILURE;
     }
+
+    // The terminal's graphics support is only known once notcurses has started
+    const ncblitter_e selected_blitter = ResolveBlitter(nc, *parsed_blitter);
+    spdlog::info("Selected blitter: {} (requested: {})", BlitterName(selected_blitter),
+                 BlitterName(*parsed_blitter));
 
     UIPlanes planes;
     planes.stdplane = notcurses_stdplane(nc);
@@ -2073,9 +2099,16 @@ static int Run(int argc, char *argv[])
     bool show_lyrics = lyrics_at_start;
     LyricsLayout lyrics_layout = initial_lyrics_layout;
     int lyrics_anchor = INT_MIN;          // What the lyrics panel last showed (see LyricsAnchor)
-    const bool pixel_art = selected_blitter == NCBLIT_PIXEL;
+    // Without graphics support, the pixel blitter falls back to characters
+    const bool pixel_art = selected_blitter == NCBLIT_PIXEL && notcurses_canpixel(nc);
     auto lyricsGeometry = [&]() {
         return ComputeLyricsGeometry(planes, show_lyrics, lyrics_layout);
+    };
+    // Whether the help, the playlist or the lyrics are on top of the album art
+    auto artCovered = [&]() {
+        return planes.art_plane &&
+               (show_help || show_playlist ||
+                (show_lyrics && lyricsGeometry().style == LyricsStyle::Overlay));
     };
     auto drawLyrics = [&]() {
         if (!planes.art_plane)
@@ -2088,7 +2121,7 @@ static int Run(int argc, char *argv[])
             ncplane_move_yx(planes.art_plane, art_y, g.art_x);
         lyrics_anchor = LyricsAnchor(lyrics, player.getPosition(), player.getDuration(),
                                      LyricsContentRows(g), LyricsTextWidth(g));
-        DrawLyricsView(planes, show_lyrics, lyrics, lyrics_anchor, g, pixel_art);
+        DrawLyricsView(planes, show_lyrics, lyrics, lyrics_anchor, g, pixel_art && !artCovered());
     };
 
     // Start playing automatically
@@ -2147,7 +2180,11 @@ static int Run(int argc, char *argv[])
         // Render based on what needs updating
         if (needs_full_redraw)
         {
-            DrawUI(planes, player, playlist, show_help, selected_blitter);
+            // An image hides anything drawn over it, so the art is drawn with
+            // characters while something covers it
+            const ncblitter_e art_blitter =
+                pixel_art && artCovered() ? NCBLIT_DEFAULT : selected_blitter;
+            DrawUI(planes, player, playlist, show_help, art_blitter);
 
             // Draw playlist overlay if visible, otherwise move it to bottom of stack
             if (show_playlist && planes.playlist_plane)
