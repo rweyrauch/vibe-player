@@ -8,6 +8,7 @@
 
 #include "playlist_length.h"
 #include "similar_tracks.h"
+#include "variety.h"
 
 #include <algorithm>
 #include <charconv>
@@ -175,7 +176,7 @@ bool IsTooShort(const std::vector<TrackMetadata> &tracks, const PlaylistLength &
 }
 
 std::vector<TrackMetadata> FillToLength(std::vector<TrackMetadata> tracks, const PlaylistLength &length,
-                                        const std::vector<TrackMetadata> &library)
+                                        const std::vector<TrackMetadata> &library, size_t max_per_artist)
 {
     if (tracks.empty() || !IsTooShort(tracks, length))
     {
@@ -192,9 +193,11 @@ std::vector<TrackMetadata> FillToLength(std::vector<TrackMetadata> tracks, const
         examples.push_back(tracks[i * tracks.size() / example_count]);
     }
 
+    ArtistLimit limit(max_per_artist);
     std::set<std::string> paths, songs;
     for (const TrackMetadata &track : tracks)
     {
+        limit.add(track);
         paths.insert(track.filepath);
         songs.insert(SongName(track));
     }
@@ -202,13 +205,13 @@ std::vector<TrackMetadata> FillToLength(std::vector<TrackMetadata> tracks, const
 
     // First with some variety, then with as many by one artist as it takes
     int64_t playing_time = PlayingTime(tracks);
-    for (const size_t max_per_artist : {size_t{3}, std::numeric_limits<size_t>::max()})
+    for (const size_t max_of_each : {size_t{3}, std::numeric_limits<size_t>::max()})
     {
         std::vector<std::vector<size_t>> similar;
         size_t longest = 0;
         for (const TrackMetadata &example : examples)
         {
-            similar.push_back(SimilarTracks(example, library, library.size(), max_per_artist));
+            similar.push_back(SimilarTracks(example, library, library.size(), max_of_each));
             longest = std::max(longest, similar.back().size());
         }
         // The closest to each of the examples, then the second closest, and so on
@@ -222,10 +225,11 @@ std::vector<TrackMetadata> FillToLength(std::vector<TrackMetadata> tracks, const
                 }
                 const TrackMetadata &track = library[indices[rank]];
                 if (!Fits(track, tracks.size(), playing_time, length) || paths.contains(track.filepath) ||
-                    songs.contains(SongName(track)))
+                    songs.contains(SongName(track)) || !limit.allows(track))
                 {
                     continue;
                 }
+                limit.add(track);
                 paths.insert(track.filepath);
                 if (const std::string song = SongName(track); !song.empty())
                 {

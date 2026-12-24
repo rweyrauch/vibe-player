@@ -33,6 +33,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 - Extracts and caches track metadata
 - Shows the tokens used and an estimated cost after each Claude or ChatGPT playlist
 - Makes the playlist as long as you ask, in tracks or playing time, with every backend
+- Limits the tracks per artist and keeps them apart, if you want
 - Optional shuffle
 - Writes to stdout, or to an M3U or text file
 
@@ -220,6 +221,8 @@ Options:
 | `--year <years>` | Only tracks from a year (`1985`), a range (`1980-1989`, `2010-`, `-1969`) or a decade (`1980s`) |
 | `--tracks <n>` | Number of tracks in the playlist (see [Length](#playlist-length)) |
 | `--duration <time>` | About how long it should play: minutes, or a time such as `2h` or `1h30m` |
+| `--max-per-artist <n>` | Most tracks by the same artist (see [Variety](#variety)) |
+| `--spread-artists` | Avoid two tracks in a row by the same artist |
 | `--shuffle` | Shuffle the playlist |
 | `--save <file>` | Save to a file instead of stdout: M3U if the name ends in `.m3u` or `.m3u8`, otherwise one path per line |
 | `--force-scan` | Rescan metadata, ignoring the cache |
@@ -247,6 +250,20 @@ With `--prompt` or `--like`, the filters narrow the library first, so the AI onl
 With `--duration`, the playlist ends as close to that time as the tracks allow, usually within a few minutes. Tracks whose playing time isn't known are left out. The song given with `--like` always stays and counts toward the length.
 
 With `--directory`, or with filters and no AI, the playlist is cut but not filled up. Add `--shuffle` for a random pick.
+
+#### Variety
+
+`--max-per-artist` and `--spread-artists` keep one artist from taking over. vibe-playlist enforces both itself, also when an AI chose the tracks, and with filters or `--directory`:
+
+```bash
+./vibe-playlist --library ~/Music --prompt "90s rock" --max-per-artist 2 --spread-artists
+./vibe-playlist --library ~/Music --genre jazz --shuffle --max-per-artist 3 --tracks 30
+```
+
+- `--max-per-artist` keeps the first tracks by each artist and leaves out the rest. Tracks added to reach a length keep to the limit too.
+- `--spread-artists` moves tracks only where two by the same artist would play in a row. If one artist has too many tracks for that, it does the best it can and says so.
+
+"The Beatles" and "Beatles" count as the same artist, and "Santana feat. Rob Thomas" counts as Santana. Tracks without an artist, or by "Various Artists", aren't limited. The song given with `--like` stays first and counts toward the limit.
 
 ### Playing playlists
 

@@ -10,6 +10,7 @@
 #define AI_PROMPT_BUILDER_H
 
 #include "metadata.h"
+#include "variety.h"
 #include <string>
 #include <vector>
 #include <nlohmann/json.hpp>
@@ -22,6 +23,7 @@ struct PromptConfig
     bool include_genre = true;
     bool include_year = true;
     size_t track_count = 0; // How many to ask for; 0 leaves it to the model
+    VarietyRules variety;
 };
 
 class AIPromptBuilder
@@ -34,9 +36,11 @@ public:
     static std::string toolSearchInstructions();
 
     // First user message: the library size and the user's request, the track to
-    // find more like, or both. With a track_count, asks for that many tracks.
+    // find more like, or both. With a track_count, asks for that many tracks,
+    // and with rules for variety, to keep to them.
     static std::string toolSearchUserMessage(const std::string &user_request, size_t library_size,
-                                             const TrackMetadata *like = nullptr, size_t track_count = 0);
+                                             const TrackMetadata *like = nullptr, size_t track_count = 0,
+                                             const VarietyRules &variety = {});
 
     // JSON Schema for the final answer: {"tracks": [library indices in play order]}
     static nlohmann::json playlistSchema();

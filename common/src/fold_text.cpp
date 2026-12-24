@@ -8,6 +8,7 @@
 
 #include "fold_text.h"
 
+#include <cctype>
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
@@ -41,4 +42,31 @@ std::string FoldText(const std::string &text)
         i += static_cast<size_t>(bytes);
     }
     return result;
+}
+
+std::string FoldWords(const std::string &text)
+{
+    std::string words;
+    for (const char ch : FoldText(text))
+    {
+        const auto c = static_cast<unsigned char>(ch);
+        if (c >= 0x80 || std::isalnum(c))
+        {
+            words += words.empty() ? " " : "";
+            words += ch;
+        }
+        else if (ch == '&')
+        {
+            words += words.ends_with(' ') ? "and " : " and "; // Simon & Garfunkel
+        }
+        else if (!words.empty() && !words.ends_with(' '))
+        {
+            words += ' ';
+        }
+    }
+    if (!words.empty() && !words.ends_with(' '))
+    {
+        words += ' ';
+    }
+    return words;
 }

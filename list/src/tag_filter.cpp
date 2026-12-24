@@ -19,38 +19,9 @@
 
 namespace
 {
-// The words of a text with a space around each, so that whole words can be found
-// in it: " the beatles ". Empty if there are none.
-std::string Words(const std::string &text)
-{
-    std::string words;
-    for (const char ch : FoldText(SanitizeUtf8(text)))
-    {
-        const auto c = static_cast<unsigned char>(ch);
-        if (c >= 0x80 || std::isalnum(c))
-        {
-            words += words.empty() ? " " : "";
-            words += ch;
-        }
-        else if (ch == '&')
-        {
-            words += words.ends_with(' ') ? "and " : " and "; // Simon & Garfunkel
-        }
-        else if (!words.empty() && !words.ends_with(' '))
-        {
-            words += ' ';
-        }
-    }
-    if (!words.empty() && !words.ends_with(' '))
-    {
-        words += ' ';
-    }
-    return words;
-}
-
 bool AddWords(const std::string &text, std::vector<std::string> &list)
 {
-    std::string words = Words(text);
+    std::string words = FoldWords(SanitizeUtf8(text));
     if (words.empty())
     {
         return false;
@@ -65,7 +36,7 @@ bool HasOneOf(const std::optional<std::string> &tag, const std::vector<std::stri
     {
         return true;
     }
-    const std::string words = Words(tag.value_or(""));
+    const std::string words = FoldWords(SanitizeUtf8(tag.value_or("")));
     return std::ranges::any_of(wanted, [&](const std::string &w) { return words.find(w) != std::string::npos; });
 }
 

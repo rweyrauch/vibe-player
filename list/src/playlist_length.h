@@ -51,9 +51,10 @@ std::vector<TrackMetadata> CutToLength(const std::vector<TrackMetadata> &tracks,
 
 // Adds tracks from the library to the end of a playlist that is too short: those
 // most like the ones already in it, by their tags. The result can still be too
-// short, if there is nothing similar left.
+// short, if there is nothing similar left, or only tracks over the limit per artist
+// (0 for no limit).
 std::vector<TrackMetadata> FillToLength(std::vector<TrackMetadata> tracks, const PlaylistLength &length,
-                                        const std::vector<TrackMetadata> &library);
+                                        const std::vector<TrackMetadata> &library, size_t max_per_artist = 0);
 
 // Whether a playlist is so short that FillToLength should add to it
 bool IsTooShort(const std::vector<TrackMetadata> &tracks, const PlaylistLength &length);
