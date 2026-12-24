@@ -13,9 +13,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 
 #include "miniaudio.h"
+#include "sample_tap.h"
 #include "track_stream.h"
 
 class AudioPlayer
@@ -45,6 +47,10 @@ public:
     void seek(int64_t position); // position in milliseconds
     int64_t getPosition() const; // position in milliseconds
     int64_t getDuration() const; // duration in milliseconds
+    // The last samples played, in one channel and before the volume is applied.
+    // See SampleTap.
+    void latestSamples(std::span<float> output) const { tap_.latest(output); }
+    uint32_t sampleRate() const { return stream_.sampleRate(); }
     void cleanup();
 
 private:
@@ -52,8 +58,10 @@ private:
     // is started; everything else runs on the caller's thread.
     // - stream_ says what may be called from which thread. It is opened and closed
     //   only while the device is uninitialized (no callback running).
+    // - tap_ takes the samples from the callback to the other thread.
     // - Other state the callback reads or writes is atomic.
     TrackStream stream_;
+    SampleTap tap_;
     ma_device device_{};
     bool device_initialized_ = false;
     std::atomic<bool> playing_{false};
