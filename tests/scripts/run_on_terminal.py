@@ -18,6 +18,9 @@
 # END_SIGNAL=NAME, such as TERM, the program is sent that signal at the end and
 # gets 3 seconds to exit, or else this exits with 4.
 #
+# TERMINAL_COLORS="TEXT BACKGROUND COLOR0 COLOR1..." has the terminal report these
+# colors, each as RRGGBB. With KEEP_ESCAPES=1, the output is printed as it is.
+#
 # Copyright (c) 2026 Rick Weyrauch
 # SPDX-License-Identifier: MIT
 
@@ -46,12 +49,18 @@ def main():
     if os.environ.get("KITTY_GRAPHICS") == "1":
         answers = b"\x1bP>|kitty(0.38.0)\x1b\\" + answers
 
+    colors = os.environ.get("TERMINAL_COLORS", "").split()
+    if colors:
+        names = ["10", "11"] + [f"4;{i}" for i in range(len(colors) - 2)]
+        replies = [f"\x1b]{name};rgb:{c[0:2]}/{c[2:4]}/{c[4:6]}\x1b\\" for name, c in zip(names, colors)]
+        answers = "".join(replies).encode() + answers
+
     pid, terminal = pty.fork()
     if pid == 0:
         # Images need the size in pixels too: 10 x 20 for each character
         size = struct.pack("HHHH", rows, columns, columns * 10, rows * 20)
         fcntl.ioctl(0, termios.TIOCSWINSZ, size)
-        os.environ.update(TERM="xterm-256color", LC_ALL="C.UTF-8")
+        os.environ.update(TERM="xterm-256color", COLORTERM="truecolor", LC_ALL="C.UTF-8")
         os.execvp(command[0], command)
 
     output = b""
@@ -103,7 +112,9 @@ def main():
         except ProcessLookupError:
             pass
         os.waitpid(pid, 0)
-    text = re.sub(rb"\x1b\[[0-9;:?=<>]*[A-Za-z]", b"", output)
+    text = output
+    if os.environ.get("KEEP_ESCAPES") != "1":
+        text = re.sub(rb"\x1b\[[0-9;:?=<>]*[A-Za-z]", b"", output)
     sys.stdout.buffer.write(text)
     if end_signal and not exited:
         sys.exit(4)

@@ -29,6 +29,8 @@ match the version in `CMakeLists.txt`.
 - Page Up, Page Down, Home and End move through the playlist in tui-player, and
   the mouse works too: scroll the playlist, click a track to play it, or click
   the progress bar to go there. To select text, hold Shift in most terminals.
+- `--theme` in tui-player picks one of the built-in themes: `dark`, `light`,
+  `nord`, `gruvbox` or `solarized-light`.
 - Both players remember the playlist, track and position on quitting. `--resume`
   continues there, and without a playlist they ask whether to.
 - Gapless playback in vibe-player and tui-player, for live and continuous
@@ -38,6 +40,8 @@ match the version in `CMakeLists.txt`.
 
 ### Changed
 
+- tui-player uses the colors of the terminal's own theme, also on light
+  backgrounds, instead of fixed ones for a dark terminal.
 - Only warnings and errors are logged by default. `--verbose` logs everything.
 
 ## [1.0.3] - 2026-12-23
