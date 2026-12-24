@@ -144,10 +144,15 @@ plain() {
     printf '%s' "$1" | tr '\r' '\n' | sed -E 's/\x1B\[[0-9;?]*[A-Za-z]//g'
 }
 
+# run_tests [NAME]: runs the test with exactly that name or, if there is none,
+# every test with NAME in its name; all of them without NAME
 run_tests() {
     local names
     names=$(declare -F | awk '{print $3}' | grep '^test_' )
     local filter="${1:-}"
+    if declare -F "$filter" >/dev/null && [[ "$filter" == test_* ]]; then
+        names="$filter"
+    fi
     for name in $names; do
         if [[ -n "$filter" && "$name" != *"$filter"* ]]; then
             continue
@@ -173,6 +178,10 @@ run_tests() {
     done
     echo
     echo "$PASSED passed, $FAILED failed"
+    if [[ $((PASSED + FAILED)) -eq 0 ]]; then
+        echo "No test matches: $filter" >&2
+        exit 2
+    fi
     if [[ $FAILED -gt 0 ]]; then
         printf '  %s\n' "${FAILED_NAMES[@]}"
         exit 1

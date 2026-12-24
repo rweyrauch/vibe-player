@@ -191,12 +191,15 @@ test_shuffle_and_repeat_keys() {
     grep -aq "Shuffle" <<<"$OUT" || fail "shuffle is not shown"
     # Only what changes on the screen is sent, which may leave out the space
     grep -aqE "Repeat ?all" <<<"$OUT" || fail "repeat all is not shown"
-    on_terminal rr list.txt
+    # The screen may or may not be drawn between two keys, so look at what a
+    # resized window shows after both
+    RESIZE_ROWS=30 on_terminal rr list.txt
     grep -aqE "Repeat ?one" <<<"$OUT" || fail "repeat one is not shown"
     # --repeat starts with repeat all
     on_terminal q --repeat list.txt
     grep -aq "Repeat all" <<<"$OUT" || fail "--repeat is not shown"
-    on_terminal zz list.txt
+    RESIZE_ROWS=30 on_terminal zz list.txt
+    grep -aqE "Track ?1 ?of ?2" <<<"$OUT" || fail "the status is not shown"
     ! grep -aq "Shuffle" <<<"$OUT" || fail "shuffle still on after a second press"
 }
 
