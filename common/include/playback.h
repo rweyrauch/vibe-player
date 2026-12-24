@@ -18,6 +18,15 @@
 #include "player.h"
 #include "playlist.h"
 
+// What to do after a track: go on to the next and stop after the last one, go on
+// and start again after the last one, or play the same track again
+enum class RepeatMode
+{
+    Off,
+    All,
+    One
+};
+
 // Loads the playlist's current track or, if it can't be loaded, the first one
 // after it that can (continuing from the first track when wrap is set). Each
 // track is tried at most once. Does not start playback. Returns false if no
@@ -31,10 +40,9 @@ bool LoadFirstPlayable(AudioPlayer &player, Playlist &playlist, bool wrap, size_
 bool JumpToTrack(AudioPlayer &player, Playlist &playlist, size_t index, int step, size_t *skipped = nullptr);
 
 // Call this often while playing. Moves on to the next track that can be loaded
-// once the current one has played to its end (after the last track, the first
-// when repeat is set). Tracks with the same audio format follow each other
+// once the current one has played to its end, as repeat says. Tracks with the same audio format follow each other
 // without a gap: the player goes on by itself, and this updates the playlist.
 // Returns true when there is nothing left to play.
-bool AdvanceIfFinished(AudioPlayer &player, Playlist &playlist, bool repeat, size_t *skipped = nullptr);
+bool AdvanceIfFinished(AudioPlayer &player, Playlist &playlist, RepeatMode repeat, size_t *skipped = nullptr);
 
 #endif // PLAYBACK_H

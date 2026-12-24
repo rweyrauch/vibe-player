@@ -190,10 +190,10 @@ TEST_F(PlaybackTest, AdvanceIfFinishedMovesOnAndStopsAtTheEnd)
     ASSERT_TRUE(LoadFirstPlayable(player, p, false));
     player.play(); // not polled until the end, so nothing is queued
     ASSERT_TRUE(WaitForEnd(player, std::chrono::seconds(3)));
-    EXPECT_FALSE(AdvanceIfFinished(player, p, false));
+    EXPECT_FALSE(AdvanceIfFinished(player, p, RepeatMode::Off));
     EXPECT_EQ(p.currentIndex(), 1u);
     ASSERT_TRUE(WaitForEnd(player, std::chrono::seconds(3)));
-    EXPECT_TRUE(AdvanceIfFinished(player, p, false)); // end of the playlist
+    EXPECT_TRUE(AdvanceIfFinished(player, p, RepeatMode::Off)); // end of the playlist
 }
 
 TEST_F(PlaybackTest, AdvanceIfFinishedRepeats)
@@ -203,13 +203,13 @@ TEST_F(PlaybackTest, AdvanceIfFinishedRepeats)
     ASSERT_TRUE(LoadFirstPlayable(player, p, true));
     player.play();
     ASSERT_TRUE(WaitForEnd(player, std::chrono::seconds(3)));
-    EXPECT_FALSE(AdvanceIfFinished(player, p, /*repeat=*/true));
+    EXPECT_FALSE(AdvanceIfFinished(player, p, RepeatMode::All));
     EXPECT_EQ(p.currentIndex(), 0u);
     EXPECT_TRUE(player.isPlaying());
 }
 
 // Polls the way the players do until the playlist gets to index
-static bool PollUntilIndex(AudioPlayer &player, Playlist &p, size_t index, bool repeat, bool *finished)
+static bool PollUntilIndex(AudioPlayer &player, Playlist &p, size_t index, RepeatMode repeat, bool *finished)
 {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
     while (std::chrono::steady_clock::now() < deadline)
@@ -231,9 +231,9 @@ TEST_F(PlaybackTest, TracksFollowWithoutStopping)
     ASSERT_TRUE(LoadFirstPlayable(player, p, false));
     player.play();
     bool finished = false;
-    EXPECT_TRUE(PollUntilIndex(player, p, 1, /*repeat=*/true, &finished));
+    EXPECT_TRUE(PollUntilIndex(player, p, 1, RepeatMode::All, &finished));
     EXPECT_TRUE(player.isPlaying());
-    EXPECT_TRUE(PollUntilIndex(player, p, 0, /*repeat=*/true, &finished)); // and around again
+    EXPECT_TRUE(PollUntilIndex(player, p, 0, RepeatMode::All, &finished)); // and around again
     EXPECT_TRUE(player.isPlaying());
     EXPECT_FALSE(finished); // it never stopped in between
 }
@@ -243,11 +243,11 @@ TEST_F(PlaybackTest, AQueuedTrackMayAlsoHaveEnded)
     AudioPlayer player;
     Playlist p = Make({good_a_, good_b_});
     ASSERT_TRUE(LoadFirstPlayable(player, p, false));
-    EXPECT_FALSE(AdvanceIfFinished(player, p, false)); // queues the second track
+    EXPECT_FALSE(AdvanceIfFinished(player, p, RepeatMode::Off)); // queues the second track
     EXPECT_EQ(p.currentIndex(), 0u);
     player.play();
     ASSERT_TRUE(WaitForEnd(player, std::chrono::seconds(3))); // of both
-    EXPECT_TRUE(AdvanceIfFinished(player, p, false));
+    EXPECT_TRUE(AdvanceIfFinished(player, p, RepeatMode::Off));
     EXPECT_EQ(p.currentIndex(), 1u);
 }
 
@@ -258,7 +258,7 @@ TEST_F(PlaybackTest, AnUnreadableTrackIsStillSkipped)
     ASSERT_TRUE(LoadFirstPlayable(player, p, false));
     player.play();
     bool finished = false;
-    EXPECT_TRUE(PollUntilIndex(player, p, 2, false, &finished));
+    EXPECT_TRUE(PollUntilIndex(player, p, 2, RepeatMode::Off, &finished));
     EXPECT_TRUE(player.isPlaying());
 }
 
@@ -268,9 +268,61 @@ TEST_F(PlaybackTest, JumpingDropsTheQueuedTrack)
     Playlist p = Make({good_a_, good_b_, good_a_});
     ASSERT_TRUE(LoadFirstPlayable(player, p, false));
     player.play();
-    EXPECT_FALSE(AdvanceIfFinished(player, p, false)); // queues the second track
+    EXPECT_FALSE(AdvanceIfFinished(player, p, RepeatMode::Off)); // queues the second track
     ASSERT_TRUE(JumpToTrack(player, p, 2, +1));
     ASSERT_TRUE(WaitForEnd(player, std::chrono::seconds(3)));
-    EXPECT_TRUE(AdvanceIfFinished(player, p, false));
+    EXPECT_TRUE(AdvanceIfFinished(player, p, RepeatMode::Off));
     EXPECT_EQ(p.currentIndex(), 2u);
+}
+
+TEST_F(PlaybackTest, RepeatOnePlaysTheSameTrackAgain)
+{
+    AudioPlayer player;
+    Playlist p = Make({good_a_, good_b_});
+    ASSERT_TRUE(LoadFirstPlayable(player, p, false));
+    player.play();
+    // Three times its length, with and without polling in time to queue it
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(900);
+    while (std::chrono::steady_clock::now() < deadline)
+    {
+        ASSERT_FALSE(AdvanceIfFinished(player, p, RepeatMode::One));
+        ASSERT_EQ(p.currentIndex(), 0u);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    EXPECT_TRUE(player.isPlaying());
+    player.clearNext();
+    ASSERT_TRUE(WaitForEnd(player, std::chrono::seconds(3)));
+    EXPECT_FALSE(AdvanceIfFinished(player, p, RepeatMode::One));
+    EXPECT_EQ(p.currentIndex(), 0u);
+    EXPECT_TRUE(player.isPlaying());
+}
+
+TEST_F(PlaybackTest, TurningRepeatOffDropsTheQueuedTrack)
+{
+    AudioPlayer player;
+    Playlist p = Make({good_a_});
+    ASSERT_TRUE(LoadFirstPlayable(player, p, false));
+    EXPECT_FALSE(AdvanceIfFinished(player, p, RepeatMode::One)); // queues it again
+    EXPECT_FALSE(AdvanceIfFinished(player, p, RepeatMode::Off));
+    player.play();
+    ASSERT_TRUE(WaitForEnd(player, std::chrono::seconds(3)));
+    EXPECT_TRUE(AdvanceIfFinished(player, p, RepeatMode::Off));
+}
+
+TEST_F(PlaybackTest, ShufflingAfterTheChangeOfTrackKeepsTheRightTrack)
+{
+    AudioPlayer player;
+    Playlist p = Make({good_a_, good_b_, good_a_, good_b_, good_a_, good_b_});
+    ASSERT_TRUE(LoadFirstPlayable(player, p, false));
+    EXPECT_FALSE(AdvanceIfFinished(player, p, RepeatMode::Off)); // queues the second track
+    player.play();
+    ASSERT_TRUE(WaitForEnd(player, std::chrono::seconds(3))); // of both
+    // The player is on the second track, but the playlist doesn't know yet
+    p.setShuffle(true);
+    EXPECT_FALSE(AdvanceIfFinished(player, p, RepeatMode::Off));
+    EXPECT_EQ(p.previousIndex(), 1u);
+    size_t left = 0;
+    while (p.advance())
+        ++left;
+    EXPECT_EQ(left, 3u); // of six: two played and one playing
 }

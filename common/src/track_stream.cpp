@@ -29,6 +29,7 @@
 
 struct TrackStream::Track
 {
+    size_t id = 0; // as given to queueNext()
     bool opened = false;
     ma_decoder decoder{}; // holds pointers to itself, so a Track can't be moved
     uint64_t start = 0;   // first frame to play
@@ -205,7 +206,8 @@ void TrackStream::close()
     current_.reset();
     next_.reset();
     previous_.reset();
-    next_tried_ = false;
+    advanced_ = false;
+    next_id_.reset();
     finished_ = false;
     position_frames_ = 0;
     duration_ms_ = 0;
@@ -213,34 +215,49 @@ void TrackStream::close()
     channels_ = 0;
 }
 
-bool TrackStream::queueNext(const std::string &filename)
+bool TrackStream::queueNext(const std::string &filename, size_t id)
 {
-    if (!next_tried_ && isOpen())
-    {
-        next_tried_ = true;
-        auto track = OpenTrack(filename);
-        if (track && track->decoder.outputSampleRate == sample_rate_ && track->decoder.outputChannels == channels_)
-        {
-            const std::lock_guard<std::mutex> lock(mutex_);
-            next_ = std::move(track);
-            return true;
-        }
-    }
+    if (!isOpen())
+        return false;
+    if (next_id_ == id)
+        return next_accepted_;
+
+    auto track = OpenTrack(filename);
+    if (track && (track->decoder.outputSampleRate != sample_rate_ || track->decoder.outputChannels != channels_))
+        track.reset();
+    if (track)
+        track->id = id;
+
     const std::lock_guard<std::mutex> lock(mutex_);
-    return next_ != nullptr;
+    // If the track queued before has just taken over, takeAdvance() comes first
+    if (previous_)
+        return false;
+    next_.swap(track); // The old one is freed after the lock is released
+    next_id_ = id;
+    next_accepted_ = next_ != nullptr;
+    return next_accepted_;
 }
 
-bool TrackStream::takeAdvance()
+void TrackStream::clearNext()
 {
-    std::unique_ptr<Track> played;
-    {
-        const std::lock_guard<std::mutex> lock(mutex_);
-        played = std::move(previous_);
-    }
-    if (!played)
-        return false;
-    next_tried_ = false;
-    return true;
+    if (!next_id_)
+        return;
+    std::unique_ptr<Track> dropped; // Freed after the lock is released
+    const std::lock_guard<std::mutex> lock(mutex_);
+    dropped = std::move(next_);
+    next_id_.reset();
+}
+
+std::optional<size_t> TrackStream::takeAdvance()
+{
+    if (!advanced_)
+        return std::nullopt;
+    std::unique_ptr<Track> played; // Freed after the lock is released
+    const std::lock_guard<std::mutex> lock(mutex_);
+    played = std::move(previous_);
+    advanced_ = false;
+    next_id_.reset();
+    return current_->id;
 }
 
 uint32_t TrackStream::read(float *output, uint32_t frame_count)
@@ -277,6 +294,7 @@ uint32_t TrackStream::read(float *output, uint32_t frame_count)
         current_ = std::move(next_);
         position_frames_ = 0;
         duration_ms_ = current_->durationMs();
+        advanced_ = true;
     }
     return total;
 }

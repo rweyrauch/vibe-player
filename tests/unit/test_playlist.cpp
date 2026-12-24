@@ -14,8 +14,11 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <filesystem>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -179,6 +182,100 @@ TEST(PlaylistNavigation, SingleTrack)
     EXPECT_FALSE(p.hasNext());
     EXPECT_FALSE(p.hasPrevious());
     EXPECT_FALSE(p.advance());
+}
+
+// Every track from the current one on, in play order
+static std::vector<size_t> PlayOrder(Playlist p)
+{
+    std::vector<size_t> order{p.currentIndex()};
+    while (p.advance())
+        order.push_back(p.currentIndex());
+    return order;
+}
+
+static Playlist TwentyTracks()
+{
+    std::vector<TrackMetadata> tracks;
+    tracks.reserve(20);
+    for (int i = 0; i < 20; ++i)
+        tracks.push_back(Track("/m/" + std::to_string(i) + ".mp3"));
+    return Playlist::fromTracks(tracks);
+}
+
+TEST(PlaylistShuffle, PlaysEveryOtherTrackOnceAfterTheCurrentOne)
+{
+    Playlist p = TwentyTracks();
+    p.setIndex(5);
+    p.setShuffle(true);
+    EXPECT_TRUE(p.shuffled());
+    EXPECT_EQ(p.currentIndex(), 5U);
+    EXPECT_FALSE(p.hasPrevious());
+
+    std::vector<size_t> order = PlayOrder(p);
+    EXPECT_EQ(order.front(), 5U);
+    EXPECT_FALSE(std::ranges::is_sorted(order.begin() + 1, order.end())); // 1 in 19! that it is
+    std::ranges::sort(order);
+    ASSERT_EQ(order.size(), 20U);
+    for (size_t i = 0; i < order.size(); ++i)
+        EXPECT_EQ(order[i], i);
+    EXPECT_EQ(p.tracks()[3].filepath, "/m/3.mp3"); // the playlist itself is unchanged
+}
+
+TEST(PlaylistShuffle, NextAndPreviousRetraceTheSameOrder)
+{
+    Playlist p = TwentyTracks();
+    p.setShuffle(true);
+    const size_t second = p.nextIndex().value();
+    ASSERT_TRUE(p.advance());
+    EXPECT_EQ(p.currentIndex(), second);
+    EXPECT_EQ(p.previousIndex(), 0U);
+    ASSERT_TRUE(p.previous());
+    EXPECT_EQ(p.nextIndex(), second);
+}
+
+TEST(PlaylistShuffle, TurningItOffGoesOnInThePlaylistsOrder)
+{
+    Playlist p = TwentyTracks();
+    p.setShuffle(true);
+    p.setIndex(7);
+    p.setShuffle(false);
+    EXPECT_FALSE(p.shuffled());
+    EXPECT_EQ(p.currentIndex(), 7U);
+    EXPECT_EQ(p.nextIndex(), 8U);
+    EXPECT_EQ(p.previousIndex(), 6U);
+}
+
+TEST(PlaylistShuffle, BringingATrackForwardLosesNoOthers)
+{
+    Playlist p = TwentyTracks();
+    p.setShuffle(true);
+    for (int i = 0; i < 4; ++i)
+        p.advance();
+    const size_t current = p.currentIndex();
+    const std::vector<size_t> to_come = PlayOrder(p);
+
+    p.bringForward(to_come.back()); // still to come: moves up
+    EXPECT_EQ(p.currentIndex(), current);
+    EXPECT_EQ(p.nextIndex(), to_come.back());
+    EXPECT_EQ(PlayOrder(p).size(), to_come.size());
+
+    p.bringForward(p.firstIndex()); // already played: plays again
+    EXPECT_EQ(p.currentIndex(), current);
+    EXPECT_EQ(p.nextIndex(), 0U);
+    EXPECT_EQ(PlayOrder(p).size(), to_come.size() + 1);
+
+    p.bringForward(current); // nothing to do
+    EXPECT_EQ(p.currentIndex(), current);
+}
+
+TEST(PlaylistShuffle, OneTrack)
+{
+    Playlist p = Playlist::fromTracks({Track("/m/a.mp3")});
+    p.setShuffle(true);
+    EXPECT_FALSE(p.nextIndex());
+    EXPECT_FALSE(p.previousIndex());
+    p.bringForward(0);
+    EXPECT_EQ(p.currentIndex(), 0U);
 }
 
 TEST(PlaylistWrite, TextHasOnePathPerLine)
