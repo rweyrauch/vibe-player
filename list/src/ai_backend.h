@@ -9,6 +9,7 @@
 #ifndef AI_BACKEND_H
 #define AI_BACKEND_H
 
+#include "api_usage.h"
 #include "metadata.h"
 #include "reporter.h"
 #include "variety.h"
@@ -60,6 +61,10 @@ public:
     // Has generate() end early, without a playlist, when another thread requests it
     void setStopToken(std::stop_token stop) { stop_ = std::move(stop); }
 
+    // Whether its requests cost money, and what they have cost since it was made
+    virtual bool costsMoney() const { return false; }
+    const Spending &spending() const { return spending_; }
+
     // Backend name for display/logging
     virtual std::string name() const = 0;
 
@@ -72,6 +77,7 @@ protected:
     VarietyRules variety_;
     std::vector<size_t> current_; // the playlist to change; empty for a new one
     Reporter reporter_;
+    Spending spending_;
     std::stop_token stop_;
 };
 

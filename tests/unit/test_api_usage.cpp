@@ -109,3 +109,23 @@ TEST(UsageMeter, LargeAndTinyAmounts)
     tiny.add({10, 0, 0, 1});
     EXPECT_NE(tiny.summary().find("cost: less than $0.0001 at"), std::string::npos);
 }
+
+TEST(Spending, AddsUpWhatIsKnown)
+{
+    Spending spending;
+    EXPECT_EQ(spending.describe(), "nothing");
+    spending.add(UsageMeter("claude-haiku-5-5")); // No request was answered
+    EXPECT_EQ(spending.describe(), "nothing");
+    UsageMeter known("claude-opus-5-5"), unknown("some-model");
+    known.add({10'000, 0, 0, 1'000}); // $0.04 and $0.02
+    unknown.add({10'000, 0, 0, 1'000});
+    Spending only_unknown;
+    only_unknown.add(unknown);
+    EXPECT_EQ(only_unknown.describe(), "unknown");
+    spending.add(known);
+    EXPECT_EQ(spending.describe(), "about $0.0600");
+    spending.add(known);
+    EXPECT_EQ(spending.describe(), "about $0.12");
+    spending.add(unknown);
+    EXPECT_EQ(spending.describe(), "more than $0.12");
+}

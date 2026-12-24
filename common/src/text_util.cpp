@@ -10,6 +10,7 @@
 
 #include <cwchar>
 #include <clocale>
+#include <sstream>
 
 // Removes invalid UTF-8 sequences and overlong encodings
 std::string SanitizeUtf8(const std::string &input)
@@ -252,4 +253,43 @@ std::string PadToColumns(const std::string &text, size_t columns, const std::str
     if (width < columns)
         fitted.append(columns - width, ' ');
     return fitted;
+}
+
+std::vector<std::string> WrapText(const std::string &text, size_t max_columns)
+{
+    std::vector<std::string> lines;
+    if (max_columns == 0)
+        return lines;
+
+    std::istringstream paragraphs(SanitizeUtf8(text));
+    std::string paragraph;
+    while (std::getline(paragraphs, paragraph))
+    {
+        std::istringstream words(paragraph);
+        std::string word, line;
+        while (words >> word)
+        {
+            std::string longer = line;
+            longer.append(line.empty() ? "" : " ").append(word);
+            if (DisplayWidth(longer) <= max_columns)
+            {
+                line = longer;
+                continue;
+            }
+            if (!line.empty())
+                lines.push_back(line);
+            // A word that is too long for a line is split
+            while (DisplayWidth(word) > max_columns)
+            {
+                const std::string part = FitToColumns(word, max_columns, "");
+                if (part.empty())
+                    return lines; // Not even one wide character fits
+                lines.push_back(part);
+                word = word.substr(part.size());
+            }
+            line = word;
+        }
+        lines.push_back(line);
+    }
+    return lines;
 }

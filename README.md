@@ -28,6 +28,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 - Builds playlists from a directory, a single file, or a text prompt
 - Finds more songs like one you give it
 - Changes a playlist you already have, as you ask
+- Has a full-screen [chat](#chat), to make a playlist and keep changing it until it is right
 - Picks tracks by genre, artist and year, without AI
 - AI backends: Claude, ChatGPT, llama.cpp (local), or plain keyword matching
 - The Claude and ChatGPT backends search the whole library using tool calls; llama.cpp is shown 50 tracks, chosen to match words in the prompt
@@ -193,6 +194,9 @@ Playlist from a directory:
 # Change a playlist you already have
 ./vibe-playlist --library ~/Music --refine old.m3u --prompt "but slower" --save new.m3u
 
+# In a full-screen chat
+./vibe-playlist --library ~/Music --tui
+
 # By genre, artist or year, without AI
 ./vibe-playlist --library ~/Music --genre rock --year 1980-1989 --shuffle
 
@@ -215,6 +219,8 @@ Options:
 | `--prompt <text>` | Describe the playlist you want |
 | `--like <file>` | Find more songs like this one. Add `--prompt` to say what should be different |
 | `--refine <playlist>` | Change this playlist as `--prompt` says (see [Refining](#refining-a-playlist)) |
+| `--tui` | Make and change a playlist in a full-screen [chat](#chat) |
+| `--theme <theme>` | Colors of the chat: `terminal` (the default) or a [built-in theme](#themes) |
 | `--ai-backend <type>` | `claude`, `chatgpt`, `llamacpp` or `keyword` (default: `claude`) |
 | `--claude-model <model>` | `fast`, `balanced`, `best` or a full model ID (default: `fast`) |
 | `--chatgpt-model <model>` | `fast`, `balanced`, `best` or a full model ID (default: `fast`) |
@@ -248,6 +254,41 @@ vibe-playlist then says how many tracks were kept, removed and added. The playli
 - It works with `claude`, `chatgpt` and `llamacpp`. The `keyword` backend can't tell what a change means.
 - The playlist can have up to 500 tracks. Tracks in it don't have to be in the library. Files that can't be read are left out, with a warning.
 - The length and variety options work as usual. The filters also apply to the tracks already in the playlist. Without `--tracks` or `--duration`, the AI is asked to keep it about as long as it was.
+
+#### Chat
+
+`--tui` opens a full-screen chat with the AI, with the playlist beside it:
+
+```bash
+./vibe-playlist --library ~/Music --tui
+./vibe-playlist --library ~/Music --tui --prompt "songs for a long drive" --max-per-artist 2
+./vibe-playlist --library ~/Music --tui --refine party.m3u
+```
+
+Say what you want to hear, and then what to change: "slower", "no more than one song by Queen", "end with something quiet". Each message is a request to the AI that keeps what still fits. It also gets your earlier messages about this playlist, so "even slower" works. The line at the bottom always shows about what the chat has cost so far.
+
+| Type | To |
+| ---- | -- |
+| `/new <text>` | Make a new playlist, instead of changing this one |
+| `/save <file>` | Save the playlist: as M3U, or as plain text if the name ends in `.txt`. It asks before replacing a file that it didn't make. Without a name, it uses the last one, or the one given with `--save` |
+| `/help` | Show the commands |
+| `/quit` | Leave. It asks first if the playlist isn't saved |
+
+| Key | Action |
+| --- | ------ |
+| `Enter` | Send the message |
+| `Esc` | Cancel a request that is running, or else empty the line |
+| `Tab` | Go to the playlist and back. The arrows, `j` / `k`, `PgUp` / `PgDn`, `Home` and `End` move through it |
+| `PgUp` / `PgDn` | Scroll the chat |
+| `Up` / `Down` | Bring back what you typed before |
+| `Ctrl-C` | Cancel a request, or leave |
+
+The mouse wheel scrolls too. In a terminal narrower than 80 columns, `Tab` switches between the chat and the playlist.
+
+- The backend, filter, length and variety options apply to the whole chat.
+- A line break in pasted text becomes a space, so that pasting never sends a message by itself.
+- A canceled request may still cost something, which isn't in the total.
+- With the `keyword` backend, which costs nothing, each message is a new search.
 
 #### Filters
 
@@ -329,6 +370,8 @@ lyrics-layout = over   # beside or over
 spectrum = on          # on or off
 blitter = half         # see --blitter above
 ```
+
+The chat of vibe-playlist uses the `theme` too.
 
 Leave out what you don't want to change. To turn a setting off for one run, use `--repeat=false`, `--lyrics=false` or `--spectrum=false`. When you resume a playlist, it goes on with the repeat mode it had. If the file has a mistake, the players say where and don't start.
 
@@ -648,10 +691,10 @@ LibrarySearch (search tools for the Claude and ChatGPT backends)
 ```text
 vibe-player/
 ├── common/                 # Shared library
-│   ├── include/            # metadata, metadata cache, playback, player, playlist, text utilities
+│   ├── include/            # metadata, metadata cache, playback, player, playlist, themes, text utilities
 │   └── src/
 ├── list/                   # vibe-playlist
-│   └── src/                # main.cpp, AI backends, library search
+│   └── src/                # main.cpp, AI backends, library search, chat
 ├── player/                 # vibe-player
 │   └── src/                # main.cpp, terminal (raw keys, colors)
 ├── tui_player/             # tui-player
@@ -675,7 +718,7 @@ vibe-player/
 - Logging: [spdlog](https://github.com/gabime/spdlog)
 - Local LLM: [llama.cpp](https://github.com/ggerganov/llama.cpp)
 - CLI parsing: [cxxopts](https://github.com/jarro2783/cxxopts)
-- Terminal UI: [notcurses](https://github.com/dankamongmen/notcurses) (tui-player)
+- Terminal UI: [notcurses](https://github.com/dankamongmen/notcurses) (tui-player, and the chat of vibe-playlist)
 - Album art decoding: FFmpeg (tui-player)
 
 ## Scope

@@ -28,6 +28,11 @@ vibe-playlist \- make music playlists from a folder, a file or a description
 .br
 .B vibe-playlist
 .BI \-\-library " dir"
+.B \-\-tui
+.RI [ options ]
+.br
+.B vibe-playlist
+.BI \-\-library " dir"
 .RB { \-\-genre | \-\-artist | \-\-year }
 .I value
 .RI [ options ]
@@ -102,6 +107,22 @@ The filters also apply to them.
 Doesn't work with the
 .B keyword
 backend.
+.TP
+.B \-\-tui
+Make a playlist in a full-screen chat, and keep changing it until it is right.
+See
+.BR CHAT .
+.TP
+.BI \-\-theme " theme"
+Colors of the chat:
+.B terminal
+(the default) for the terminal's own,
+.BR dark ,
+.BR light ,
+.BR nord ,
+.B gruvbox
+or
+.BR solarized\-light .
 .TP
 .BI \-\-ai\-backend " backend"
 Which backend chooses the tracks for
@@ -258,6 +279,57 @@ Print the version and exit.
 .TP
 .BR \-h ", " \-\-help
 Print a summary of the options and exit.
+.SH CHAT
+With
+.BR \-\-tui ,
+type what you want to hear, and then what to change, such as
+.RI \(dq slower \(dq.
+Each message is a request to the backend, and the last line of the screen shows
+about what they have cost so far.
+.B \-\-prompt
+is the first message,
+.B \-\-refine
+gives a playlist to start with, and
+.B \-\-save
+the name of the file to save to.
+The other options apply to the whole chat.
+With the
+.B keyword
+backend, each message is a new search.
+.TP
+.BI /new " text"
+Make a new playlist, instead of changing this one.
+.TP
+.BI /save " file"
+Save the playlist as M3U, or as plain text if the name ends in
+.BR .txt .
+Asks before replacing a file that wasn't made in this chat.
+.TP
+.B /help
+Show the commands.
+.TP
+.B /quit
+Leave.
+Asks first if the playlist isn't saved.
+.TP
+.B Enter
+Send the message.
+Line breaks in pasted text don't.
+.TP
+.B Esc
+Cancel a request, which may still cost something, or else empty the line.
+.TP
+.B Tab
+Go to the playlist and back.
+.TP
+.BR "Page Up" ", " "Page Down"
+Scroll the chat.
+.TP
+.BR Up ", " Down
+Bring back what you typed before.
+.TP
+.B Ctrl\-C
+Cancel a request, or leave.
 .SH ENVIRONMENT
 .TP
 .B ANTHROPIC_API_KEY
@@ -274,6 +346,10 @@ backend.
 The cache and the log are kept under
 .IR $HOME/.cache .
 .SH FILES
+.TP
+.I ~/.config/vibe-player/settings.conf
+The players' settings file. The chat uses its
+.BR theme .
 .TP
 .I ~/.cache/vibe-player/metadata_*.json
 The cached tags of each library, one file per library.

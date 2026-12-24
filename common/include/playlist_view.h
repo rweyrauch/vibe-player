@@ -1,8 +1,8 @@
 /*
  * vibe-player
- * tui_player/src/playlist_view.h
+ * common/include/playlist_view.h
  *
- * Moving through tui-player's playlist view, and which track or place in the
+ * Moving through a playlist on the screen, and which track or place in the
  * song a mouse click is on.
  *
  * Copyright (c) 2026 Rick Weyrauch

@@ -10,6 +10,7 @@
 #define TEXT_UTIL_H
 
 #include <string>
+#include <vector>
 
 // Returns input with invalid UTF-8 sequences, overlong encodings and UTF-16
 // surrogates removed: the result is always valid UTF-8.
@@ -37,5 +38,9 @@ std::string FitToColumns(const std::string &text, size_t max_columns,
 // FitToColumns, then pads with spaces to exactly `columns` columns.
 std::string PadToColumns(const std::string &text, size_t columns,
                          const std::string &ellipsis = "...");
+
+// Breaks text into lines of at most max_columns terminal columns, between words
+// where possible. Line breaks in the text stay.
+std::vector<std::string> WrapText(const std::string &text, size_t max_columns);
 
 #endif // TEXT_UTIL_H

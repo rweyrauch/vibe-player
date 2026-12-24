@@ -40,6 +40,8 @@ Sanitizer build: add `-DCMAKE_BUILD_TYPE=RelWithDebInfo -DVIBE_PLAYER_SANITIZE=O
 - Logic that can be tested without a terminal goes in a library: `vibe-player-common`, `vibe-playlist-core` or `tui-player-core`. The unit tests link these. Prefer a small new file there over more code in a `main.cpp`.
 - `common/`: `AudioPlayer` (the audio device) plays from a `TrackStream` (gapless decoding). `playback.h` has the track changes that both players share, including skipping files that can't be loaded.
 - `list/src/playlist_maker.h` makes playlists, with a backend or without. `main.cpp` only reads the options and writes the result.
+- `list/src/chat_session.h` is the conversation of `vibe-playlist --tui`, without a screen. It runs `MakePlaylist` in a thread and passes its messages on in `update()`. `chat_screen.cpp` draws it and handles the keys.
+- `vibe-player-terminal` (`common/src/terminal_ui.cpp`) has the notcurses code that both full-screen programs use. It only links the core of notcurses, so that vibe-playlist doesn't need FFmpeg.
 - `list/`: each AI backend implements `AIBackend`. Claude and ChatGPT search the library through the tools in `library_tools`. `llamacpp` puts tracks in the prompt, and `keyword` uses no model.
 - `list/src/api_usage.cpp` has the price table. When you change model IDs or prices, update `kPricesFrom` too.
 
@@ -51,7 +53,7 @@ Sanitizer build: add `-DCMAKE_BUILD_TYPE=RelWithDebInfo -DVIBE_PLAYER_SANITIZE=O
 - Tags, file names, lyrics and playlist contents are untrusted. Pass them through `SafeText` before printing them, and measure text with `DisplayWidth` or `FitToColumns`, not `size()`.
 - File paths may not be valid UTF-8. Keep them byte for byte, and only sanitize copies for display.
 - `vibe-playlist` writes the playlist to stdout, for piping into a player. Everything else goes to stderr or the log.
-- In tui-player, take colors from `theme` by what they are for. Don't write color values in the drawing code.
+- In the full-screen programs, take colors from the theme by what they are for. Don't write color values in the drawing code.
 - In `list/`, tell the user something through `Reporter`, not `std::cerr`, except in `main.cpp`. Backends must end soon when their stop token asks for it.
 - API keys come only from the environment. Never log them or put them in a file.
 - Lyrics come only from `.lrc` files and tags. Don't add downloading.
@@ -71,14 +73,15 @@ Keep all of these in step:
 - New `test_*` functions in `tests/scripts/test_<program>.sh` are found by themselves. New unit test files must be added to `tests/CMakeLists.txt`.
 - The tests need no network, API key or sound card, and must stay that way. Real Claude and ChatGPT requests cost money: ask first.
 - Each command-line test runs in its own folder with its own `HOME`, at the same time as others. Don't rely on order or on exact timing.
-- `run_on_terminal.py` runs tui-player on a simulated terminal. notcurses sends only the characters that change, so text on the screen may not appear whole in the output. Set `RESIZE_ROWS` to look at a full redraw instead.
+- `run_on_terminal.py` runs a full-screen program on a simulated terminal. In the chat, put `<pause>` before `\r`, or it is taken for a line break in pasted text. notcurses sends only the characters that change, so text on the screen may not appear whole in the output. Set `RESIZE_ROWS` to look at a full redraw instead.
 
 ## Pitfalls
 
-- notcurses installs its own signal handlers. tui-player puts its own back after `notcurses_init`, so that it can save the session on Ctrl-C.
+- notcurses installs its own signal handlers. tui-player and the chat put their own back after starting it, so that they can save the session or ask first on Ctrl-C.
+- Nothing may write to stderr while the chat is on the screen. `common/` still does, so load the library before, and catch what saving writes (`ErrorOutput`).
 - An image drawn with pixels hides anything on top of it. That is why album art is drawn with characters while something covers it.
 - The audio callback never waits: if `TrackStream`'s lock is taken, it plays silence for that buffer. So hold the lock only briefly, and don't take it on every poll.
-- To run tui-player from a sanitizer build, set `ASAN_OPTIONS=use_sigaltstack=0`.
+- To run tui-player or the chat from a sanitizer build, set `ASAN_OPTIONS=use_sigaltstack=0`.
 - llama.cpp is pinned to a tag because its master often breaks.
 
 ## Versions and releases

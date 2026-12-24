@@ -1,8 +1,8 @@
 /*
  * vibe-player
- * tui_player/src/theme.h
+ * common/include/theme.h
  *
- * The colors of tui-player: a few built-in themes, and one made from the colors
+ * The colors of the full-screen programs: a few built-in themes, and one made from the colors
  * the terminal itself uses.
  *
  * Copyright (c) 2026 Rick Weyrauch
@@ -56,6 +56,8 @@ inline constexpr const char *kTerminalTheme = "terminal";
 
 // The names of the built-in themes, which paint their own background
 const std::vector<std::string> &BuiltInThemes();
+// All that can be chosen, for messages: "terminal, dark, light, ... or solarized-light"
+std::string ThemeChoices();
 // nullopt if there is none with this name
 std::optional<Theme> BuiltInTheme(const std::string &name);
 

@@ -38,6 +38,7 @@ public:
 
     std::string name() const override { return "Claude API (" + model_ + ")"; }
     bool validate(std::string &error_message) const override;
+    bool costsMoney() const override { return true; }
 
     // Helper to convert model enum to model ID string
     static std::string getModelId(ClaudeModel model);
