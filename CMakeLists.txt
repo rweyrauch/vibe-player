@@ -16,7 +16,7 @@ FetchContent_Declare(
     GIT_TAG v3.3.1
 )
 
-# Fetch miniaudio library (header only: common/src/player.cpp compiles the
+# Fetch miniaudio library (header only: common/src/track_stream.cpp compiles the
 # implementation). SOURCE_SUBDIR points at a directory with no CMakeLists.txt so
 # FetchContent only downloads it and does not add miniaudio's own "miniaudio"
 # target, which would clash with the one llama.cpp defines in vendor/miniaudio.

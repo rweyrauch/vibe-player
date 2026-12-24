@@ -118,8 +118,34 @@ bool JumpToTrack(AudioPlayer &player, Playlist &playlist, size_t index, int step
 
 bool AdvanceIfFinished(AudioPlayer &player, Playlist &playlist, bool repeat, size_t *skipped)
 {
-    if (!player.hasFinished())
+    // Asked for first: a track that ends right after this is dealt with next time
+    const bool finished = player.hasFinished();
+
+    // Playback has already gone on to the track queued below
+    if (player.takeAdvance())
     {
+        if (playlist.hasNext())
+        {
+            playlist.advance();
+        }
+        else
+        {
+            playlist.reset();
+        }
+    }
+
+    if (!finished)
+    {
+        // Near the end, get the next track ready so that it follows without a gap.
+        // If it can't, it is loaded (or skipped) the usual way once this one ends.
+        constexpr int64_t kQueueAheadMs = 10'000;
+        const int64_t duration = player.getDuration(); // 0 if unknown
+        const bool near_end = duration == 0 || duration - player.getPosition() < kQueueAheadMs;
+        if (near_end && (playlist.hasNext() || repeat))
+        {
+            const size_t next = playlist.hasNext() ? playlist.currentIndex() + 1 : 0;
+            player.queueNext(playlist.tracks()[next].filepath);
+        }
         return false;
     }
 

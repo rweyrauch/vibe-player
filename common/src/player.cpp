@@ -6,77 +6,42 @@
  * SPDX-License-Identifier: MIT
  */
 
-// Include stb_vorbis before miniaudio to enable OGG support
-#include "extras/stb_vorbis.c" // NOLINT(bugprone-suspicious-include): a single-file library
-// stb_vorbis leaves these one-letter macros defined; they break later headers (spdlog)
-#undef L
-#undef C
-#undef R
-
-#define MINIAUDIO_IMPLEMENTATION
 #include "player.h"
-#include "text_util.h"
 
 #include <algorithm>
-#include <cmath>
-#include <cstdlib>
-#include <cstring>
 
 #include <spdlog/spdlog.h>
 
 void AudioPlayer::DataCallback(ma_device *pDevice, void *pOutput, const void *pInput, ma_uint32 frameCount)
 {
+    (void)pInput; // Unused
     AudioPlayer *pPlayer = (AudioPlayer *)pDevice->pUserData;
-    if (pPlayer == nullptr || !pPlayer->decoder_initialized_)
+    if (pPlayer == nullptr)
     {
         return;
     }
 
-    const size_t bufferBytes =
-        static_cast<size_t>(frameCount) * ma_get_bytes_per_frame(pDevice->playback.format, pDevice->playback.channels);
+    const size_t channels = pDevice->playback.channels;
+    float *pSamples = (float *)pOutput;
 
     // If paused, output silence
-    if (pPlayer->paused_)
-    {
-        memset(pOutput, 0, bufferBytes);
-        return;
-    }
-
-    // The caller's thread holds the lock only briefly (to seek); never wait for it
-    // here, as blocking the audio thread causes dropouts. Skip this buffer instead.
-    std::unique_lock<std::mutex> lock(pPlayer->decoder_mutex_, std::try_to_lock);
-    if (!lock.owns_lock())
-    {
-        memset(pOutput, 0, bufferBytes);
-        return;
-    }
-
-    // Decode frames with volume control
-    ma_uint64 framesRead = 0;
-    ma_decoder_read_pcm_frames(&pPlayer->decoder_, pOutput, frameCount, &framesRead);
-    pPlayer->position_frames_ += framesRead;
-    lock.unlock();
+    const ma_uint32 framesRead = pPlayer->paused_ ? 0 : pPlayer->stream_.read(pSamples, frameCount);
 
     // Apply volume
     const float volume = pPlayer->volume_;
     if (volume < 1.0f)
     {
-        float *pSamples = (float *)pOutput;
-        ma_uint64 sampleCount = framesRead * pDevice->playback.channels;
-        for (ma_uint64 i = 0; i < sampleCount; ++i)
+        for (size_t i = 0; i < framesRead * channels; ++i)
         {
             pSamples[i] *= volume;
         }
     }
+    std::fill(pSamples + framesRead * channels, pSamples + frameCount * channels, 0.0f);
 
-    // If we read fewer frames than requested, we've reached the end
-    if (framesRead < frameCount)
+    if (pPlayer->stream_.finished())
     {
         pPlayer->playing_ = false;
-        pPlayer->finished_ = true;
     }
-
-    (void)pInput; // Unused
 }
 
 AudioPlayer::~AudioPlayer()
@@ -87,50 +52,24 @@ AudioPlayer::~AudioPlayer()
 bool AudioPlayer::loadFile(const std::string &filename)
 {
     cleanup();
-    finished_ = false;
-
-    // Initialize decoder
-    ma_decoder_config decoderConfig = ma_decoder_config_init(ma_format_f32, 0, 0);
-    ma_result result = ma_decoder_init_file(filename.c_str(), &decoderConfig, &decoder_);
-
-    if (result != MA_SUCCESS)
+    if (!stream_.open(filename))
     {
-        spdlog::error("Can't load audio file {}: {}", SafeText(filename), ma_result_description(result));
         return false;
-    }
-
-    decoder_initialized_ = true;
-    sample_rate_ = decoder_.outputSampleRate;
-    position_frames_ = 0;
-
-    // Get duration
-    ma_uint64 lengthInFrames = 0;
-    result = ma_decoder_get_length_in_pcm_frames(&decoder_, &lengthInFrames);
-    if (result == MA_SUCCESS && sample_rate_ > 0)
-    {
-        length_frames_ = lengthInFrames;
-        duration_ms_ = static_cast<int64_t>((lengthInFrames * 1000 + sample_rate_ / 2) / sample_rate_);
-    }
-    else
-    {
-        length_frames_ = 0;
-        duration_ms_ = 0;
     }
 
     // Initialize device
     ma_device_config deviceConfig = ma_device_config_init(ma_device_type_playback);
-    deviceConfig.playback.format = decoder_.outputFormat;
-    deviceConfig.playback.channels = decoder_.outputChannels;
-    deviceConfig.sampleRate = decoder_.outputSampleRate;
+    deviceConfig.playback.format = ma_format_f32;
+    deviceConfig.playback.channels = stream_.channels();
+    deviceConfig.sampleRate = stream_.sampleRate();
     deviceConfig.dataCallback = DataCallback;
     deviceConfig.pUserData = this;
 
-    result = ma_device_init(nullptr, &deviceConfig, &device_);
+    const ma_result result = ma_device_init(nullptr, &deviceConfig, &device_);
     if (result != MA_SUCCESS)
     {
         spdlog::error("Can't initialize audio device: {}", ma_result_description(result));
-        ma_decoder_uninit(&decoder_);
-        decoder_initialized_ = false;
+        stream_.close();
         return false;
     }
 
@@ -141,7 +80,7 @@ bool AudioPlayer::loadFile(const std::string &filename)
 
 void AudioPlayer::play()
 {
-    if (!decoder_initialized_ || !device_initialized_)
+    if (!device_initialized_)
     {
         spdlog::warn("play(): no audio file loaded");
         return;
@@ -185,21 +124,15 @@ void AudioPlayer::stop()
             ma_device_stop(&device_);
         }
 
-        // Reset decoder to beginning (the device is stopped, but lock anyway so
-        // every decoder access from this thread follows the same rule)
-        if (decoder_initialized_)
-        {
-            std::lock_guard<std::mutex> lock(decoder_mutex_);
-            if (ma_decoder_seek_to_pcm_frame(&decoder_, 0) == MA_SUCCESS)
-            {
-                position_frames_ = 0;
-            }
-        }
+        stream_.rewind();
 
         playing_ = false;
         paused_ = false;
     }
-    finished_ = false; // A stopped track has not finished
+    else if (stream_.finished())
+    {
+        stream_.rewind(); // A stopped track has not finished
+    }
 }
 
 bool AudioPlayer::isPlaying() const
@@ -214,7 +147,7 @@ bool AudioPlayer::isPaused() const
 
 bool AudioPlayer::hasFinished() const
 {
-    return finished_;
+    return stream_.finished();
 }
 
 void AudioPlayer::setVolume(float vol)
@@ -229,69 +162,30 @@ float AudioPlayer::getVolume() const
 
 int64_t AudioPlayer::getPosition() const
 {
-    if (!decoder_initialized_ || sample_rate_ == 0)
-    {
-        return 0;
-    }
-
-    // Read the position the audio thread keeps, rather than querying the decoder
-    // while the audio thread may be using it
-    return static_cast<int64_t>((position_frames_.load() * 1000 + sample_rate_ / 2) / sample_rate_);
+    return stream_.position();
 }
 
 int64_t AudioPlayer::getDuration() const
 {
-    return duration_ms_;
+    return stream_.duration();
 }
 
 void AudioPlayer::seek(int64_t position)
 {
-    if (!decoder_initialized_)
+    if (stream_.isOpen())
     {
-        return;
-    }
-
-    // Convert in frames, not whole seconds, so a seek lands where it was asked
-    // to. A seek past the end goes to the end, which finishes the track.
-    ma_uint64 targetFrame = (static_cast<ma_uint64>(std::max<int64_t>(0, position)) * sample_rate_ + 500) / 1000;
-    if (length_frames_ > 0)
-    {
-        targetFrame = std::min(targetFrame, length_frames_);
-    }
-    ma_result result = MA_ERROR;
-    {
-        std::lock_guard<std::mutex> lock(decoder_mutex_);
-        result = ma_decoder_seek_to_pcm_frame(&decoder_, targetFrame);
-        if (result == MA_SUCCESS)
-        {
-            position_frames_ = targetFrame;
-        }
-    }
-
-    if (result != MA_SUCCESS)
-    {
-        spdlog::warn("Seek to {} ms failed: {}", position, ma_result_description(result));
+        stream_.seek(position);
     }
 }
 
 void AudioPlayer::cleanup()
 {
-    stop();
-
     if (device_initialized_)
     {
-        ma_device_uninit(&device_);
+        ma_device_uninit(&device_); // Stops it first
         device_initialized_ = false;
     }
-
-    if (decoder_initialized_)
-    {
-        ma_decoder_uninit(&decoder_);
-        decoder_initialized_ = false;
-    }
-
-    duration_ms_ = 0;
-    sample_rate_ = 0;
-    length_frames_ = 0;
-    position_frames_ = 0;
+    playing_ = false;
+    paused_ = false;
+    stream_.close();
 }
