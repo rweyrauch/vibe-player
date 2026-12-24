@@ -129,7 +129,8 @@ gets an extended M3U playlist with each track's duration, artist and title.
 Any other name gets one path per line.
 .TP
 .B \-\-verbose
-Show the prompts sent to the AI backend, and log debug information.
+Show the prompts sent to the AI backend, and log everything, not only warnings
+and errors.
 .TP
 .B \-\-version
 Print the version and exit.
@@ -157,9 +158,9 @@ The cache and the log are kept under
 The cached tags of each library, one file per library.
 .TP
 .I ~/.cache/vibe-playlist/vibe-playlist.log
-The log, including AI prompts and replies when
+Warnings and errors. With
 .B \-\-verbose
-is given.
+also AI prompts and replies, and progress.
 .SH EXIT STATUS
 0 on success, 1 on an error.
 .SH EXAMPLES

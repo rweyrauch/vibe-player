@@ -331,7 +331,7 @@ test_save_format_ignores_the_case_of_the_extension() {
 test_prompt_with_invalid_utf8() {
     wav m/one.wav 200 TITLE=One GENRE=Jazz
     # Not through run: some versions of timeout refuse such arguments
-    "$VIBE_PLAYLIST" --library m --ai-backend keyword --prompt $'caf\xe9 jazz' >out.txt 2>&1
+    "$VIBE_PLAYLIST" --library m --ai-backend keyword --verbose --prompt $'caf\xe9 jazz' >out.txt 2>&1
     RC=$?
     expect_rc 0
     [[ "$(iconv -f UTF-8 -t UTF-8 "$HOME/.cache/vibe-playlist/vibe-playlist.log" 2>&1)" == *"'caf jazz'"* ]] \

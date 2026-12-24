@@ -48,6 +48,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 - Shows lyrics in time with the song, from `.lrc` files or the file's tags (see [Lyrics](#lyrics))
 - Shows title, artist, album, playback state, a progress bar, volume and track number
 - Pops up more about the song with `i`, including its full file name
+- Follows its own log on screen with `t`
 - Adapts to terminal resizing; needs at least 30 × 15 characters
 
 ## Requirements
@@ -102,7 +103,7 @@ ctest -L unit      # unit tests of the shared code (GoogleTest)
 ctest -L cli       # command-line tests of the three programs
 ```
 
-The unit tests cover playlists, metadata, the metadata cache, text cleanup, lyrics parsing, song info, the AI reply parser, library search and the keyword backend. The command-line tests are bash scripts in `tests/scripts`. They make their own silent test tracks, run each program in a temporary folder with its own `HOME`, and need no network or API key. To run one script by itself, give it the build folder, and optionally part of a test name:
+The unit tests cover playlists, metadata, the metadata cache, text cleanup, lyrics parsing, song info, the log view, the AI reply parser, library search and the keyword backend. The command-line tests are bash scripts in `tests/scripts`. They make their own silent test tracks, run each program in a temporary folder with its own `HOME`, and need no network or API key. To run one script by itself, give it the build folder, and optionally part of a test name:
 
 ```bash
 BUILD_DIR=build bash tests/scripts/test_vibe-playlist.sh
@@ -190,7 +191,7 @@ Options:
 | `--shuffle` | Shuffle the playlist |
 | `--save <file>` | Save to a file instead of stdout: M3U if the name ends in `.m3u` or `.m3u8`, otherwise one path per line |
 | `--force-scan` | Rescan metadata, ignoring the cache |
-| `--verbose` | Enable debug logging |
+| `--verbose` | Log everything, not only warnings and errors |
 | `--version` | Print the version |
 
 ### Playing playlists
@@ -210,7 +211,7 @@ Options:
 | `--stdin` | Read the playlist from stdin | Both |
 | `--file <path>` | Play a single audio file | Both |
 | `--repeat` | Restart the playlist when it ends | Both |
-| `--verbose` | Enable debug logging | Both |
+| `--verbose` | Log everything, not only warnings and errors | Both |
 | `--version` | Print the version | Both |
 | `--no-interactive` | Play without keyboard controls | vibe-player |
 | `--lyrics` | Show the lyrics at startup | tui-player |
@@ -240,7 +241,8 @@ Single keys, no Enter needed. Letter keys work in upper or lower case.
 | `y` | Show / hide the lyrics | tui-player |
 | `v` | Lyrics beside / over the album art | tui-player |
 | `i` | Song info: file name and folder, album track, year, genre, composer, audio format and size | tui-player |
-| `Esc` | Close the help or song info, then the playlist or lyrics | tui-player |
+| `t` | Show / hide the end of the log, updated live | tui-player |
+| `Esc` | Close the log, the help or song info, then the playlist or lyrics | tui-player |
 | `h` | Help: shown on screen in tui-player, printed to the terminal in vibe-player | Both |
 | `q` | Quit | Both |
 
@@ -336,7 +338,7 @@ export ANTHROPIC_API_KEY="sk-ant-your-key-here"
 | `balanced` | Claude Sonnet 5.5 |
 | `best` | Claude Opus 5.5 |
 
-vibe-playlist prints only the playlist. Its progress, including each search Claude runs, goes to the [log](#logs).
+vibe-playlist prints only the playlist. Its progress, including each search Claude runs, goes to the [log](#logs) with `--verbose`.
 
 ### ChatGPT
 
@@ -422,13 +424,15 @@ The model only sees your tags (artist, album, title, genre, year), so well-tagge
 
 ## Logs
 
-`--verbose` enables debug logging. Logs are written to:
+Only warnings and errors are logged, unless `--verbose` is given. Logs are written to:
 
 - `~/.cache/vibe-playlist/vibe-playlist.log` (generator)
 - `~/.cache/vibe-player/vibe-player.log` (vibe-player)
 - `~/.cache/tui-player/tui-player.log` (tui-player)
 
-They include AI prompts and responses, tool calls, metadata extraction, cache operations and errors.
+With `--verbose` they also include AI prompts and responses, tool calls, metadata extraction and cache operations.
+
+In tui-player, `t` shows the end of its log and follows it as it grows.
 
 ## Architecture
 

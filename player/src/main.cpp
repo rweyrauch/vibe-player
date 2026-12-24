@@ -89,7 +89,7 @@ void InitializeLogger(bool verbose)
         auto logger = spdlog::basic_logger_mt("vibe-player", log_path.string());
         spdlog::set_default_logger(logger);
 
-        // Set log level based on verbose flag
+        // Only log problems, unless asked for more
         if (verbose)
         {
             spdlog::set_level(spdlog::level::debug);
@@ -97,7 +97,7 @@ void InitializeLogger(bool verbose)
         }
         else
         {
-            spdlog::set_level(spdlog::level::info);
+            spdlog::set_level(spdlog::level::warn);
         }
 
         spdlog::info("Vibe Player started");

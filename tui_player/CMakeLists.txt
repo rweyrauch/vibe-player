@@ -1,6 +1,7 @@
-# Lyrics and song info, as a library so the unit tests can link it
+# Lyrics, song info and the log view, as a library so the unit tests can link it
 add_library(tui-player-core STATIC
     src/lyrics.cpp
+    src/log_tail.cpp
     src/track_info.cpp
 )
 
