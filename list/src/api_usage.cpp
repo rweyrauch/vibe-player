@@ -219,6 +219,13 @@ void Spending::add(const UsageMeter &meter)
     (cost ? some_known_ : some_unknown_) = true;
 }
 
+void Spending::add(const Spending &other)
+{
+    dollars_ += other.dollars_;
+    some_known_ = some_known_ || other.some_known_;
+    some_unknown_ = some_unknown_ || other.some_unknown_;
+}
+
 std::string Spending::describe() const
 {
     if (!some_known_)

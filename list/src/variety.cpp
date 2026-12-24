@@ -60,13 +60,14 @@ void ArtistLimit::add(const TrackMetadata &track)
     }
 }
 
-std::vector<TrackMetadata> LimitPerArtist(const std::vector<TrackMetadata> &tracks, size_t max_per_artist)
+std::vector<TrackMetadata> LimitPerArtist(const std::vector<TrackMetadata> &tracks, size_t max_per_artist,
+                                          size_t keep)
 {
     ArtistLimit limit(max_per_artist);
     std::vector<TrackMetadata> result;
     for (const TrackMetadata &track : tracks)
     {
-        if (limit.allows(track))
+        if (result.size() < keep || limit.allows(track))
         {
             limit.add(track);
             result.push_back(track);

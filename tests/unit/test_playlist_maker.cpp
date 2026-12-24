@@ -68,6 +68,7 @@ public:
         asked_for = track_count_;
         library_size = library.size();
         current = current_;
+        pinned = pinned_;
         reporter_.info("working");
         while (wait_for_stop && !stop_.stop_requested())
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -79,6 +80,7 @@ public:
     size_t asked_for = 0;
     size_t library_size = 0;
     std::vector<size_t> current;
+    std::vector<size_t> pinned;
     bool wait_for_stop = false;
 
 private:
@@ -165,6 +167,37 @@ TEST(PlaylistMaker, RefinesAPlaylist)
     MakePlaylist(&backend, library, {}, messages.reporter);
     EXPECT_TRUE(backend.current.empty());
     EXPECT_EQ(backend.library_size, 8u);
+}
+
+TEST(PlaylistMaker, PinnedTracksStay)
+{
+    Messages messages;
+    const std::vector<TrackMetadata> library = Library();
+    PlaylistRequest request;
+    request.refine = {library[4], library[0], library[1], library[6]};
+    request.pinned = {library[0], library[1]};
+
+    // Left out by the backend, they go after the track they came after
+    FakeBackend backend(Strings{"5", "4", "2"});
+    EXPECT_EQ(Titles(MakePlaylist(&backend, library, request, messages.reporter)), "B5 B4 A0 A1 A2");
+    EXPECT_EQ(backend.pinned, (std::vector<size_t>{0, 1}));
+    FakeBackend kept(Strings{"1", "5", "0"});
+    EXPECT_EQ(Titles(MakePlaylist(&kept, library, request, messages.reporter)), "A1 B5 A0");
+
+    // The limits leave out others first
+    request.variety.max_per_artist = 1;
+    EXPECT_EQ(Titles(MakePlaylist(&backend, library, request, messages.reporter)), "B5 A0 A1");
+    request.variety.max_per_artist = 0;
+    request.length.tracks = 2;
+    EXPECT_EQ(Titles(MakePlaylist(&backend, library, request, messages.reporter)), "A0 A1");
+    request.length.tracks = 3;
+    EXPECT_EQ(Titles(MakePlaylist(&backend, library, request, messages.reporter)), "B5 A0 A1");
+
+    // Also in a new playlist
+    request = {};
+    request.pinned = {library[7]};
+    EXPECT_EQ(Titles(MakePlaylist(&backend, library, request, messages.reporter)), "C7 B5 B4 A2");
+    EXPECT_TRUE(backend.pinned.empty());
 }
 
 TEST(PlaylistMaker, SaysWhenItCannotRefine)

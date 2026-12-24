@@ -26,6 +26,7 @@ struct KeyPress
     int row = 0;
     int column = 0;
     std::string text; // what the key types, if anything
+    bool ctrl = false; // whether Ctrl was held
 };
 
 // Waits for the next key or mouse button; its id is 0 if none was pressed in time

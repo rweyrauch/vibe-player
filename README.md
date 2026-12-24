@@ -270,6 +270,13 @@ Say what you want to hear, and then what to change: "slower", "no more than one 
 | Type | To |
 | ---- | -- |
 | `/new <text>` | Make a new playlist, instead of changing this one |
+| `/tracks 20`, `/duration 1h30m` | Set the length |
+| `/genre rock; jazz`, `/artist <name>`, `/year 1980s` | Only choose from these tracks. `;` separates several values |
+| `/max-per-artist 2`, `/spread-artists` | Keep one artist from taking over |
+| `/options` | Show what is set. `off` removes an option, as in `/tracks off` |
+| `/backend chatgpt best` | Switch to another backend, and to another model if you like |
+| `/undo`, `/redo` | Take back the last change, or make it again |
+| `/play` | Listen to the playlist in tui-player. When you quit it, you are back in the chat |
 | `/save <file>` | Save the playlist: as M3U, or as plain text if the name ends in `.txt`. It asks before replacing a file that it didn't make. Without a name, it uses the last one, or the one given with `--save` |
 | `/help` | Show the commands |
 | `/quit` | Leave. It asks first if the playlist isn't saved |
@@ -283,9 +290,19 @@ Say what you want to hear, and then what to change: "slower", "no more than one 
 | `Up` / `Down` | Bring back what you typed before |
 | `Ctrl-C` | Cancel a request, or leave |
 
+In the playlist, after `Tab`:
+
+| Key | Action |
+| --- | ------ |
+| `d` | Remove the track. The AI doesn't choose it again in this playlist |
+| `J` / `K` | Move the track down / up |
+| `p` | Pin the track, or unpin it. Pinned tracks stay, whatever the AI, the filters and the limits say |
+| `u` / `Ctrl-R` | Undo / redo |
+
 The mouse wheel scrolls too. In a terminal narrower than 80 columns, `Tab` switches between the chat and the playlist.
 
-- The backend, filter, length and variety options apply to the whole chat.
+- Undo goes back over the AI's changes as well as your own, so you can return to an earlier playlist without paying for another request. `/new` starts without the pinned and removed tracks.
+- The backend, filter, length and variety options apply to the whole chat. Changing them with a command is free, and counts from your next message on.
 - A line break in pasted text becomes a space, so that pasting never sends a message by itself.
 - A canceled request may still cost something, which isn't in the total.
 - With the `keyword` backend, which costs nothing, each message is a new search.

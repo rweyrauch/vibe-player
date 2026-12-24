@@ -80,6 +80,7 @@ TEST(Variety, LimitsTracksPerArtist)
 {
     EXPECT_EQ(Artists(LimitPerArtist(Tracks("AABACBBA"), 2)), "AABCB");
     EXPECT_EQ(Artists(LimitPerArtist(Tracks("AABA"), 0)), "AABA"); // no limit
+    EXPECT_EQ(Artists(LimitPerArtist(Tracks("AAABBA"), 1, 3)), "AAAB"); // the first three stay
     EXPECT_EQ(Artists(LimitPerArtist(Tracks("---A-A"), 1)), "---A-");
 }
 

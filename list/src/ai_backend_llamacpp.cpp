@@ -427,6 +427,7 @@ std::optional<std::vector<std::string>> LlamaCppBackend::generate(
     config.track_count = track_count_;
     config.variety = variety_;
     config.current = current_;
+    config.pinned = pinned_;
     std::string prompt = AIPromptBuilder::buildPrompt(
         user_prompt, library_metadata, sampled_indices, config, like);
 

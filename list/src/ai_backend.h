@@ -52,6 +52,9 @@ public:
     // one. These are places in the library it gets, in play order; none for a new one.
     void setCurrentPlaylist(std::vector<size_t> tracks) { current_ = std::move(tracks); }
 
+    // Asks to keep these tracks of the current playlist. The result might still not.
+    void setPinned(std::vector<size_t> tracks) { pinned_ = std::move(tracks); }
+
     // Whether it understands a prompt that says what to change
     virtual bool canRefine() const { return true; }
 
@@ -76,6 +79,7 @@ protected:
     size_t track_count_ = 0; // 0 if the backend decides
     VarietyRules variety_;
     std::vector<size_t> current_; // the playlist to change; empty for a new one
+    std::vector<size_t> pinned_;
     Reporter reporter_;
     Spending spending_;
     std::stop_token stop_;

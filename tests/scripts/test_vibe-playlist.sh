@@ -279,6 +279,37 @@ test_tui_does_not_send_pasted_line_breaks() {
     expect_out_has "lou reed"
 }
 
+test_tui_edits_the_playlist() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    make_library
+    # Removes the first track, moves the next one down, undoes and redoes that
+    chat '\t<pause>dJu\x12<pause>\t<pause>/save out.txt<pause>\r' --prompt "jazz rock"
+    expect_rc 0
+    expect_true "the playlist is wrong: $(cat out.txt)" \
+        test "$(cat out.txt)" = "$PWD/lib/rock/romeo.wav
+$PWD/lib/jazz/take_five.wav
+$PWD/lib/rock/wild_side.wav"
+}
+
+test_tui_plays_the_playlist_and_comes_back() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    make_library
+    mkdir bin
+    # shellcheck disable=SC2016 # for the script
+    printf '#!/bin/sh\ncp "$1" played.m3u\necho "Error: silence" >&2\nexit 1\n' >bin/tui-player
+    chmod +x bin/tui-player
+    PATH="$PWD/bin:$PATH" chat '/play<pause>\r<pause><pause>/save out.m3u<pause>\r' --prompt jazz
+    expect_rc 0
+    expect_file_has played.m3u take_five.wav
+    expect_file_has out.m3u take_five.wav
+    expect_out_has "silence"
+
+    # Ctrl-C in the player only ends the player
+    printf '#!/bin/sh\nexec sleep 10\n' >bin/tui-player
+    PATH="$PWD/bin:$PATH" chat '/play<pause>\r<pause><pause>\x03<pause><pause>/save after.m3u<pause>\r' --prompt jazz
+    expect_file_has after.m3u take_five.wav
+}
+
 test_tui_ends_on_signals() {
     command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
     make_library
