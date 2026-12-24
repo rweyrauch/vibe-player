@@ -7,6 +7,7 @@
  */
 
 #include "line_editor.h"
+#include "chat_history.h"
 #include "text_util.h"
 
 #include <utility>
@@ -81,15 +82,21 @@ void LineEditor::right()
     cursor_ = after(cursor_);
 }
 
-std::string LineEditor::take()
+std::string LineEditor::take(bool remember)
 {
     std::string line = text_;
-    if (!line.empty() && (lines_.empty() || lines_.back() != line))
+    if (remember)
     {
-        lines_.push_back(line);
+        AddToHistory(lines_, line);
     }
     clear();
     return line;
+}
+
+void LineEditor::remember(std::vector<std::string> lines)
+{
+    lines_ = std::move(lines);
+    clear();
 }
 
 void LineEditor::show(size_t place)

@@ -40,7 +40,7 @@ constexpr const char *kHelp =
     "In the playlist, d removes a track, J and K move it down and up, p pins it so that it stays, "
     "and u and Ctrl-R undo and redo.\n"
     "Tab goes to the playlist and back, Page Up and Page Down scroll, Up and Down bring back what you "
-    "typed before, and Esc cancels a request.";
+    "typed before, also in earlier chats, and Esc cancels a request.";
 
 std::string Trim(const std::string &text)
 {
@@ -161,6 +161,12 @@ void ChatSession::say(ChatMessage::From from, const std::string &text)
     changed_ = true;
 }
 
+bool ChatSession::isAnswer(const std::string &line) const
+{
+    const std::string answer = Lower(Trim(line));
+    return question_ != Question::None && (answer == "y" || answer == "yes" || answer == "n" || answer == "no");
+}
+
 bool ChatSession::submit(const std::string &line)
 {
     const std::string text = Trim(line);
@@ -169,29 +175,25 @@ bool ChatSession::submit(const std::string &line)
         return true;
     }
 
+    const bool is_answer = isAnswer(text);
     const Question question = std::exchange(question_, Question::None);
-    if (question != Question::None)
+    if (is_answer)
     {
-        const std::string answer = Lower(text);
-        const bool yes = answer == "y" || answer == "yes";
-        if (yes || answer == "n" || answer == "no")
+        say(ChatMessage::From::User, SafeText(text));
+        const bool yes = Lower(text).starts_with('y');
+        if (yes && question == Question::Quit)
         {
-            say(ChatMessage::From::User, SafeText(text));
-            if (yes && question == Question::Quit)
-            {
-                finish();
-            }
-            else if (yes)
-            {
-                writeFile(question_file_);
-            }
-            else
-            {
-                say(ChatMessage::From::Program, question == Question::Quit ? "Carry on, then." : "Not saved.");
-            }
-            return true;
+            finish();
         }
-        // Anything else is not an answer
+        else if (yes)
+        {
+            writeFile(question_file_);
+        }
+        else
+        {
+            say(ChatMessage::From::Program, question == Question::Quit ? "Carry on, then." : "Not saved.");
+        }
+        return true;
     }
 
     if (text.starts_with('/'))

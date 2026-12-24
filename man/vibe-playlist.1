@@ -364,7 +364,7 @@ undo and redo.
 Scroll the chat.
 .TP
 .BR Up ", " Down
-Bring back what you typed before.
+Bring back what you typed before, also in earlier chats.
 .TP
 .B Ctrl\-C
 Cancel a request, or leave.
@@ -382,7 +382,9 @@ backend.
 .TP
 .B HOME
 The cache and the log are kept under
-.IR $HOME/.cache .
+.IR $HOME/.cache ,
+and the chat's history under
+.IR $HOME/.local/state .
 .SH FILES
 .TP
 .I ~/.config/vibe-player/settings.conf
@@ -396,6 +398,11 @@ The cached tags of each library, one file per library.
 The playlist that
 .B /play
 opens, unless it is saved.
+.TP
+.I ~/.local/state/vibe-playlist/history
+The last 100 messages and commands typed in the chat, for the
+.B Up
+key.
 .TP
 .I ~/.cache/vibe-playlist/vibe-playlist.log
 Warnings and errors. With

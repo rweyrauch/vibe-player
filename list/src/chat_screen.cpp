@@ -7,6 +7,8 @@
  */
 
 #include "chat_screen.h"
+
+#include "chat_history.h"
 #include "line_editor.h"
 #include "playlist_view.h"
 #include "run_player.h"
@@ -159,7 +161,10 @@ private:
 class ChatScreen
 {
 public:
-    ChatScreen(ChatSession &session, const std::optional<Theme> &theme) : session_(session), chosen_theme_(theme) {}
+    ChatScreen(ChatSession &session, const std::optional<Theme> &theme) : session_(session), chosen_theme_(theme)
+    {
+        input_.remember(LoadChatHistory());
+    }
 
     // Puts the chat on the screen, also after closing it. Returns false if it can't.
     bool open()
@@ -300,9 +305,14 @@ private:
         }
         else if (is_enter)
         {
+            const bool is_answer = session_.isAnswer(input_.text()); // Not worth going back to
             if (session_.submit(input_.text()))
             {
-                input_.take();
+                const std::string line = input_.take(!is_answer);
+                if (!is_answer)
+                {
+                    SaveToChatHistory(line);
+                }
                 chat_scroll_ = 0;
             }
             else

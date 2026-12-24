@@ -31,8 +31,10 @@ public:
     void home() { cursor_ = 0; }
     void end() { cursor_ = text_.size(); }
 
-    // Empties the line and remembers what was on it
-    std::string take();
+    // Empties the line and returns what was on it, which it remembers unless told not to
+    std::string take(bool remember = true);
+    // Starts with these lines to go back to, the oldest first
+    void remember(std::vector<std::string> lines);
     // Go through the remembered lines. After the last comes what was being typed.
     void earlier();
     void later();

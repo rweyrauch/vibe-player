@@ -69,6 +69,8 @@ public:
     // question, or a message for the backend. Returns false if that has to wait
     // until the backend is done.
     bool submit(const std::string &line);
+    // Whether a line would be a yes or no to a question that was just asked
+    bool isAnswer(const std::string &line) const;
 
     // Returns whether anything has changed since the last call
     bool update();

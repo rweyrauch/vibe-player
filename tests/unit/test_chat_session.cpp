@@ -219,8 +219,11 @@ TEST(ChatSession, SavesAndAsksBeforeReplacingAFile)
     WriteFile(dir.file("old.txt"), "old");
     for (const char *answer : {"no", "/help"})
     {
+        EXPECT_FALSE(chat.session.isAnswer("no")); // Nothing was asked
         chat.send("/save " + dir.file("old.txt"));
         EXPECT_EQ(chat.last(), dir.file("old.txt") + " already exists. Replace it? (yes or no)");
+        EXPECT_TRUE(chat.session.isAnswer(" No "));
+        EXPECT_FALSE(chat.session.isAnswer("/help"));
         chat.send(answer);
         EXPECT_EQ(ReadFile(dir.file("old.txt")), "old");
     }

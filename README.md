@@ -287,7 +287,7 @@ Say what you want to hear, and then what to change: "slower", "no more than one 
 | `Esc` | Cancel a request that is running, or else empty the line |
 | `Tab` | Go to the playlist and back. The arrows, `j` / `k`, `PgUp` / `PgDn`, `Home` and `End` move through it |
 | `PgUp` / `PgDn` | Scroll the chat |
-| `Up` / `Down` | Bring back what you typed before |
+| `Up` / `Down` | Bring back what you typed before, also in earlier chats |
 | `Ctrl-C` | Cancel a request, or leave |
 
 In the playlist, after `Tab`:
@@ -303,6 +303,7 @@ The mouse wheel scrolls too. In a terminal narrower than 80 columns, `Tab` switc
 
 - Undo goes back over the AI's changes as well as your own, so you can return to an earlier playlist without paying for another request. `/new` starts without the pinned and removed tracks.
 - The backend, filter, length and variety options apply to the whole chat. Changing them with a command is free, and counts from your next message on.
+- The last 100 messages and commands are kept in `~/.local/state/vibe-playlist/history`, which only you can read. Delete the file to forget them.
 - A line break in pasted text becomes a space, so that pasting never sends a message by itself.
 - A canceled request may still cost something, which isn't in the total.
 - With the `keyword` backend, which costs nothing, each message is a new search.

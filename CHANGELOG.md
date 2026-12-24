@@ -28,7 +28,8 @@ match the version in `CMakeLists.txt`.
 - `--tui` in vibe-playlist opens a full-screen chat, to make a playlist and keep
   changing it until it is right. It always shows about what the chat has cost.
   You can also remove, move and pin tracks by hand, undo any change, set the
-  options, switch the backend and listen to the playlist in tui-player.
+  options, switch the backend and listen to the playlist in tui-player. Up and
+  Down bring back the last 100 messages, also from earlier chats.
 
 ### Fixed
 

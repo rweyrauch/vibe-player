@@ -60,6 +60,18 @@ TEST(LineEditor, BringsBackEarlierLines)
     EXPECT_EQ(line.text(), "three");
 }
 
+TEST(LineEditor, StartsWithTheLinesOfAnEarlierChat)
+{
+    LineEditor line;
+    line.remember({"one", "two"});
+    line.type("yes");
+    EXPECT_EQ(line.take(false), "yes");
+    line.earlier();
+    EXPECT_EQ(line.text(), "two");
+    line.earlier();
+    EXPECT_EQ(line.text(), "one");
+}
+
 TEST(LineEditor, ShowsThePartWithTheCursor)
 {
     LineEditor line;
