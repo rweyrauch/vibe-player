@@ -80,13 +80,14 @@ jobs:
           mkdir -p "$SANITIZER_LOGS"
           ctest -L unit --output-on-failure -j "$(nproc)"
 
-      # One at a time: the keyboard tests type with fixed delays.
+      # These mostly wait (the keyboard tests type with fixed delays), so
+      # running them side by side saves most of their time.
       - name: Command-line tests
         working-directory: build
         env:
           ASAN_OPTIONS: detect_leaks=1:log_path=${{ env.SANITIZER_LOGS }}/asan
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1:log_path=${{ env.SANITIZER_LOGS }}/ubsan
-        run: ctest -L cli --output-on-failure
+        run: ctest -L cli --output-on-failure -j "$(nproc)"
 
       - name: Check for sanitizer reports
         if: matrix.sanitize == 'ON' && !cancelled()
@@ -106,12 +107,17 @@ jobs:
 
   # Static analysis with the checks in .clang-tidy; any finding fails the job.
   # It only needs a configured build folder, so it doesn't build anything.
+  # A pull request checks just the source files it affects; main checks all.
   clang-tidy:
     name: clang-tidy
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          # For a pull request, this is its merge into main: the commit before
+          # it is main, to compare with
+          fetch-depth: 2
 
       - name: Install clang-tidy and build dependencies
         run: |
@@ -126,4 +132,7 @@ jobs:
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 
       - name: Run clang-tidy
-        run: cmake --build build --target tidy
+        env:
+          TIDY_BASE: HEAD^1
+          TARGET: ${{ github.event_name == 'pull_request' && 'tidy-changed' || 'tidy' }}
+        run: cmake --build build --target "$TARGET"

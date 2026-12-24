@@ -107,6 +107,7 @@ The build includes the tests. To build without them, configure with `-DVIBE_PLAY
 ctest              # everything
 ctest -L unit      # unit tests of the shared code (GoogleTest)
 ctest -L cli       # command-line tests of the three programs
+ctest -j 4         # everything, four tests at a time
 ```
 
 The unit tests cover playlists, metadata, the metadata cache, text cleanup, lyrics parsing, song info, the log view, the AI reply parser, library search and the keyword backend. The command-line tests are bash scripts in `tests/scripts`. They make their own silent test tracks, run each program in a temporary folder with its own `HOME`, and need no network or API key. To run one script by itself, give it the build folder, and optionally part of a test name:
@@ -125,7 +126,7 @@ To check for memory errors and undefined behavior, build with AddressSanitizer a
 ```bash
 cmake -S . -B build-san -DCMAKE_BUILD_TYPE=RelWithDebInfo -DVIBE_PLAYER_SANITIZE=ON
 cmake --build build-san
-cd build-san && ctest
+cd build-san && ctest -j 4
 ```
 
 To run tui-player from that build, set `ASAN_OPTIONS=use_sigaltstack=0`, since notcurses sets up its own signal stack.
@@ -135,8 +136,11 @@ To run tui-player from that build, set `ASAN_OPTIONS=use_sigaltstack=0`, since n
 With clang-tidy installed (`sudo apt install clang-tidy`, version 18 or later), check the project's own code from any configured build folder:
 
 ```bash
-cmake --build build --target tidy
+cmake --build build --target tidy           # every source file
+cmake --build build --target tidy-changed   # those your branch affects
 ```
+
+`tidy-changed` checks the source files that differ from `main` and those that include a changed header. It checks every file if `.clang-tidy` or the main `CMakeLists.txt` changed. Pull requests run it on GitHub, and each push to `main` checks everything.
 
 The checks are listed in [.clang-tidy](.clang-tidy), with the reasons some are left out. Any finding is an error. If one is a false alarm, add `// NOLINT(check-name): reason` to the line. If you install clang-tidy after configuring, run `cmake` again to get the `tidy` target.
 

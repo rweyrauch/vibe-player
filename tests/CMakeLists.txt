@@ -58,16 +58,27 @@ gtest_discover_tests(vibe-player-tests
     PROPERTIES ${UNIT_TEST_PROPERTIES}
     DISCOVERY_TIMEOUT 60)
 
-# Command-line tests, one script per program
+# Command-line tests, one script per program. Each test_* function in a script
+# is a test of its own, so ctest -j can run them at the same time.
 find_program(BASH_EXECUTABLE bash REQUIRED)
 foreach(prog vibe-playlist vibe-player tui-player)
-    add_test(NAME cli.${prog}
-        COMMAND ${BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_${prog}.sh)
-    set_tests_properties(cli.${prog} PROPERTIES
-        LABELS cli
-        TIMEOUT 300
-        ENVIRONMENT "VIBE_PLAYLIST=$<TARGET_FILE:vibe-playlist>;VIBE_PLAYER=$<TARGET_FILE:vibe-player>;TUI_PLAYER=$<TARGET_FILE:tui-player>;MAKE_TEST_MEDIA=$<TARGET_FILE:make-test-media>")
-    if(SANITIZER_TEST_ENV)
-        set_property(TEST cli.${prog} APPEND PROPERTY ENVIRONMENT "${SANITIZER_TEST_ENV}")
+    set(script ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_${prog}.sh)
+    # Configure again when a script changes, to find its new tests
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${script})
+    file(STRINGS ${script} functions REGEX "^test_[A-Za-z0-9_]+\\(\\)")
+    if(NOT functions)
+        message(FATAL_ERROR "Found no tests in ${script}")
     endif()
+    foreach(function IN LISTS functions)
+        string(REGEX REPLACE "\\(.*" "" function "${function}")
+        string(REGEX REPLACE "^test_" "cli.${prog}." name "${function}")
+        add_test(NAME ${name} COMMAND ${BASH_EXECUTABLE} ${script} ${function})
+        set_tests_properties(${name} PROPERTIES
+            LABELS cli
+            TIMEOUT 120
+            ENVIRONMENT "VIBE_PLAYLIST=$<TARGET_FILE:vibe-playlist>;VIBE_PLAYER=$<TARGET_FILE:vibe-player>;TUI_PLAYER=$<TARGET_FILE:tui-player>;MAKE_TEST_MEDIA=$<TARGET_FILE:make-test-media>")
+        if(SANITIZER_TEST_ENV)
+            set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT "${SANITIZER_TEST_ENV}")
+        endif()
+    endforeach()
 endforeach()

@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # compile_commands.json, for clang-tidy and editors
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# Fetch libraries
+# Fetch libraries. GIT_SHALLOW leaves out their history, over 1 GB in all.
 include(FetchContent)
 
 # Fetch cxxopts library
@@ -14,6 +14,7 @@ FetchContent_Declare(
     cxxopts
     GIT_REPOSITORY https://github.com/jarro2783/cxxopts.git
     GIT_TAG v3.3.1
+    GIT_SHALLOW TRUE
 )
 
 # Fetch miniaudio library (header only: common/src/track_stream.cpp compiles the
@@ -24,6 +25,7 @@ FetchContent_Declare(
     miniaudio
     GIT_REPOSITORY https://github.com/mackron/miniaudio.git
     GIT_TAG 0.11.26
+    GIT_SHALLOW TRUE
     SOURCE_SUBDIR header-only-no-cmake
 )
 
@@ -32,6 +34,7 @@ FetchContent_Declare(
     json
     GIT_REPOSITORY https://github.com/nlohmann/json.git
     GIT_TAG v3.12.0
+    GIT_SHALLOW TRUE
 )
 
 # Fetch cpp-httplib library
@@ -39,6 +42,7 @@ FetchContent_Declare(
     httplib
     GIT_REPOSITORY https://github.com/yhirose/cpp-httplib.git
     GIT_TAG v0.72.0
+    GIT_SHALLOW TRUE
 )
 
 # Fetch spdlog library
@@ -46,6 +50,7 @@ FetchContent_Declare(
     spdlog
     GIT_REPOSITORY https://github.com/gabime/spdlog.git
     GIT_TAG v1.17.0
+    GIT_SHALLOW TRUE
 )
 
 # Fetch notcurses library
@@ -53,6 +58,7 @@ FetchContent_Declare(
     notcurses
     GIT_REPOSITORY https://github.com/dankamongmen/notcurses.git
     GIT_TAG v3.0.18
+    GIT_SHALLOW TRUE
 )
 set(USE_QRCODEGEN OFF CACHE BOOL "" FORCE)
 set(USE_PANDOC OFF CACHE BOOL "" FORCE)
@@ -66,6 +72,7 @@ FetchContent_Declare(
     taglib
     GIT_REPOSITORY https://github.com/taglib/taglib.git
     GIT_TAG v2.3.2
+    GIT_SHALLOW TRUE
 )
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
@@ -77,6 +84,7 @@ FetchContent_Declare(
     googletest
     GIT_REPOSITORY https://github.com/google/googletest.git
     GIT_TAG v1.18.0
+    GIT_SHALLOW TRUE
 )
 set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
@@ -87,6 +95,7 @@ FetchContent_Declare(
     GIT_REPOSITORY https://github.com/ggerganov/llama.cpp.git
     # Pinned: master breaks often (e.g. src/models/moshi.cpp fails to compile after b13468)
     GIT_TAG b13468
+    GIT_SHALLOW TRUE
 )
 
 # Configure llama.cpp build options
@@ -248,14 +257,26 @@ if(CLANG_TIDY_EXECUTABLE AND RUN_CLANG_TIDY_EXECUTABLE)
     # Matches the source files to check and the headers to report on
     string(REGEX REPLACE "([][+.*()^$?|{}\\\\])" "\\\\\\1" TIDY_ROOT "${CMAKE_SOURCE_DIR}")
     set(TIDY_FILES "^${TIDY_ROOT}/(common|list|player|tui_player|tests)/")
+    set(TIDY_COMMAND ${RUN_CLANG_TIDY_EXECUTABLE} -quiet
+        -clang-tidy-binary ${CLANG_TIDY_EXECUTABLE}
+        -p ${CMAKE_BINARY_DIR}
+        -header-filter=${TIDY_FILES})
     add_custom_target(tidy
-        COMMAND ${RUN_CLANG_TIDY_EXECUTABLE} -quiet
-            -clang-tidy-binary ${CLANG_TIDY_EXECUTABLE}
-            -p ${CMAKE_BINARY_DIR}
-            -header-filter=${TIDY_FILES}
-            ${TIDY_FILES}
+        COMMAND ${TIDY_COMMAND} ${TIDY_FILES}
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
         COMMENT "Running clang-tidy"
         USES_TERMINAL
         VERBATIM)
+    # The same for just the files this branch changes, and those that include
+    # them:  cmake --build build --target tidy-changed
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_FOUND)
+        add_custom_target(tidy-changed
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/cmake/tidy_changed.py
+                ${CMAKE_SOURCE_DIR} ${TIDY_COMMAND}
+            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+            COMMENT "Running clang-tidy on the changed files"
+            USES_TERMINAL
+            VERBATIM)
+    endif()
 endif()
