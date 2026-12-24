@@ -1,11 +1,12 @@
-# Lyrics loading and parsing, as a library so the unit tests can link it
-add_library(tui-player-lyrics STATIC
+# Lyrics and song info, as a library so the unit tests can link it
+add_library(tui-player-core STATIC
     src/lyrics.cpp
+    src/track_info.cpp
 )
 
-target_include_directories(tui-player-lyrics PUBLIC src)
+target_include_directories(tui-player-core PUBLIC src)
 
-target_link_libraries(tui-player-lyrics PUBLIC
+target_link_libraries(tui-player-core PUBLIC
     vibe-player-common
     spdlog::spdlog
     tag
@@ -17,7 +18,7 @@ add_executable(tui-player
 )
 
 target_link_libraries(tui-player
-    tui-player-lyrics
+    tui-player-core
     vibe-player-common
     cxxopts::cxxopts
     nlohmann_json::nlohmann_json

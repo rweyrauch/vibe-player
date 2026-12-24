@@ -11,6 +11,7 @@
 #include "playlist.h"
 #include "playback.h"
 #include "lyrics.h"
+#include "track_info.h"
 #include "text_util.h"
 
 #include <csignal>
@@ -72,7 +73,7 @@ enum class LyricsStyle
 struct UIPlanes {
     struct ncplane* stdplane = nullptr;
     struct ncplane* status_plane = nullptr;
-    struct ncplane* help_plane = nullptr;
+    struct ncplane* popup_plane = nullptr; // the help or the song info
     struct ncplane* art_plane = nullptr;
     struct ncvisual* album_art_visual = nullptr;
     struct ncplane* playlist_plane = nullptr;
@@ -556,24 +557,84 @@ static const HelpEntry HELP_ENTRIES[] = {
     {"+ / Up", "Volume up"},
     {"- / Down", "Volume down"},
     {"l", "Show playlist"},
-    {"y", "Show lyrics"},
-    {"v", "Lyrics layout"},
+    {"i", "Song info"},
+    {"y / v", "Lyrics / layout"},
     {"j / k", "Move selection"},
     {"Enter", "Play selected"},
     {"h / Esc", "Close help"},
     {"q", "Quit"},
 };
 
+// Creates the pop-up plane: a box centered on the screen, with a border and a
+// title, on top of the album art and status. nullptr if that fails.
+static struct ncplane *CreatePopup(UIPlanes &planes, int box_rows, int box_cols, const std::string &title)
+{
+    unsigned int rows = 0, cols = 0;
+    ncplane_dim_yx(planes.stdplane, &rows, &cols);
+
+    // Center in the area between the title row and the status block (the bottom 8
+    // rows) when it fits there; otherwise center on the whole screen
+    struct ncplane_options opts = {};
+    const int area_top = 1;
+    const int area_rows = static_cast<int>(rows) - 8 - area_top;
+    if (box_rows <= area_rows)
+    {
+        opts.y = area_top + (area_rows - box_rows) / 2;
+    }
+    else
+    {
+        opts.y = (static_cast<int>(rows) - box_rows) / 2;
+    }
+    opts.x = (static_cast<int>(cols) - box_cols) / 2;
+    opts.rows = box_rows;
+    opts.cols = box_cols;
+    planes.popup_plane = ncplane_create(planes.stdplane, &opts);
+    if (!planes.popup_plane)
+    {
+        spdlog::error("Failed to create pop-up plane");
+        return nullptr;
+    }
+    struct ncplane *n = planes.popup_plane;
+
+    // Opaque dark background so the art and status underneath don't show through
+    uint64_t base = 0;
+    ncchannels_set_fg_rgb8(&base, 0xD4, 0xC8, 0xA8);
+    ncchannels_set_bg_rgb8(&base, 0x1C, 0x1C, 0x24);
+    ncplane_set_base(n, " ", 0, base);
+    ncplane_set_bg_rgb8(n, 0x1C, 0x1C, 0x24);
+
+    // Border in soft sky blue, with the title on the top edge
+    uint64_t border_channels = 0;
+    ncchannels_set_fg_rgb8(&border_channels, 0x8F, 0xC8, 0xD8);
+    ncchannels_set_bg_rgb8(&border_channels, 0x1C, 0x1C, 0x24);
+    ncplane_perimeter_rounded(n, 0, border_channels, 0);
+    if (static_cast<int>(title.size()) + 4 <= box_cols)
+    {
+        ncplane_set_fg_rgb8(n, 0xF0, 0xF0, 0xE8); // Soft cream
+        ncplane_set_styles(n, NCSTYLE_BOLD);
+        ncplane_putstr_yx(n, 0, (box_cols - static_cast<int>(title.size())) / 2, title.c_str());
+        ncplane_set_styles(n, NCSTYLE_NONE);
+    }
+    ncplane_move_top(n);
+    return n;
+}
+
+// Removes the pop-up, if there is one
+static void ClosePopup(UIPlanes &planes)
+{
+    if (planes.popup_plane)
+    {
+        ncplane_destroy(planes.popup_plane);
+        planes.popup_plane = nullptr;
+    }
+}
+
 // Draws the help overlay: a bordered box centered on the screen, on top of the
 // album art and status. Uses two columns when the terminal is wide enough and
 // one column otherwise. Destroys any previous overlay; pass show=false to remove it.
 void DrawHelpOverlay(UIPlanes &planes, bool show)
 {
-    if (planes.help_plane)
-    {
-        ncplane_destroy(planes.help_plane);
-        planes.help_plane = nullptr;
-    }
+    ClosePopup(planes);
     if (!show)
     {
         return;
@@ -593,7 +654,6 @@ void DrawHelpOverlay(UIPlanes &planes, bool show)
     const int column_gap = 4;
     int pad_x = 2;            // space between border and text
     const int border = 1;
-    const std::string title = " Keyboard Controls ";
 
     // Two columns if they fit, else one; at the minimum terminal width, narrow the padding
     int columns = 2;
@@ -625,48 +685,10 @@ void DrawHelpOverlay(UIPlanes &planes, bool show)
         return;
     }
 
-    // Center in the area between the title row and the status block (the bottom 8
-    // rows) when it fits there; otherwise center on the whole screen
-    struct ncplane_options opts = {};
-    const int area_top = 1;
-    const int area_rows = static_cast<int>(rows) - 8 - area_top;
-    if (box_rows <= area_rows)
+    struct ncplane *n = CreatePopup(planes, box_rows, box_cols, " Keyboard Controls ");
+    if (!n)
     {
-        opts.y = area_top + (area_rows - box_rows) / 2;
-    }
-    else
-    {
-        opts.y = (static_cast<int>(rows) - box_rows) / 2;
-    }
-    opts.x = (static_cast<int>(cols) - box_cols) / 2;
-    opts.rows = box_rows;
-    opts.cols = box_cols;
-    planes.help_plane = ncplane_create(planes.stdplane, &opts);
-    if (!planes.help_plane)
-    {
-        spdlog::error("Failed to create help plane");
         return;
-    }
-    struct ncplane *n = planes.help_plane;
-
-    // Opaque dark background so the art and status underneath don't show through
-    uint64_t base = 0;
-    ncchannels_set_fg_rgb8(&base, 0xD4, 0xC8, 0xA8);
-    ncchannels_set_bg_rgb8(&base, 0x1C, 0x1C, 0x24);
-    ncplane_set_base(n, " ", 0, base);
-    ncplane_set_bg_rgb8(n, 0x1C, 0x1C, 0x24);
-
-    // Border in soft sky blue, with the title on the top edge
-    uint64_t border_channels = 0;
-    ncchannels_set_fg_rgb8(&border_channels, 0x8F, 0xC8, 0xD8);
-    ncchannels_set_bg_rgb8(&border_channels, 0x1C, 0x1C, 0x24);
-    ncplane_perimeter_rounded(n, 0, border_channels, 0);
-    if (static_cast<int>(title.size()) + 4 <= box_cols)
-    {
-        ncplane_set_fg_rgb8(n, 0xF0, 0xF0, 0xE8); // Soft cream
-        ncplane_set_styles(n, NCSTYLE_BOLD);
-        ncplane_putstr_yx(n, 0, (box_cols - static_cast<int>(title.size())) / 2, title.c_str());
-        ncplane_set_styles(n, NCSTYLE_NONE);
     }
 
     // Entries fill the first column top to bottom, then the second
@@ -691,11 +713,71 @@ void DrawHelpOverlay(UIPlanes &planes, bool show)
         ncplane_set_fg_rgb8(n, 0xD4, 0xC8, 0xA8); // Warm beige
         ncplane_putstr_yx(n, row, x + key_width + 2, HELP_ENTRIES[i].action);
     }
-
-    ncplane_move_top(n);
 }
 
-void DrawUI(UIPlanes& planes, AudioPlayer &player, const Playlist &playlist, bool show_help, ncblitter_e blitter)
+// Draws the song info over the album art, with long values on several lines so
+// that file names are shown in full
+static void DrawInfoPopup(UIPlanes &planes, const std::vector<InfoEntry> &info)
+{
+    ClosePopup(planes);
+
+    unsigned int rows = 0, cols = 0;
+    ncplane_dim_yx(planes.stdplane, &rows, &cols);
+
+    int label_width = 0, value_width = 0;
+    for (const auto &entry : info)
+    {
+        label_width = std::max(label_width, static_cast<int>(DisplayWidth(entry.label)));
+        value_width = std::max(value_width, static_cast<int>(DisplayWidth(entry.value)));
+    }
+    constexpr int kGap = 2;       // between labels and values
+    constexpr int kMaxCols = 90;  // widest the box gets
+    const int pad_x = cols >= 60 ? 2 : 1;
+    const int around = 2 + 2 * pad_x + label_width + kGap; // everything but the values
+    value_width = std::clamp(std::min(static_cast<int>(cols), kMaxCols) - around, 1, std::max(1, value_width));
+
+    struct Row
+    {
+        std::string label;
+        std::string value;
+    };
+    std::vector<Row> lines;
+    for (const auto &entry : info)
+    {
+        std::string label = entry.label;
+        for (const auto &part : WrapWhole(entry.value, value_width))
+        {
+            lines.push_back({label, part});
+            label.clear();
+        }
+    }
+
+    // Leave out the blank rows if they don't fit, then the last lines
+    const int line_count = static_cast<int>(lines.size());
+    const int pad_y = line_count + 4 <= static_cast<int>(rows) ? 1 : 0;
+    const int shown = std::min(line_count, static_cast<int>(rows) - 2);
+    struct ncplane *n = CreatePopup(planes, shown + 2 + 2 * pad_y, around + value_width, " Song Info ");
+    if (!n)
+    {
+        return;
+    }
+
+    for (int i = 0; i < shown; ++i)
+    {
+        const int y = 1 + pad_y + i;
+        ncplane_set_fg_rgb8(n, 0x5F, 0xD4, 0xD4); // Turquoise
+        ncplane_set_styles(n, NCSTYLE_BOLD);
+        ncplane_putstr_yx(n, y, 1 + pad_x, lines[i].label.c_str());
+        ncplane_set_styles(n, NCSTYLE_NONE);
+        ncplane_set_fg_rgb8(n, 0xD4, 0xC8, 0xA8); // Warm beige
+        const bool cut_off = i == shown - 1 && shown < line_count;
+        ncplane_putstr_yx(n, y, 1 + pad_x + label_width + kGap, cut_off ? "…" : lines[i].value.c_str());
+    }
+}
+
+// info is the song info to pop up, or nullptr
+void DrawUI(UIPlanes& planes, AudioPlayer &player, const Playlist &playlist, bool show_help,
+            const std::vector<InfoEntry> *info, ncblitter_e blitter)
 {
     // If planes are null (terminal too small), skip drawing
     if (!planes.status_plane || !planes.art_plane)
@@ -833,6 +915,10 @@ void DrawUI(UIPlanes& planes, AudioPlayer &player, const Playlist &playlist, boo
     }
 
     DrawHelpOverlay(planes, show_help);
+    if (info)
+    {
+        DrawInfoPopup(planes, *info);
+    }
 }
 
 void DrawPlaylistView(struct ncplane* playlist_plane,
@@ -1550,6 +1636,7 @@ bool HandleCommand(char32_t ch,
                    Playlist &playlist,
                    bool &running,
                    bool &show_help,
+                   bool &show_info,
                    bool &show_playlist,
                    bool &show_lyrics,
                    LyricsLayout &lyrics_layout,
@@ -1564,12 +1651,19 @@ bool HandleCommand(char32_t ch,
     case 'h':
     case 'H':
         show_help = !show_help;
+        show_info = false; // Only one pop-up at a time
+        break;
+    case 'i':
+    case 'I':
+        show_info = !show_info;
+        show_help = false;
         break;
     case NCKEY_ESC:
-        // Close the topmost overlay: help, then the playlist or lyrics
-        if (show_help)
+        // Close the topmost overlay: help or song info, then the playlist or lyrics
+        if (show_help || show_info)
         {
             show_help = false;
+            show_info = false;
         }
         else if (show_playlist)
         {
@@ -1962,14 +2056,14 @@ static int Run(int argc, char *argv[])
     auto createPlanes = [&]() {
         // Destroy old planes if they exist
         if (planes.status_plane) ncplane_destroy(planes.status_plane);
-        if (planes.help_plane) ncplane_destroy(planes.help_plane);
+        if (planes.popup_plane) ncplane_destroy(planes.popup_plane);
         if (planes.art_plane) ncplane_destroy(planes.art_plane);
         if (planes.playlist_plane) ncplane_destroy(planes.playlist_plane);
         if (planes.lyrics_plane) ncplane_destroy(planes.lyrics_plane);
 
         // Reset to nullptr to avoid using stale pointers
         planes.status_plane = nullptr;
-        planes.help_plane = nullptr;
+        planes.popup_plane = nullptr;
         planes.art_plane = nullptr;
         planes.playlist_plane = nullptr;
         planes.lyrics_plane = nullptr; // Recreated at the new size when next drawn
@@ -2106,6 +2200,10 @@ static int Run(int argc, char *argv[])
     bool running = true;
     bool show_help = false;
 
+    // Song info pop-up, and its contents once read for the current track
+    bool show_info = false;
+    std::optional<std::vector<InfoEntry>> track_info;
+
     // Playlist view state
     bool show_playlist = false;           // Is playlist view visible
     size_t playlist_cursor = 0;           // Currently selected song in playlist view
@@ -2120,10 +2218,10 @@ static int Run(int argc, char *argv[])
     auto lyricsGeometry = [&]() {
         return ComputeLyricsGeometry(planes, show_lyrics, lyrics_layout);
     };
-    // Whether the help, the playlist or the lyrics are on top of the album art
+    // Whether the help, the song info, the playlist or the lyrics are on top of the album art
     auto artCovered = [&]() {
         return planes.art_plane &&
-               (show_help || show_playlist ||
+               (show_help || show_info || show_playlist ||
                 (show_lyrics && lyricsGeometry().style == LyricsStyle::Overlay));
     };
     auto drawLyrics = [&]() {
@@ -2189,6 +2287,7 @@ static int Run(int argc, char *argv[])
             // when there is none), as at startup and on resize
             createPlanes();
 
+            track_info.reset();
             lyrics = LoadLyrics(playlist.current().filepath);
             spdlog::info("Lyrics: {}", lyrics ? lyrics->source : "none");
             needs_full_redraw = true;
@@ -2201,7 +2300,11 @@ static int Run(int argc, char *argv[])
             // characters while something covers it
             const ncblitter_e art_blitter =
                 pixel_art && artCovered() ? NCBLIT_DEFAULT : selected_blitter;
-            DrawUI(planes, player, playlist, show_help, art_blitter);
+            if (show_info && !track_info)
+            {
+                track_info = LoadTrackInfo(playlist.current());
+            }
+            DrawUI(planes, player, playlist, show_help, show_info ? &*track_info : nullptr, art_blitter);
 
             // Draw playlist overlay if visible, otherwise move it to bottom of stack
             if (show_playlist && planes.playlist_plane)
@@ -2227,10 +2330,10 @@ static int Run(int argc, char *argv[])
 
             drawLyrics();
 
-            // Help stays above the playlist and lyrics when open
-            if (planes.help_plane)
+            // The help or song info stays above the playlist and lyrics
+            if (planes.popup_plane)
             {
-                ncplane_move_top(planes.help_plane);
+                ncplane_move_top(planes.popup_plane);
             }
 
             notcurses_render(nc);
@@ -2250,9 +2353,9 @@ static int Run(int argc, char *argv[])
                 }() != lyrics_anchor)
             {
                 drawLyrics();
-                if (planes.help_plane)
+                if (planes.popup_plane)
                 {
-                    ncplane_move_top(planes.help_plane);
+                    ncplane_move_top(planes.popup_plane);
                 }
             }
 
@@ -2265,17 +2368,19 @@ static int Run(int argc, char *argv[])
         {
             // Store previous overlay state to detect toggles
             bool prev_show_help = show_help;
+            bool prev_show_info = show_info;
             bool prev_show_playlist = show_playlist;
             bool prev_show_lyrics = show_lyrics;
             LyricsLayout prev_lyrics_layout = lyrics_layout;
 
-            HandleCommand(ch, player, playlist, running, show_help, show_playlist, show_lyrics,
+            HandleCommand(ch, player, playlist, running, show_help, show_info, show_playlist, show_lyrics,
                           lyrics_layout, playlist_cursor);
 
             // Full redraw needed if help toggled, playlist toggled, or track changed
             // For other commands (volume, seek, play/pause), status update is sufficient
             const bool view_changed =
-                show_help != prev_show_help || show_playlist != prev_show_playlist ||
+                show_help != prev_show_help || show_info != prev_show_info ||
+                show_playlist != prev_show_playlist ||
                 show_lyrics != prev_show_lyrics || lyrics_layout != prev_lyrics_layout ||
                 ch == 'n' || ch == 'N' || ch == 'p' || ch == 'P' || ch == 'l' || ch == 'L';
             const bool playlist_navigated =
@@ -2301,7 +2406,7 @@ static int Run(int argc, char *argv[])
         ncvisual_destroy(planes.album_art_visual);
     }
     ncplane_destroy(planes.art_plane);
-    if (planes.help_plane) ncplane_destroy(planes.help_plane);
+    if (planes.popup_plane) ncplane_destroy(planes.popup_plane);
     ncplane_destroy(planes.status_plane);
     if (planes.playlist_plane)
     {

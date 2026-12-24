@@ -1,3 +1,9 @@
+vibe-player (1.1.0) unstable; urgency=medium
+
+  * Add a song info pop-up to tui-player, on the i key.
+
+ -- Rick Weyrauch <rpweyrauch@gmail.com>  Wed, 23 Dec 2026 22:30:00 -0500
+
 vibe-player (1.0.3) unstable; urgency=medium
 
   * Show the album art embedded in Ogg Vorbis files in tui-player.

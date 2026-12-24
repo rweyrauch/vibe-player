@@ -18,6 +18,7 @@ add_executable(vibe-player-tests
     unit/test_metadata.cpp
     unit/test_metadata_cache.cpp
     unit/test_lyrics.cpp
+    unit/test_track_info.cpp
     unit/test_prompt_builder.cpp
     unit/test_library_search.cpp
     unit/test_library_tools.cpp
@@ -27,7 +28,7 @@ add_executable(vibe-player-tests
 )
 target_link_libraries(vibe-player-tests
     vibe-playlist-core
-    tui-player-lyrics
+    tui-player-core
     vibe-player-common
     GTest::gtest_main
 )
