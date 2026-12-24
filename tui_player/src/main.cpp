@@ -13,6 +13,7 @@
 #include "session.h"
 #include "log_tail.h"
 #include "lyrics.h"
+#include "playlist_view.h"
 #include "track_info.h"
 #include "text_util.h"
 
@@ -36,6 +37,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <utility>
 
 #include <cxxopts.hpp>
 #include <notcurses/notcurses.h>
@@ -69,6 +71,15 @@ enum class LyricsStyle
 {
     Panel,   // bordered, opaque panel (beside the art, or when there is no art)
     Overlay, // transparent plane over the art: only the lyric lines get a backdrop
+};
+
+// A key or mouse button that was pressed
+struct KeyPress
+{
+    char32_t id = 0; // the character, or one of notcurses' NCKEY_ values
+    // For the mouse, the place on the screen
+    int row = 0;
+    int column = 0;
 };
 
 // Structure to hold all UI planes
@@ -462,6 +473,9 @@ static std::string StatusInfo(int volume_percent, const Playlist &playlist, Repe
     return info.size() <= columns ? info : brief;
 }
 
+// The row of the status plane with the progress bar
+constexpr int kProgressRow = 5;
+
 // Update only the dynamic status information (time, progress, volume, state)
 void DrawStatusUpdate(struct ncplane* status_plane, AudioPlayer &player, const Playlist &playlist, RepeatMode repeat)
 {
@@ -476,9 +490,6 @@ void DrawStatusUpdate(struct ncplane* status_plane, AudioPlayer &player, const P
     ncplane_dim_yx(status_plane, &rows, &cols);
     unsigned int term_cols = 0;
     ncplane_dim_yx(ncplane_parent(status_plane), nullptr, &term_cols);
-
-    // Calculate max width for centering (use 80% of terminal width or less)
-    int max_status_width = std::min(static_cast<int>(term_cols * 0.8), 80);
 
     // Get player state
     int pos = player.getPosition();
@@ -506,7 +517,7 @@ void DrawStatusUpdate(struct ncplane* status_plane, AudioPlayer &player, const P
 
     // Clear only lines 4-6 (state, progress, volume - the dynamic parts)
     ncplane_putstr_yx(status_plane, 4, 0, std::string(term_cols, ' ').c_str());
-    ncplane_putstr_yx(status_plane, 5, 0, std::string(term_cols, ' ').c_str());
+    ncplane_putstr_yx(status_plane, kProgressRow, 0, std::string(term_cols, ' ').c_str());
     ncplane_putstr_yx(status_plane, 6, 0, std::string(term_cols, ' ').c_str());
 
     // Line 4: State and time
@@ -525,16 +536,16 @@ void DrawStatusUpdate(struct ncplane* status_plane, AudioPlayer &player, const P
     ncplane_set_fg_rgb8(status_plane, 0x7F, 0xC8, 0xA0); // Sea green
     ncplane_putstr(status_plane, time_buf);
 
-    // Progress bar (line 5) - centered with max width
-    int progress_width = std::min(max_status_width, static_cast<int>(term_cols - 4));
+    // Progress bar
+    const ProgressBar bar = ProgressBarPlace(static_cast<int>(term_cols));
+    const int progress_width = bar.width;
     if (progress_width > 0)
     {
         float progress = dur > 0 ? static_cast<float>(pos) / dur : 0.0f;
         int filled = static_cast<int>(progress * (progress_width - 2));
-        int progress_x = (term_cols - progress_width) / 2;
 
         ncplane_set_fg_rgb8(status_plane, 0x7F, 0xC8, 0xA0); // Sea green
-        ncplane_putstr_yx(status_plane, 5, progress_x, "[");
+        ncplane_putstr_yx(status_plane, kProgressRow, bar.column, "[");
         for (int i = 0; i < progress_width - 2; ++i)
         {
             if (i < filled)
@@ -1181,7 +1192,11 @@ void DrawPlaylistView(struct ncplane* playlist_plane,
     }
 
     // Draw footer with hints
-    std::string footer = " j/k: navigate | Enter: play | l: close ";
+    std::string footer = " j/k, PgUp/PgDn: navigate | Enter: play | l: close ";
+    if (footer.length() + 2 > cols)
+    {
+        footer = " j/k: navigate | Enter: play | l: close ";
+    }
     int footer_x = (cols - footer.length()) / 2;
     if (footer_x >= 0 && footer.length() <= cols - 2)
     {
@@ -1190,31 +1205,16 @@ void DrawPlaylistView(struct ncplane* playlist_plane,
     }
 }
 
-void UpdatePlaylistScroll(size_t cursor_position,
-                          size_t& scroll_offset,
-                          size_t playlist_size,
-                          int visible_height)
+// The number of tracks that fit in the playlist view
+static int PlaylistRows(const UIPlanes &planes)
 {
-    // Ensure cursor is visible
-    if (cursor_position < scroll_offset)
+    if (!planes.playlist_plane)
     {
-        // Cursor moved above visible area
-        scroll_offset = cursor_position;
+        return 1;
     }
-    else if (cursor_position >= scroll_offset + static_cast<size_t>(visible_height))
-    {
-        // Cursor moved below visible area
-        scroll_offset = cursor_position - visible_height + 1;
-    }
-
-    // Clamp scroll_offset to valid range
-    size_t max_scroll = (playlist_size > static_cast<size_t>(visible_height))
-                        ? playlist_size - visible_height
-                        : 0;
-    if (scroll_offset > max_scroll)
-    {
-        scroll_offset = max_scroll;
-    }
+    unsigned int rows = 0;
+    ncplane_dim_yx(planes.playlist_plane, &rows, nullptr);
+    return std::max(1, static_cast<int>(rows) - 2); // without the borders
 }
 
 // Shortens a UTF-8 string to at most max_cols terminal columns, ending it with
@@ -1731,6 +1731,17 @@ void DrawLyricsView(UIPlanes &planes, bool show, const std::optional<Lyrics> &ly
                           LyricsContentRows(g), !pixel_art);
 }
 
+// Plays the selected track and closes the playlist view
+static void PlaySelected(AudioPlayer &player, Playlist &playlist, size_t selected, bool &show_playlist)
+{
+    if (selected < playlist.size())
+    {
+        playlist.bringForward(selected);
+        JumpToTrack(player, playlist, selected, +1);
+        show_playlist = false;
+    }
+}
+
 bool HandleCommand(char32_t ch,
                    AudioPlayer &player,
                    Playlist &playlist,
@@ -1742,6 +1753,7 @@ bool HandleCommand(char32_t ch,
                    bool &show_log,
                    LyricsLayout &lyrics_layout,
                    size_t &playlist_cursor,
+                   int playlist_rows,
                    RepeatMode &repeat)
 {
     // Shows or hides a view. The log covers the others, so with the log open
@@ -1750,6 +1762,14 @@ bool HandleCommand(char32_t ch,
     {
         view = show_log || !view;
         show_log = false;
+    };
+    // Moves the selection in the playlist, if that is on the screen
+    const auto moveCursor = [&](long tracks)
+    {
+        if (show_playlist && !show_log)
+        {
+            playlist_cursor = MoveCursor(playlist_cursor, tracks, playlist.size());
+        }
     };
 
     switch (ch)
@@ -1887,44 +1907,98 @@ bool HandleCommand(char32_t ch,
         break;
     case 'j':
     case 'J':
-        if (show_playlist && !show_log && !playlist.empty())
-        {
-            // Move cursor down
-            if (playlist_cursor < playlist.size() - 1)
-            {
-                playlist_cursor++;
-            }
-        }
+        moveCursor(1);
         break;
     case 'k':
     case 'K':
-        if (show_playlist && !show_log && !playlist.empty())
-        {
-            // Move cursor up
-            if (playlist_cursor > 0)
-            {
-                playlist_cursor--;
-            }
-        }
+        moveCursor(-1);
+        break;
+    case NCKEY_PGDOWN:
+        moveCursor(playlist_rows);
+        break;
+    case NCKEY_PGUP:
+        moveCursor(-playlist_rows);
+        break;
+    case NCKEY_HOME:
+        moveCursor(-static_cast<long>(playlist.size()));
+        break;
+    case NCKEY_END:
+        moveCursor(static_cast<long>(playlist.size()));
         break;
     case NCKEY_ENTER:
     case '\n':
     case '\r':
         if (show_playlist && !show_log)
         {
-            // Play selected track
-            if (playlist_cursor < playlist.size())
-            {
-                playlist.bringForward(playlist_cursor);
-                JumpToTrack(player, playlist, playlist_cursor, +1);
-                show_playlist = false;  // Close playlist after selection
-            }
+            PlaySelected(player, playlist, playlist_cursor, show_playlist);
         }
         break;
     default:
         break;
     }
     return running;
+}
+
+// Whether a place on the screen is on a plane, and if so, the row and column in it
+static bool IsOnPlane(const struct ncplane *plane, int &row, int &column)
+{
+    return plane && ncplane_translate_abs(plane, &row, &column);
+}
+
+// Scrolls the playlist with the wheel. A left click plays the track or goes to
+// the place in the song that it is on.
+static void HandleMouse(const KeyPress &key, const UIPlanes &planes, AudioPlayer &player, Playlist &playlist,
+                        bool &show_playlist, bool show_log, PlaylistPosition &position)
+{
+    if (show_log)
+    {
+        return; // It covers everything
+    }
+    const int visible_rows = PlaylistRows(planes);
+    if (key.id == NCKEY_SCROLL_UP || key.id == NCKEY_SCROLL_DOWN)
+    {
+        if (show_playlist)
+        {
+            constexpr long kWheelRows = 3;
+            ScrollRows(position, key.id == NCKEY_SCROLL_UP ? -kWheelRows : kWheelRows, playlist.size(), visible_rows);
+        }
+        return;
+    }
+    if (key.id != NCKEY_BUTTON1)
+    {
+        return;
+    }
+
+    int row = key.row, column = key.column;
+    if (IsOnPlane(planes.popup_plane, row, column))
+    {
+        return; // The help or song info covers what is below it
+    }
+    row = key.row;
+    column = key.column;
+    if (show_playlist && IsOnPlane(planes.playlist_plane, row, column))
+    {
+        unsigned int columns = 0;
+        ncplane_dim_yx(planes.playlist_plane, nullptr, &columns);
+        const auto track = TrackOnRow(position, row - 1, playlist.size(), visible_rows);
+        if (track && column > 0 && column < static_cast<int>(columns) - 1)
+        {
+            position.cursor = *track;
+            PlaySelected(player, playlist, *track, show_playlist);
+        }
+        return;
+    }
+    row = key.row;
+    column = key.column;
+    if (IsOnPlane(planes.status_plane, row, column) && row == kProgressRow)
+    {
+        unsigned int columns = 0;
+        ncplane_dim_yx(planes.status_plane, nullptr, &columns);
+        if (const auto time = ProgressBarTime(ProgressBarPlace(static_cast<int>(columns)), column, player.getDuration()))
+        {
+            player.seek(*time);
+        }
+    }
 }
 
 // Starts the next track once the current one has played to its end.
@@ -1934,11 +2008,11 @@ bool CheckAutoAdvance(AudioPlayer &player, Playlist &playlist, RepeatMode repeat
     return AdvanceIfFinished(player, playlist, repeat);
 }
 
-// Returns the next key typed, waiting until deadline (on CLOCK_MONOTONIC; null
-// for no wait), or 0 if there is none. Terminals with the kitty keyboard
+// Returns the next key or mouse button pressed, waiting until deadline (on
+// CLOCK_MONOTONIC; null for no wait); its id is 0 if there is none. Terminals with the kitty keyboard
 // protocol also report keys being released, which must not count as another
 // press.
-static char32_t ReadKeyPress(struct notcurses *context, const struct timespec *deadline)
+static KeyPress ReadKeyPress(struct notcurses *context, const struct timespec *deadline)
 {
     const struct timespec no_wait = {0, 0};
     for (;;)
@@ -1950,16 +2024,16 @@ static char32_t ReadKeyPress(struct notcurses *context, const struct timespec *d
             // Input failed or ended, and will report that again at once every
             // time: don't spin
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
-            return 0;
+            return {};
         }
         if (ch == 0 || ni.evtype != NCTYPE_RELEASE)
         {
-            return ch;
+            return {ch, ni.y, ni.x};
         }
     }
 }
 
-static char32_t WaitForKey(struct notcurses *context, int timeout_ms)
+static KeyPress WaitForKey(struct notcurses *context, int timeout_ms)
 {
     // notcurses_get takes the time to give up at, not how long to wait
     struct timespec deadline = {};
@@ -1970,7 +2044,7 @@ static char32_t WaitForKey(struct notcurses *context, int timeout_ms)
     return ReadKeyPress(context, &deadline);
 }
 
-static char32_t NextKey(struct notcurses *context)
+static KeyPress NextKey(struct notcurses *context)
 {
     return ReadKeyPress(context, nullptr);
 }
@@ -2223,6 +2297,11 @@ static int Run(int argc, char *argv[])
     signal(SIGTERM, SignalHandler);
     signal(SIGHUP, SignalHandler);
 
+    if (notcurses_mice_enable(nc, NCMICE_BUTTON_EVENT) != 0)
+    {
+        spdlog::info("No mouse support in this terminal");
+    }
+
     // The terminal's graphics support is only known once notcurses has started
     const ncblitter_e selected_blitter = ResolveBlitter(nc, *parsed_blitter);
     spdlog::info("Selected blitter: {} (requested: {})", BlitterName(selected_blitter),
@@ -2393,8 +2472,7 @@ static int Run(int argc, char *argv[])
 
     // Playlist view state
     bool show_playlist = false;           // Is playlist view visible
-    size_t playlist_cursor = 0;           // Currently selected song in playlist view
-    size_t playlist_scroll_offset = 0;    // Top visible line for scrolling
+    PlaylistPosition playlist_position;
 
     // Log view state
     bool show_log = false;
@@ -2438,6 +2516,7 @@ static int Run(int argc, char *argv[])
 
     // Track state for detecting changes
     bool needs_full_redraw = true;  // Full redraw needed (track change, resize, help toggle)
+    std::optional<KeyPress> waiting_click; // To handle after the next redraw
 
     while (running && !signal_received)
     {
@@ -2522,13 +2601,9 @@ static int Run(int argc, char *argv[])
                 ncplane_move_top(planes.playlist_plane);
 
                 // Keep the selected track in view, also after a resize
-                unsigned int playlist_rows = 0, playlist_cols = 0;
-                ncplane_dim_yx(planes.playlist_plane, &playlist_rows, &playlist_cols);
-                int content_height = static_cast<int>(playlist_rows) - 2;  // Subtract borders
-                UpdatePlaylistScroll(playlist_cursor, playlist_scroll_offset,
-                                     playlist.size(), content_height);
+                ScrollToCursor(playlist_position, playlist.size(), PlaylistRows(planes));
                 DrawPlaylistView(planes.playlist_plane, playlist,
-                                playlist_cursor, playlist_scroll_offset);
+                                playlist_position.cursor, playlist_position.scroll);
             }
             else if (planes.playlist_plane)
             {
@@ -2573,8 +2648,18 @@ static int Run(int argc, char *argv[])
 
         // Wait up to 100 ms for a key, then take every key already typed before
         // drawing again, so held keys don't pile up
-        for (char32_t ch = WaitForKey(nc, 100); ch != 0 && running; ch = NextKey(nc))
+        for (KeyPress key = waiting_click ? *std::exchange(waiting_click, std::nullopt) : WaitForKey(nc, 100);
+             key.id != 0 && running; key = NextKey(nc))
         {
+            const char32_t ch = key.id;
+            if (nckey_mouse_p(ch) && needs_full_redraw)
+            {
+                // The mouse is on something that is about to change: draw first,
+                // so that a click never lands on what isn't on the screen yet
+                waiting_click = key;
+                break;
+            }
+
             // Store previous overlay state to detect toggles
             bool prev_show_help = show_help;
             bool prev_show_info = show_info;
@@ -2582,9 +2667,17 @@ static int Run(int argc, char *argv[])
             bool prev_show_lyrics = show_lyrics;
             bool prev_show_log = show_log;
             LyricsLayout prev_lyrics_layout = lyrics_layout;
+            const PlaylistPosition prev_position = playlist_position;
 
-            HandleCommand(ch, player, playlist, running, show_help, show_info, show_playlist, show_lyrics,
-                          show_log, lyrics_layout, playlist_cursor, repeat);
+            if (nckey_mouse_p(ch))
+            {
+                HandleMouse(key, planes, player, playlist, show_playlist, show_log, playlist_position);
+            }
+            else
+            {
+                HandleCommand(ch, player, playlist, running, show_help, show_info, show_playlist, show_lyrics,
+                              show_log, lyrics_layout, playlist_position.cursor, PlaylistRows(planes), repeat);
+            }
 
             // Full redraw needed if help toggled, playlist toggled, or track changed
             // For other commands (volume, seek, play/pause), status update is sufficient
@@ -2594,8 +2687,7 @@ static int Run(int argc, char *argv[])
                 show_lyrics != prev_show_lyrics || lyrics_layout != prev_lyrics_layout ||
                 ch == 'n' || ch == 'N' || ch == 'p' || ch == 'P' || ch == 'l' || ch == 'L';
             const bool playlist_navigated =
-                show_playlist && (ch == 'j' || ch == 'J' || ch == 'k' || ch == 'K' ||
-                                  ch == NCKEY_ENTER || ch == '\n' || ch == '\r');
+                playlist_position.cursor != prev_position.cursor || playlist_position.scroll != prev_position.scroll;
             if (view_changed || playlist_navigated)
             {
                 needs_full_redraw = true;

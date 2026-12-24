@@ -272,6 +272,52 @@ test_selected_track_stays_visible_when_the_window_shrinks() {
     grep -aq "Song34" <<<"$OUT" || fail "the selected track is out of view after shrinking"
 }
 
+# A playlist of 60 tracks, of which 26 fit on the 40-row screen
+make_long_playlist() {
+    wav m/one.wav 30000 TITLE=One
+    printf 'm/one.wav\n%.0s' {1..60} >long.txt
+}
+
+# expect_track_after KEYS NUMBER: with these keys, that track is played
+expect_track_after() {
+    RESIZE_ROWS=30 on_terminal "$1" long.txt
+    expect_rc 0
+    grep -aqE "Track ?$2 ?of ?60" <<<"$OUT" || fail "not on track $2 after $1"
+}
+
+test_page_keys_move_through_the_playlist() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    make_long_playlist
+    local page_up='\x1b[5~' page_down='\x1b[6~' home='\x1b[H' end='\x1b[F'
+    expect_track_after "l$page_down\r" 27
+    expect_track_after "l$end$page_up\r" 34
+    expect_track_after "l$end${home}j\r" 2
+    # They do nothing while the playlist is hidden
+    expect_track_after "$end\r" 1
+}
+
+test_mouse_scrolls_and_plays_in_the_playlist() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    make_long_playlist
+    # Button, column and row, from 1; M is a press and m a release
+    local wheel_down='\x1b[<65;50;10M' click='\x1b[<0;50;4M\x1b[<0;50;4m'
+    expect_track_after "l$wheel_down$wheel_down$click" 7
+    # The playlist closes, so another click there does nothing
+    expect_track_after "l$wheel_down$click$click" 4
+    expect_track_after "$click" 1
+    # Nor does one on the help, which is in front of the playlist
+    expect_track_after 'lh\x1b[<0;50;18M\x1b[<0;50;18m' 1
+}
+
+test_mouse_seeks_on_the_progress_bar() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    wav m/long.wav 60000 TITLE=Long
+    # The middle of the bar
+    RESIZE_ROWS=30 on_terminal '\x1b[<0;51;38M\x1b[<0;51;38m' --file m/long.wav
+    expect_rc 0
+    grep -aqE "00:3[0-9] ?/ ?01:00" <<<"$OUT" || fail "did not go to the middle of the song"
+}
+
 test_rejects_extra_arguments() {
     make_tracks
     run "$TUI_PLAYER" list.txt other.txt
