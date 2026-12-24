@@ -70,23 +70,29 @@ TEST(SampleTap, MixesChannelsAndKeepsTheLatest)
 TEST(SampleTap, CanBeReadWhileWriting)
 {
     SampleTap tap;
-    std::atomic<bool> done{false};
+    // The reader could be held up for any time, so the writer never gets so far
+    // ahead that it writes over what is being read
+    constexpr size_t kBlock = 480, kBlocks = 2000, kAhead = 16;
+    static_assert(kBlock * kAhead < SampleTap::kCapacity / 2);
+    std::atomic<size_t> written{0}, seen{0};
     std::thread audio([&]
                       {
-        std::vector<float> block(480);
+        std::vector<float> block(kBlock);
         float next = 0.0f;
-        for (int i = 0; i < 2000; ++i)
+        for (size_t i = 0; i < kBlocks; ++i)
         {
+            while (i >= seen + kAhead)
+                std::this_thread::yield();
             for (float &sample : block)
                 sample = next++;
             tap.write(block.data(), block.size(), 1);
-            std::this_thread::sleep_for(std::chrono::microseconds(20));
-        }
-        done = true; });
+            ++written;
+        } });
     std::vector<float> latest(256);
     bool in_order = true;
-    while (!done)
+    while (seen < kBlocks)
     {
+        seen = written.load();
         tap.latest(latest);
         for (size_t i = 1; i < latest.size(); ++i)
             in_order = in_order && (latest[i] == latest[i - 1] + 1 || latest[i - 1] == 0.0f);
