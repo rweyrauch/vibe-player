@@ -47,6 +47,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 - Shows album art embedded in MP3, FLAC, Ogg Vorbis and M4A files
 - Shows lyrics in time with the song, from `.lrc` files or the file's tags (see [Lyrics](#lyrics))
 - Shows title, artist, album, playback state, a progress bar, volume and track number
+- Pops up more about the song with `i`, including its full file name
 - Adapts to terminal resizing; needs at least 30 × 15 characters
 
 ## Requirements
@@ -101,7 +102,7 @@ ctest -L unit      # unit tests of the shared code (GoogleTest)
 ctest -L cli       # command-line tests of the three programs
 ```
 
-The unit tests cover playlists, metadata, the metadata cache, text cleanup, lyrics parsing, the AI reply parser, library search and the keyword backend. The command-line tests are bash scripts in `tests/scripts`. They make their own silent test tracks, run each program in a temporary folder with its own `HOME`, and need no network or API key. To run one script by itself, give it the build folder, and optionally part of a test name:
+The unit tests cover playlists, metadata, the metadata cache, text cleanup, lyrics parsing, song info, the AI reply parser, library search and the keyword backend. The command-line tests are bash scripts in `tests/scripts`. They make their own silent test tracks, run each program in a temporary folder with its own `HOME`, and need no network or API key. To run one script by itself, give it the build folder, and optionally part of a test name:
 
 ```bash
 BUILD_DIR=build bash tests/scripts/test_vibe-playlist.sh
@@ -238,7 +239,8 @@ Single keys, no Enter needed. Letter keys work in upper or lower case.
 | `Enter` | Play the selected playlist track | tui-player |
 | `y` | Show / hide the lyrics | tui-player |
 | `v` | Lyrics beside / over the album art | tui-player |
-| `Esc` | Close help, then the playlist or lyrics | tui-player |
+| `i` | Song info: file name and folder, album track, year, genre, composer, audio format and size | tui-player |
+| `Esc` | Close the help or song info, then the playlist or lyrics | tui-player |
 | `h` | Help: shown on screen in tui-player, printed to the terminal in vibe-player | Both |
 | `q` | Quit | Both |
 

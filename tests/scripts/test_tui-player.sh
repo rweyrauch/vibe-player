@@ -168,6 +168,19 @@ test_shows_album_art_from_ogg_files() {
     drew_art_with_characters || fail "the cover was not drawn"
 }
 
+test_song_info_shows_the_full_file_name() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    wav "m/one.wav" 30000 TITLE=One GENRE=Polka
+    on_terminal i --file m/one.wav
+    expect_rc 0
+    grep -aq "Song Info" <<<"$OUT" || fail "no song info"
+    grep -aq "one.wav" <<<"$OUT" || fail "no file name"
+    grep -aq "Polka" <<<"$OUT" || fail "no genre"
+    # A second press closes it again before anything is drawn
+    on_terminal ii --file m/one.wav
+    ! grep -aq "Song Info" <<<"$OUT" || fail "still open after a second press"
+}
+
 test_selected_track_stays_visible_when_the_window_shrinks() {
     command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
     local i
