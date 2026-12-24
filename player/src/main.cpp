@@ -13,7 +13,10 @@
 #include "terminal.h"
 #include "text_util.h"
 
+#include <algorithm>
+#include <cmath>
 #include <csignal>
+#include <cstdint>
 #include <cstring>
 
 #include <chrono>
@@ -106,11 +109,60 @@ void InitializeLogger(bool verbose)
     }
 }
 
+// Which optional parts of the status line are shown, and how wide the title is
+struct StatusLayout
+{
+    bool artist = false;
+    bool album = false;
+    bool volume = true;
+    bool track = false;
+    size_t title_columns = 0;
+};
+
+constexpr int kFieldColumns = 15;    // artist and album
+constexpr int kTitleColumns = 30;    // the title, when there is room
+constexpr int kMinTitleColumns = 12; // hide other parts before going below this
+
+// Fits the status line into the terminal: a line that wraps would scroll the
+// screen on every update. The parts that matter least go first (the album, the
+// artist, the track number, the volume), then the title shrinks. columns is 0
+// when the width isn't known, and everything is shown. The other arguments are
+// the widths of the parts that are always whole.
+StatusLayout LayOutStatus(int columns, bool has_artist, bool has_album, bool has_track,
+                          int time_columns, int track_columns)
+{
+    StatusLayout layout{has_artist, has_album, true, has_track, kTitleColumns};
+    if (columns <= 0)
+    {
+        return layout;
+    }
+    constexpr int kStateColumns = 10; // "[Playing] "
+    constexpr int kVolumeColumns = 9; // "|Vol:100%"
+    constexpr int kSeparator = 3;     // " - "
+    const auto room_for_title = [&]()
+    {
+        // The last column stays free: some terminals wrap once it is written
+        return columns - 1 - kStateColumns - time_columns -
+               (layout.artist ? kFieldColumns + kSeparator : 0) -
+               (layout.album ? kFieldColumns + kSeparator : 0) -
+               (layout.volume ? kVolumeColumns : 0) - (layout.track ? track_columns : 0);
+    };
+    if (room_for_title() < kTitleColumns)
+        layout.album = false;
+    if (room_for_title() < kMinTitleColumns)
+        layout.artist = false;
+    if (room_for_title() < kMinTitleColumns)
+        layout.track = false;
+    if (room_for_title() < kMinTitleColumns)
+        layout.volume = false;
+    layout.title_columns = static_cast<size_t>(std::clamp(room_for_title(), 0, kTitleColumns));
+    return layout;
+}
+
 void PrintStatus(AudioPlayer &player, const Playlist &playlist)
 {
-    int pos = player.getPosition();
-    int dur = player.getDuration();
-    float vol = player.getVolume();
+    const int64_t pos = player.getPosition() / 1000;
+    const int64_t dur = player.getDuration() / 1000;
 
     std::string state;
     std::string state_color;
@@ -132,52 +184,58 @@ void PrintStatus(AudioPlayer &player, const Playlist &playlist)
 
     const TrackMetadata &track = playlist.current();
 
-    // Print state with color
+    const auto clock = [](int64_t seconds)
+    {
+        std::ostringstream out;
+        out << std::setfill('0') << std::setw(2) << seconds / 60 << ":" << std::setw(2) << seconds % 60;
+        return out.str();
+    };
+    const std::string position = clock(pos);
+    const std::string duration = clock(dur);
+    std::ostringstream number;
+    number << std::setw(2) << playlist.currentIndex() + 1;
+    const std::string count = std::to_string(playlist.size());
+
+    const StatusLayout layout = LayOutStatus(
+        TerminalColumns(), track.artist.has_value(), track.album.has_value(), playlist.size() > 1,
+        static_cast<int>(position.size() + duration.size() + 2),             // "|01:23/03:45"
+        static_cast<int>(number.str().size() + count.size() + 8));           // "|Track  3/12"
+
     std::cout << "\r[" << state_color << state << ansi::Reset << "] ";
 
-    // Print artist in  bold cyan
-    if (track.artist)
+    if (layout.artist)
     {
-        std::cout << ansi::BoldCyan << FixFieldString(*track.artist, 15) << ansi::Reset << " - ";
+        std::cout << ansi::BoldCyan << FixFieldString(track.artist.value_or(""), kFieldColumns)
+                  << ansi::Reset << " - ";
     }
 
-    // Print album in cyan
-    if (track.album)
+    if (layout.album)
     {
-        std::cout << ansi::Cyan << FixFieldString(*track.album, 15) << ansi::Reset << " - ";
+        std::cout << ansi::Cyan << FixFieldString(track.album.value_or(""), kFieldColumns)
+                  << ansi::Reset << " - ";
     }
 
-    // Print title/filename in bold white
-    if (track.title)
-    {
-        std::cout << ansi::BoldWhite << FixFieldString(*track.title, 30) << ansi::Reset;
-    }
-    else
-    {
-        std::cout << ansi::BoldWhite << FixFieldString(track.filename, 30) << ansi::Reset;
-    }
+    std::cout << ansi::BoldWhite << FixFieldString(track.title.value_or(track.filename), layout.title_columns)
+              << ansi::Reset;
 
-    // Print time in green
-    std::cout << "|" << ansi::Green
-              << std::setfill('0') << std::setw(2) << (pos / 60000) << ":"
-              << std::setw(2) << ((pos / 1000) % 60) << ansi::Reset
-              << "/" << ansi::Green
-              << std::setw(2) << ((dur / 1000) / 60) << ":"
-              << std::setw(2) << ((dur / 1000) % 60) << ansi::Reset;
+    std::cout << "|" << ansi::Green << position << ansi::Reset << "/" << ansi::Green << duration
+              << ansi::Reset;
 
-    // Print volume in magenta
-    std::cout << "|Vol:" << ansi::Magenta << std::setfill(' ') << std::setw(3)
-              << (int)(vol * 100) << "%" << ansi::Reset;
-
-    // Print track number in yellow
-    if (playlist.size() > 1)
+    if (layout.volume)
     {
-        std::cout << "|Track " << ansi::Yellow << std::setfill(' ') << std::setw(2)
-                  << (playlist.currentIndex() + 1) << ansi::Reset << "/" << ansi::Yellow
-                  << playlist.size() << ansi::Reset;
+        // Rounded: steps of 0.05 leave the volume a hair under a whole percent
+        std::cout << "|Vol:" << ansi::Magenta << std::setfill(' ') << std::setw(3)
+                  << std::lround(player.getVolume() * 100) << "%" << ansi::Reset;
     }
 
-    std::cout << "     " << std::flush;
+    if (layout.track)
+    {
+        std::cout << "|Track " << ansi::Yellow << number.str() << ansi::Reset << "/" << ansi::Yellow
+                  << count << ansi::Reset;
+    }
+
+    // Clear what a longer line left behind
+    std::cout << ansi::ClearToEnd << std::flush;
 }
 
 // Tells the user that unreadable tracks were passed over; details are in the log
@@ -327,6 +385,13 @@ static int Run(int argc, char *argv[])
         return EXIT_SUCCESS;
     }
 
+    if (!result.unmatched().empty())
+    {
+        std::cerr << "Error: Unexpected argument '" << SafeText(result.unmatched().front())
+                  << "' (only one playlist file can be given)" << std::endl;
+        return EXIT_FAILURE;
+    }
+
     const bool repeat = result.contains("repeat");
     const bool stdin_mode = result.contains("stdin");
     const bool file_mode = result.contains("file");
@@ -458,8 +523,8 @@ static int Run(int argc, char *argv[])
         // Check for input (only in interactive mode)
         if (interactive)
         {
-            const int ch = ReadKey();
-            if (ch != kNoKey)
+            // Every key typed since the last time, so held keys don't pile up
+            for (int ch = ReadKey(); ch != kNoKey && running; ch = ReadKey())
             {
                 HandleCommand(ch, player, playlist, running);
             }

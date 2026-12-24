@@ -9,6 +9,7 @@
 #include "terminal.h"
 
 #include <poll.h>
+#include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
 
@@ -57,6 +58,12 @@ void SetRawMode(bool on)
         tcsetattr(STDIN_FILENO, TCSANOW, &g_saved);
         g_raw = false;
     }
+}
+
+int TerminalColumns()
+{
+    struct winsize size = {};
+    return ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) == 0 ? size.ws_col : 0;
 }
 
 int ReadKey()

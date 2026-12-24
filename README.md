@@ -108,7 +108,7 @@ BUILD_DIR=build bash tests/scripts/test_vibe-playlist.sh
 BUILD_DIR=build bash tests/scripts/test_vibe-player.sh keys
 ```
 
-The keyboard tests for vibe-player use `script` from util-linux. Without it, they are skipped.
+The keyboard tests use `script` from util-linux for vibe-player and Python 3 for tui-player. Without them, they are skipped.
 
 GitHub Actions runs the tests on every pull request and every push to `main`, in a Release build and in a sanitizer build, and checks the code with clang-tidy ([.github/workflows/tests.yml](.github/workflows/tests.yml)).
 
@@ -248,6 +248,8 @@ vibe-player's status line looks like this:
 [Playing] Artist - Album - Song Title|01:23/03:45|Vol: 70%|Track  3/12
 ```
 
+In a narrow terminal it leaves out the album first, then the artist, the track number and the volume.
+
 In tui-player, the playback state is color-coded: green for playing, amber for paused, coral for stopped.
 
 ## Lyrics
@@ -317,7 +319,7 @@ The Claude and ChatGPT backends give the model search tools (by artist, genre, a
 | Library coverage | Whole library | Whole library | 50 tracks per request | Whole library |
 | Cost | API usage | API usage | Free | Free |
 
-The `keyword` backend matches words in the prompt against track metadata, without any model.
+The `keyword` backend matches words in the prompt against track metadata, without any model. It also understands decades, such as "80s" and "1980s".
 
 ### Claude
 

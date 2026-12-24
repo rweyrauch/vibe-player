@@ -51,6 +51,16 @@ TEST(PlaylistFromText, SkipsBlankLinesAndCommentsAndTrims)
     EXPECT_EQ(p->paths(), (std::vector<std::string>{"/a.mp3", "/b.mp3"}));
 }
 
+TEST(PlaylistFromText, SkipsAByteOrderMark)
+{
+    auto p = Playlist::fromText("\xEF\xBB\xBF#EXTM3U\r\n/music/a.mp3\r\n", "", "test");
+    ASSERT_TRUE(p);
+    EXPECT_EQ(p->paths(), (std::vector<std::string>{"/music/a.mp3"}));
+    p = Playlist::fromText("\xEF\xBB\xBF/music/a.mp3\n", "", "test");
+    ASSERT_TRUE(p);
+    EXPECT_EQ(p->paths(), (std::vector<std::string>{"/music/a.mp3"}));
+}
+
 TEST(PlaylistFromText, LastLineWithoutNewline)
 {
     auto p = Playlist::fromText("/a.mp3\n/b.mp3", "", "test");

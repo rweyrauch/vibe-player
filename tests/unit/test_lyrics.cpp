@@ -47,6 +47,19 @@ TEST(ParseLrc, ReadsTimedLines)
     EXPECT_EQ(Texts(*l), (std::vector<std::string>{"First", "Second", "Third"}));
 }
 
+TEST(ParseLrc, LineEndingsOfAnyKind)
+{
+    for (const char *text : {"One\n\nTwo\n", "One\r\n\r\nTwo\r\n", "One\r\rTwo\r"})
+    {
+        auto l = ParseLrc(text);
+        ASSERT_TRUE(l);
+        EXPECT_EQ(Texts(*l), (std::vector<std::string>{"One", "", "Two"}));
+    }
+    auto timed = ParseLrc("[00:01.00]First\r[00:02.00]Second");
+    ASSERT_TRUE(timed);
+    EXPECT_EQ(Times(*timed), (std::vector<int64_t>{1000, 2000}));
+}
+
 TEST(ParseLrc, FractionsOfOneTwoOrThreeDigits)
 {
     auto l = ParseLrc("[00:01.5]a\n[00:01.05]b\n[00:01.005]c\n[00:02]d\n[00:03:25]e\n");

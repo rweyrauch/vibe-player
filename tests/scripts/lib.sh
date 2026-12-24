@@ -14,6 +14,7 @@
 set -u
 
 BUILD_DIR="${BUILD_DIR:-build}"
+SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VIBE_PLAYLIST="${VIBE_PLAYLIST:-$BUILD_DIR/list/vibe-playlist}"
 VIBE_PLAYER="${VIBE_PLAYER:-$BUILD_DIR/player/vibe-player}"
 TUI_PLAYER="${TUI_PLAYER:-$BUILD_DIR/tui_player/tui-player}"

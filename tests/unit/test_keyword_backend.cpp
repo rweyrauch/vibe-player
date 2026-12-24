@@ -83,6 +83,26 @@ TEST(KeywordBackend, DecadesAndEras)
     EXPECT_EQ(classic.size(), 5u); // everything up to 1990 with a year
 }
 
+TEST(KeywordBackend, DecadesWithTheCentury)
+{
+    EXPECT_EQ(Generate("1970s"), (Strings{"1", "5"}));
+    EXPECT_EQ(Generate("rock from the 1970s").front(), "1"); // genre and decade
+    EXPECT_TRUE(Generate("1870s").empty());
+}
+
+TEST(KeywordBackend, FillerWordsDoNotMatch)
+{
+    // "me" is also in "Romeo Had Juliette"
+    EXPECT_EQ(Generate("play me some jazz"), (Strings{"0", "4"}));
+    // Unless there is nothing else in the prompt
+    EXPECT_EQ(Generate("play all"), (Strings{"7"})); // "Hyperballad"
+}
+
+TEST(KeywordBackend, TwoLetterWordsMatchWholeWordsOnly)
+{
+    EXPECT_EQ(Generate("on it wild ro"), (Strings{"1"})); // not "Romeo" or "Rock"
+}
+
 TEST(KeywordBackend, NonAsciiNamesMatchWhole)
 {
     // "björk" must match Björk's tracks only, not be split into "bj" and "rk"

@@ -56,21 +56,31 @@ std::set<std::string> KeywordBackend::extractKeywords(const std::string &text) c
     std::istringstream stream(normalized);
     std::string word;
 
-    // Common stop words to ignore
+    // Words that are never worth matching
     static const std::set<std::string> stop_words = {
         "a", "an", "and", "are", "as", "at", "be", "by", "for", "from",
         "has", "he", "in", "is", "it", "its", "of", "on", "that", "the",
         "to", "was", "will", "with", "songs", "music", "tracks", "playlist"};
 
+    // Words that are usually part of the asking ("play me some good jazz").
+    // They only count when the prompt has nothing else to go by.
+    static const std::set<std::string> filler_words = {
+        "about", "all", "any", "best", "can", "give", "good", "great", "into", "just",
+        "like", "lots", "make", "me", "more", "my", "only", "play", "playing", "please",
+        "really", "some", "something", "song", "this", "track", "very", "want", "when",
+        "while", "you", "your"};
+
+    std::set<std::string> filler;
     while (stream >> word)
     {
-        if (word.length() >= 2 && !stop_words.contains(word))
+        if (word.length() < 2 || stop_words.contains(word))
         {
-            keywords.insert(word);
+            continue;
         }
+        (filler_words.contains(word) ? filler : keywords).insert(word);
     }
 
-    return keywords;
+    return keywords.empty() ? filler : keywords;
 }
 
 bool KeywordBackend::matchesYear(const std::string &keyword, const std::string &year) const
@@ -81,6 +91,12 @@ bool KeywordBackend::matchesYear(const std::string &keyword, const std::string &
     // Direct year match
     if (keyword == year)
         return true;
+
+    // Decade match with the century (e.g., "1980s" matches 1980-1989)
+    if (keyword.length() == 5 && keyword.ends_with("0s") && year.length() == 4)
+    {
+        return keyword.compare(0, 3, year, 0, 3) == 0;
+    }
 
     // Decade match (e.g., "80s" matches 1980-1989)
     if (keyword.length() == 3 && keyword[1] == '0' && keyword[2] == 's')
@@ -107,6 +123,29 @@ bool KeywordBackend::matchesYear(const std::string &keyword, const std::string &
     return false;
 }
 
+namespace
+{
+// Whether normalized text contains the keyword. Two-letter keywords ("u2",
+// "dj") have to match a whole word: as part of one they match almost anything.
+bool ContainsKeyword(const std::string &text, const std::string &keyword)
+{
+    if (keyword.length() > 2)
+    {
+        return text.find(keyword) != std::string::npos;
+    }
+    std::istringstream words(text);
+    std::string word;
+    while (words >> word)
+    {
+        if (word == keyword)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
 double KeywordBackend::scoreTrack(
     const TrackMetadata &track,
     const std::set<std::string> &keywords,
@@ -125,28 +164,28 @@ double KeywordBackend::scoreTrack(
     for (const auto &keyword : keywords)
     {
         // Artist match (highest weight)
-        if (artist.find(keyword) != std::string::npos)
+        if (ContainsKeyword(artist, keyword))
         {
             score += 5.0;
             matches.push_back("artist:" + keyword);
         }
 
         // Genre match (high weight)
-        if (genre.find(keyword) != std::string::npos)
+        if (ContainsKeyword(genre, keyword))
         {
             score += 4.0;
             matches.push_back("genre:" + keyword);
         }
 
         // Album match (medium weight)
-        if (album.find(keyword) != std::string::npos)
+        if (ContainsKeyword(album, keyword))
         {
             score += 2.0;
             matches.push_back("album:" + keyword);
         }
 
         // Title match (medium weight)
-        if (title.find(keyword) != std::string::npos)
+        if (ContainsKeyword(title, keyword))
         {
             score += 2.0;
             matches.push_back("title:" + keyword);

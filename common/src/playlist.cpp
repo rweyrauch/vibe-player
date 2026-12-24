@@ -114,7 +114,10 @@ std::optional<Playlist> Playlist::fromText(const std::string &content,
     }
 
     std::vector<std::string> paths;
-    std::istringstream stream(content);
+    // Windows programs often start a text file with a UTF-8 byte order mark
+    const std::string byte_order_mark = "\xEF\xBB\xBF";
+    std::istringstream stream(
+        content.starts_with(byte_order_mark) ? content.substr(byte_order_mark.size()) : content);
     std::string line;
     size_t line_number = 0;
     while (std::getline(stream, line))

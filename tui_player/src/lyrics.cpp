@@ -95,6 +95,22 @@ namespace
         return out;
     }
 
+    // Turns the line endings of Windows (CR LF) and old Mac programs (CR alone,
+    // still found in lyrics tags) into LF
+    std::string normalizeLineEndings(const std::string &text)
+    {
+        std::string out;
+        out.reserve(text.size());
+        for (size_t i = 0; i < text.size(); ++i)
+        {
+            if (text[i] != '\r')
+                out += text[i];
+            else if (i + 1 == text.size() || text[i + 1] != '\n')
+                out += '\n';
+        }
+        return out;
+    }
+
     std::optional<std::string> readFile(const fs::path &path)
     {
         std::ifstream in(path, std::ios::binary);
@@ -194,7 +210,7 @@ std::optional<Lyrics> ParseLrc(const std::string &text)
     std::vector<std::string> plain;
     int64_t offset_ms = 0;
 
-    std::istringstream in(text);
+    std::istringstream in(normalizeLineEndings(text));
     std::string raw;
     while (std::getline(in, raw))
     {

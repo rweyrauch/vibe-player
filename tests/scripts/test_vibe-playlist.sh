@@ -301,6 +301,43 @@ test_logs_go_to_the_cache_folder() {
     expect_true "log file" test -s "$HOME/.cache/vibe-playlist/vibe-playlist.log"
 }
 
+test_rejects_extra_arguments() {
+    wav m/one.wav 200 TITLE=One
+    run "$VIBE_PLAYLIST" m/one.wav m/two.wav
+    expect_rc 1
+    expect_err_has "Unexpected argument 'm/two.wav'"
+    expect_out_eq ""
+    run "$VIBE_PLAYLIST" --file m/one.wav m/one.wav
+    expect_rc 1
+    expect_err_has "not both"
+}
+
+test_reports_a_failed_write_to_stdout() {
+    [[ -w /dev/full ]] || { echo "    (skipped: no /dev/full)"; return; }
+    wav m/one.wav 200 TITLE=One
+    "$VIBE_PLAYLIST" --directory m >/dev/full 2>err.txt
+    RC=$?
+    expect_rc 1
+    grep -q "Could not write the playlist" err.txt || fail "no error message"
+}
+
+test_save_format_ignores_the_case_of_the_extension() {
+    wav m/one.wav 200 TITLE=One
+    run "$VIBE_PLAYLIST" --directory m --save LIST.M3U
+    expect_rc 0
+    [[ "$(head -n 1 LIST.M3U)" == "#EXTM3U" ]] || fail "LIST.M3U is not in M3U format"
+}
+
+test_prompt_with_invalid_utf8() {
+    wav m/one.wav 200 TITLE=One GENRE=Jazz
+    # Not through run: some versions of timeout refuse such arguments
+    "$VIBE_PLAYLIST" --library m --ai-backend keyword --prompt $'caf\xe9 jazz' >out.txt 2>&1
+    RC=$?
+    expect_rc 0
+    [[ "$(iconv -f UTF-8 -t UTF-8 "$HOME/.cache/vibe-playlist/vibe-playlist.log" 2>&1)" == *"'caf jazz'"* ]] \
+        || fail "the prompt was not cleaned"
+}
+
 test_version_prints_project_version() {
     run "$VIBE_PLAYLIST" --version
     expect_rc 0

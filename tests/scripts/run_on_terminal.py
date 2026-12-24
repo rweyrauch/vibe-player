@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+# vibe-player
+# tests/scripts/run_on_terminal.py
+#
+# Runs a program on a new terminal (a pty) and types keys into it, answering the
+# questions notcurses asks a terminal at startup, as tui-player waits for them.
+#
+#   run_on_terminal.py COLUMNS ROWS KEYS -- PROGRAM ARGS...
+#
+# KEYS may contain Python escapes such as \x1b. They are sent all at once, 1.5
+# seconds after the start. The program is then left running for 1.5 seconds,
+# unless it exits. Prints its output without escape sequences, and exits with 3
+# if the program never drew anything.
+#
+# Copyright (c) 2026 Rick Weyrauch
+# SPDX-License-Identifier: MIT
+
+import fcntl
+import os
+import pty
+import re
+import select
+import signal
+import struct
+import sys
+import termios
+import time
+
+START_DELAY = 1.5
+KEY_DELAY = 1.5
+
+
+def main():
+    columns, rows, keys = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
+    command = sys.argv[5:]
+    keys = keys.encode().decode("unicode_escape").encode("latin-1")
+
+    pid, terminal = pty.fork()
+    if pid == 0:
+        fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
+        os.environ.update(TERM="xterm-256color", LC_ALL="C.UTF-8")
+        os.execvp(command[0], command)
+
+    output = b""
+    started = None
+    begin = time.monotonic()
+    typed = None
+    while True:
+        now = time.monotonic()
+        if typed is not None and now - typed > KEY_DELAY:
+            break
+        if started is None and now - begin > 15:
+            break  # it never drew anything
+        if select.select([terminal], [], [], 0.05)[0]:
+            try:
+                data = os.read(terminal, 65536)
+            except OSError:
+                break  # the program has exited
+            output += data
+            if b"\x1b[c" in data:
+                # "I am a VT220 with the kitty keyboard protocol switched on"
+                os.write(terminal, b"\x1b[?27u\x1b[?62;22c")
+            if started is None and b"Volume" in output:
+                started = time.monotonic()
+        if typed is None and started is not None and time.monotonic() - started > START_DELAY:
+            os.write(terminal, keys)
+            typed = time.monotonic()
+
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    os.waitpid(pid, 0)
+    text = re.sub(rb"\x1b\[[0-9;:?=<>]*[A-Za-z]", b"", output)
+    sys.stdout.buffer.write(text)
+    sys.exit(0 if started is not None else 3)
+
+
+if __name__ == "__main__":
+    main()
