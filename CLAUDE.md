@@ -41,7 +41,8 @@ Sanitizer build: add `-DCMAKE_BUILD_TYPE=RelWithDebInfo -DVIBE_PLAYER_SANITIZE=O
 - `common/`: `AudioPlayer` (the audio device) plays from a `TrackStream` (gapless decoding). `playback.h` has the track changes that both players share, including skipping files that can't be loaded.
 - `list/src/playlist_maker.h` makes playlists, with a backend or without. `main.cpp` only reads the options and writes the result.
 - `list/src/chat_session.h` is the conversation of `vibe-playlist --tui`, without a screen. It runs `MakePlaylist` in a thread and passes its messages on in `update()`. `chat_screen.cpp` draws it and handles the keys. `chat_rules` has the options that commands change, and `chat_history` the file with what was typed. For a new command, also update `kHelp`, `README.md` and the man page.
-- `vibe-player-terminal` (`common/src/terminal_ui.cpp`) has the notcurses code that both full-screen programs use. It only links the core of notcurses, so that vibe-playlist doesn't need FFmpeg.
+- `vibe-player-terminal` (`common/src/terminal_ui.cpp`) has the notcurses code that both full-screen programs use. It links the core of notcurses, which is built without FFmpeg and can't read image files.
+- `tui_player/src/image.cpp` decodes album art with the system's libraries and scales it to the exact size it is drawn at, as notcurses' own scaling is rough.
 - `list/`: each AI backend implements `AIBackend`. Claude and ChatGPT search the library through the tools in `library_tools`. `llamacpp` puts tracks in the prompt, and `keyword` uses no model.
 - `list/src/api_usage.cpp` has the price table. When you change model IDs or prices, update `kPricesFrom` too.
 

@@ -163,6 +163,23 @@ test_pixel_art_does_not_hide_what_is_over_it() {
     ! drew_art_with_characters || fail "the art shows through the playlist"
 }
 
+test_shows_album_art_of_each_type() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    local type
+    for type in jpg png webp; do
+        python3 "$SCRIPTS_DIR/make_mp3_with_cover.py" cover.mp3 "$SCRIPTS_DIR/../media/squares.$type"
+        on_terminal n --blitter half --file cover.mp3
+        expect_rc 0
+        drew_art_with_characters || fail "the $type cover was not drawn"
+    done
+    # Anything else only goes to the log, which is written on quitting
+    python3 "$SCRIPTS_DIR/make_mp3_with_cover.py" cover.mp3 "$SCRIPTS_DIR/make_mp3_with_cover.py"
+    on_terminal q --blitter half --file cover.mp3
+    expect_rc 0
+    ! drew_art_with_characters || fail "drew something that is not an image"
+    grep -q "not a JPEG, PNG or WebP image" "$HOME/.cache/tui-player/tui-player.log" || fail "nothing in the log"
+}
+
 test_shows_album_art_from_ogg_files() {
     command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
     # 20 seconds of silence with a checkered PNG cover

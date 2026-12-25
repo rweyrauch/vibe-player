@@ -1,4 +1,4 @@
-.TH TUI-PLAYER 1 "2026-12-24" "vibe-player 1.2.0" "User Commands"
+.TH TUI-PLAYER 1 "2026-12-24" "vibe-player 1.3.0" "User Commands"
 .SH NAME
 tui-player \- play music playlists with album art and lyrics in the terminal
 .SH SYNOPSIS
@@ -36,7 +36,8 @@ skipped, so extended M3U playlists work too.
 The terminal needs to be at least 30 columns by 15 rows; 80 by 24 or more,
 with 256 colors or true color, looks best.
 .SS Album art
-Album art comes from the picture embedded in an MP3, FLAC or M4A file.
+Album art comes from the picture embedded in an MP3, FLAC, Ogg Vorbis or M4A
+file. It can be a JPEG, PNG or WebP image.
 .SS Lyrics
 .B tui-player
 looks for lyrics in this order:
@@ -266,9 +267,6 @@ It is removed once the playlist has played to its end.
 .TP
 .I ~/.cache/tui-player/tui-player.log
 The log.
-.TP
-.I ~/.cache/tui-player/
-Also holds the album art of the current track while it plays.
 .SH EXIT STATUS
 0 on success, 1 on an error, such as a playlist that can't be read or has no
 playable tracks.

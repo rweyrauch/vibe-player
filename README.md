@@ -19,7 +19,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 - Each tool does one job. They connect through pipes and playlist files.
 - Playlists are generated once and can be played any number of times.
 - Data goes to stdout; messages go to stderr.
-- Dependencies are fetched by CMake, except FFmpeg (needed by tui-player).
+- Most dependencies are fetched by CMake. The others are common system libraries.
 
 ## Features
 
@@ -53,7 +53,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 
 - Plays the same playlists as vibe-player, with the same keys and more
 - Full-screen UI built on notcurses
-- Shows album art embedded in MP3, FLAC, Ogg Vorbis and M4A files
+- Shows album art embedded in MP3, FLAC, Ogg Vorbis and M4A files, as JPEG, PNG or WebP
 - Shows lyrics in time with the song, from `.lrc` files or the file's tags (see [Lyrics](#lyrics))
 - Shows a live spectrum of the music (see [Spectrum](#spectrum))
 - Shows title, artist, album, playback state, a progress bar, volume and track number
@@ -69,7 +69,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 - CMake 3.21 or later, and pkg-config
 - A C++20 compiler (g++ or clang++)
 - Development files for:
-  - FFmpeg (libavcodec, libavdevice, libavformat, libavutil, libswscale), which tui-player uses to decode album art
+  - libjpeg-turbo (its TurboJPEG interface), libpng 1.6 and libwebp, which tui-player uses to decode album art
   - libunistring, ncurses and zlib, which notcurses needs (vibe-playlist also uses libunistring)
   - OpenSSL, for the Claude and ChatGPT backends
 
@@ -79,15 +79,15 @@ Installing the development files:
 
 ```bash
 # Ubuntu/Debian
-sudo apt-get install pkg-config libavcodec-dev libavdevice-dev libavformat-dev \
-    libavutil-dev libswscale-dev libunistring-dev libncurses-dev zlib1g-dev libssl-dev
+sudo apt-get install pkg-config libturbojpeg0-dev libpng-dev libwebp-dev \
+    libunistring-dev libncurses-dev zlib1g-dev libssl-dev
 
-# Fedora/RHEL (FFmpeg from RPM Fusion)
-sudo dnf install pkgconf-pkg-config ffmpeg-devel libunistring-devel ncurses-devel \
-    zlib-devel openssl-devel
+# Fedora/RHEL
+sudo dnf install pkgconf-pkg-config turbojpeg-devel libpng-devel libwebp-devel \
+    libunistring-devel ncurses-devel zlib-devel openssl-devel
 
 # Arch Linux
-sudo pacman -S pkgconf ffmpeg libunistring ncurses zlib openssl
+sudo pacman -S pkgconf libjpeg-turbo libpng libwebp libunistring ncurses zlib openssl
 ```
 
 ## Building
@@ -737,7 +737,7 @@ vibe-player/
 - Local LLM: [llama.cpp](https://github.com/ggerganov/llama.cpp)
 - CLI parsing: [cxxopts](https://github.com/jarro2783/cxxopts)
 - Terminal UI: [notcurses](https://github.com/dankamongmen/notcurses) (tui-player, and the chat of vibe-playlist)
-- Album art decoding: FFmpeg (tui-player)
+- Album art decoding: [libjpeg-turbo](https://libjpeg-turbo.org/), [libpng](http://www.libpng.org/pub/png/libpng.html) and [libwebp](https://developers.google.com/speed/webp) (tui-player)
 
 ## Scope
 
@@ -755,7 +755,9 @@ The programs are built with the libraries listed under [Libraries](#libraries), 
 | TagLib | LGPL 2.1 or MPL 1.1 |
 | nlohmann/json, cpp-httplib, spdlog, llama.cpp, cxxopts | MIT |
 | notcurses | Apache 2.0 |
-| FFmpeg | LGPL 2.1 or later (GPL in some builds); linked as a shared library |
+| libjpeg-turbo | IJG and BSD |
+| libpng | PNG Reference Library License |
+| libwebp | BSD |
 
 ## Contributing
 
