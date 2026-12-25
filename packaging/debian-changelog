@@ -6,7 +6,7 @@ vibe-player (1.3.0) unstable; urgency=medium
   * Decode album art in tui-player with libjpeg-turbo, libpng and libwebp
     instead of FFmpeg. Other formats, such as BMP and GIF, are no longer shown.
 
- -- Rick Weyrauch <rpweyrauch@gmail.com>  Thu, 24 Dec 2026 17:00:00 -0800
+ -- Rick Weyrauch <rpweyrauch@gmail.com>  Thu, 24 Dec 2026 18:33:09 -0800
 
 vibe-player (1.2.0) unstable; urgency=medium
 
