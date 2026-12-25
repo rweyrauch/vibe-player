@@ -16,6 +16,8 @@ match the version in `CMakeLists.txt`.
 - `--even-volume` in both players, and `even-volume` in the settings file, play all
   tracks equally loud. They use ReplayGain tags, or measure the files that have none.
   Tracks of one album that follow each other keep their differences.
+- `--relative` in vibe-playlist saves paths relative to the playlist file, so that a
+  playlist kept with the music still works on another computer.
 - tui-player shows a cover image from the track's folder, such as `cover.jpg` or
   `folder.png`, for tracks without embedded album art.
 

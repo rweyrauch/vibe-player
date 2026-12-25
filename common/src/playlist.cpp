@@ -238,10 +238,67 @@ bool FitsOnOneLine(const std::string &path)
               << std::endl;
     return false;
 }
+
+// Writes paths relative to a folder, or as they are if it is empty
+class PathWriter
+{
+public:
+    explicit PathWriter(const std::string &folder) : relative_(!folder.empty()), folder_(folder)
+    {
+        if (relative_)
+        {
+            std::error_code ec;
+            real_folder_ = std::filesystem::canonical(folder_, ec);
+            if (ec)
+            {
+                real_folder_ = std::filesystem::absolute(folder_).lexically_normal();
+            }
+        }
+    }
+
+    std::string operator()(const std::string &path) const
+    {
+        if (!relative_)
+        {
+            return path;
+        }
+        std::string relative = relativePath(path);
+        // At the start of a line, these would be a comment, the home folder, or
+        // space to ignore
+        if (relative.find_first_of("#~ \t") == 0)
+        {
+            relative.insert(0, "./");
+        }
+        return relative;
+    }
+
+private:
+    std::string relativePath(const std::string &path) const
+    {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        const fs::path track = fs::absolute(path);
+        // Inside the folder, keep to the path as it is known
+        const fs::path inside = track.lexically_relative(fs::absolute(folder_).lexically_normal());
+        if (!inside.empty() && *inside.begin() != ".." && fs::equivalent(folder_ / inside, track, ec))
+        {
+            return inside.string();
+        }
+        // ".." is the folder that really contains this one, which is another one than
+        // the path says if there are symbolic links in it
+        const fs::path real_track = fs::weakly_canonical(track.parent_path(), ec) / track.filename();
+        return (ec ? track : real_track).lexically_relative(real_folder_).string();
+    }
+
+    bool relative_;
+    std::filesystem::path folder_;
+    std::filesystem::path real_folder_;
+};
 } // namespace
 
-std::string Playlist::toText() const
+std::string Playlist::toText(const std::string &relative_to) const
 {
+    const PathWriter write_path(relative_to);
     std::ostringstream output;
 
     // If we have paths, use those (new format)
@@ -253,7 +310,7 @@ std::string Playlist::toText() const
             const std::string resolved = resolvePath(path);
             if (FitsOnOneLine(resolved))
             {
-                output << resolved << "\n";
+                output << write_path(resolved) << "\n";
             }
         }
     }
@@ -264,7 +321,7 @@ std::string Playlist::toText() const
         {
             if (FitsOnOneLine(track.filepath))
             {
-                output << track.filepath << "\n";
+                output << write_path(track.filepath) << "\n";
             }
         }
     }
@@ -272,8 +329,9 @@ std::string Playlist::toText() const
     return output.str();
 }
 
-std::string Playlist::toM3u() const
+std::string Playlist::toM3u(const std::string &relative_to) const
 {
+    const PathWriter write_path(relative_to);
     std::ostringstream output;
 
     // M3U header
@@ -311,7 +369,7 @@ std::string Playlist::toM3u() const
             output << "#EXTINF:" << duration_seconds << "," << SafeText(display_name) << "\n";
 
             // Write file path
-            output << track.filepath << "\n";
+            output << write_path(track.filepath) << "\n";
         }
     }
     else if (!paths_.empty())
@@ -327,14 +385,14 @@ std::string Playlist::toM3u() const
             // Write EXTINF with -1 (unknown duration)
             output << "#EXTINF:-1,\n";
             // Write resolved path
-            output << resolved << "\n";
+            output << write_path(resolved) << "\n";
         }
     }
 
     return output.str();
 }
 
-bool Playlist::saveToFile(const std::string &filepath, PlaylistFormat format) const
+bool Playlist::saveToFile(const std::string &filepath, PlaylistFormat format, bool relative_paths) const
 {
     std::ofstream file(filepath);
     if (!file.is_open())
@@ -343,13 +401,19 @@ bool Playlist::saveToFile(const std::string &filepath, PlaylistFormat format) co
         return false;
     }
 
+    std::string relative_to;
+    if (relative_paths)
+    {
+        const std::filesystem::path folder = std::filesystem::path(filepath).parent_path();
+        relative_to = folder.empty() ? "." : folder.string();
+    }
     if (format == PlaylistFormat::M3U)
     {
-        file << toM3u();
+        file << toM3u(relative_to);
     }
     else
     {
-        file << toText();
+        file << toText(relative_to);
     }
     // A full disk, for example, only shows up when the data is written out
     if (!file.flush())

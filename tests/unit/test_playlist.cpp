@@ -342,6 +342,46 @@ TEST(PlaylistWrite, SaveToFileWritesTheChosenFormat)
     EXPECT_EQ(ReadFile(dir.file("p.m3u")), "#EXTM3U\n#EXTINF:1,Band - Song\n/m/a.mp3\n");
 }
 
+TEST(PlaylistWrite, WritesPathsRelativeToAFolder)
+{
+    const Playlist p = Playlist::fromTracks({Track("/m/pop/a.mp3"), Track("/m/b c.mp3"), Track("/x/d.mp3"),
+                                             Track("/m/pop/#1 hits/e.mp3"), Track("/m/pop/~/f.mp3"),
+                                             Track("/m/pop/ g.mp3"), Track("/m/pop/..h/i.mp3")});
+    const std::string expected = "a.mp3\n../b c.mp3\n../../x/d.mp3\n./#1 hits/e.mp3\n./~/f.mp3\n./ g.mp3\n..h/i.mp3\n";
+    EXPECT_EQ(p.toText("/m/pop"), expected);
+    EXPECT_EQ(p.toText("/m/pop/"), expected);
+    EXPECT_EQ(Playlist::fromTracks({Track("/m/a.mp3")}).toM3u("/m"), "#EXTM3U\n#EXTINF:0,a.mp3\na.mp3\n");
+}
+
+TEST(PlaylistWrite, RelativePathsLeadBackToTheTracks)
+{
+    const TempDir dir;
+    const std::vector<std::string> files = {dir.file("music/#1.mp3"), dir.file("music/bj\xF6rk/a.mp3"),
+                                            dir.file("disk/lists/b.mp3")};
+    for (const std::string &file : files)
+        WriteFile(file, "x");
+    // ".." in a linked folder leads to the disk, not back to where the link is
+    fs::create_directory_symlink(dir.file("disk/lists"), dir.file("lists"));
+    fs::create_directory_symlink(dir.file("music"), dir.file("disk/lists/linked"));
+
+    Playlist p = Playlist::fromTracks({Track(files[0]), Track(files[1]), Track(files[2]),
+                                       Track(dir.file("lists/linked/#1.mp3"))});
+    std::vector<std::string> real;
+    for (const std::string &file : {files[0], files[1], files[2], files[0]})
+        real.push_back(fs::canonical(file).string());
+    for (const char *name : {"lists/p.m3u", "disk/lists/p.txt", "p.txt", "music/p.txt", "lists/../p.txt"})
+    {
+        ASSERT_TRUE(p.saveToFile(dir.file(name), PlaylistFormat::TEXT, true));
+        const std::string text = ReadFile(dir.file(name));
+        EXPECT_EQ(text.find(dir.path().filename().string()), std::string::npos) << name << "\n" << text;
+        const auto read = Playlist::fromFile(dir.file(name));
+        ASSERT_TRUE(read) << name;
+        EXPECT_EQ(read->resolvedPaths(), real) << name << "\n" << text;
+    }
+    ASSERT_TRUE(p.saveToFile(dir.file("lists/p.txt"), PlaylistFormat::TEXT, true));
+    EXPECT_TRUE(ReadFile(dir.file("lists/p.txt")).ends_with("\nlinked/#1.mp3\n")); // As the track was given
+}
+
 TEST(PlaylistWrite, SaveToFileReportsErrors)
 {
     TempDir dir;

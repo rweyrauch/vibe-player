@@ -460,10 +460,10 @@ void ChatSession::save(const std::string &name)
     writeFile(file);
 }
 
-bool ChatSession::writePlaylist(const std::string &file)
+bool ChatSession::writePlaylist(const std::string &file, bool relative_paths)
 {
     const ErrorOutput errors;
-    const bool written = Playlist::fromTracks(now_.playlist).saveToFile(file, FormatForFile(file));
+    const bool written = Playlist::fromTracks(now_.playlist).saveToFile(file, FormatForFile(file), relative_paths);
     if (std::string text = errors.text(); !text.empty())
     {
         // The chat says itself what kind of message it is
@@ -478,7 +478,7 @@ bool ChatSession::writePlaylist(const std::string &file)
 
 void ChatSession::writeFile(const std::string &file)
 {
-    if (writePlaylist(file))
+    if (writePlaylist(file, options_.relative_paths))
     {
         file_ = file;
         saved_file_ = file;
@@ -506,7 +506,7 @@ void ChatSession::play()
     std::error_code ec;
     std::filesystem::create_directories(folder, ec); // If this fails, so does writing
     const std::string file = (folder / "chat.m3u").string();
-    if (writePlaylist(file))
+    if (writePlaylist(file, /*relative_paths=*/false))
     {
         file_to_play_ = file;
     }
