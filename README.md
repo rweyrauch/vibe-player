@@ -237,6 +237,7 @@ Options:
 | `--spread-artists` | Avoid two tracks in a row by the same artist |
 | `--shuffle` | Shuffle the playlist |
 | `--save <file>` | Save to a file instead of stdout: M3U if the name ends in `.m3u` or `.m3u8`, otherwise one path per line |
+| `--relative` | With `--save` or `--tui`: write [paths relative to the saved file](#relative-paths) |
 | `--force-scan` | Rescan metadata, ignoring the cache |
 | `--verbose` | Log everything, not only warnings and errors |
 | `--version` | Print the version |
@@ -530,6 +531,16 @@ Extended M3U, with each track's duration and a display name. The players skip th
 ```bash
 ./vibe-playlist --directory ~/Music --save playlist.m3u
 ```
+
+### Relative paths
+
+vibe-playlist writes absolute paths, so a playlist works from any folder on your computer. With `--relative`, the paths start from the folder that the playlist is saved in. Keep the playlist with your music, and it still works when you move the folder or copy it to another computer:
+
+```bash
+./vibe-playlist --directory ~/Music/Jazz --save ~/Music/jazz.m3u --relative
+```
+
+If you move only the playlist, the players no longer find the tracks.
 
 ### Text
 

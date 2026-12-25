@@ -236,6 +236,23 @@ TEST(ChatSession, SavesAndAsksBeforeReplacingAFile)
     EXPECT_EQ(chat.last(), "Could not open file for writing: " + dir.file("missing/x.m3u"));
 }
 
+TEST(ChatSession, SavesRelativePathsButPlaysFromAnywhere)
+{
+    const TempDir dir;
+    const ScopedEnv home("HOME", dir.path().string());
+    ChatOptions options;
+    options.relative_paths = true;
+    Chat chat({Strings{"0"}}, std::move(options));
+    chat.send("one");
+    chat.send("/play"); // From a file in the cache folder
+    const auto played = chat.session.takeFileToPlay();
+    ASSERT_TRUE(played);
+    EXPECT_TRUE(ReadFile(*played).ends_with("\n/lib/T0.mp3\n"));
+    chat.send("/save " + dir.file("a.txt"));
+    const std::string saved = ReadFile(dir.file("a.txt"));
+    EXPECT_TRUE(saved.starts_with("../") && saved.ends_with("/lib/T0.mp3\n")) << saved;
+}
+
 TEST(ChatSession, DoesNotSaveUnderTheNameOfAFolder)
 {
     const TempDir dir;

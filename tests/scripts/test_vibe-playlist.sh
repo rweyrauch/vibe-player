@@ -25,7 +25,7 @@ test_help_lists_every_option() {
     run "$VIBE_PLAYLIST" --help
     expect_rc 0
     for option in --directory --file --library --prompt --like --refine --tui --theme --ai-backend --claude-model --chatgpt-model \
-        --ai-model --ai-context-size --ai-threads --genre --artist --year --tracks --duration --max-per-artist --spread-artists --force-scan --verbose --version --shuffle --save --help; do
+        --ai-model --ai-context-size --ai-threads --genre --artist --year --tracks --duration --max-per-artist --spread-artists --force-scan --verbose --version --shuffle --save --relative --help; do
         expect_out_has "$option"
     done
     expect_out_lacks "(default: claude) (default: claude)"
@@ -114,6 +114,26 @@ test_save_other_names_writes_plain_text() {
     run "$VIBE_PLAYLIST" --directory lib/pop --save out.json
     expect_rc 0
     expect_true "plain text" bash -c "[[ \"\$(cat out.json)\" == \"$PWD/lib/pop/bad_guy.wav\" ]]"
+}
+
+test_save_relative_paths() {
+    make_library
+    run "$VIBE_PLAYLIST" --directory lib/jazz --save lib/jazz.m3u --relative
+    expect_rc 0
+    expect_true "paths start from the playlist's folder" grep -qx "jazz/take_five.wav" lib/jazz.m3u
+    mkdir lists
+    run "$VIBE_PLAYLIST" --directory lib/pop --save lists/pop.txt --relative
+    expect_rc 0
+    expect_true "wrong path: $(cat lists/pop.txt)" test "$(cat lists/pop.txt)" = "../lib/pop/bad_guy.wav"
+
+    # The playlist still works after moving everything
+    mkdir moved
+    mv lib lists moved
+    expect_true "the path no longer leads to the track" test -f "moved/lists/$(cat moved/lists/pop.txt)"
+
+    run "$VIBE_PLAYLIST" --directory moved/lib --relative
+    expect_rc 1
+    expect_err_has "--relative needs --save"
 }
 
 test_save_errors_are_reported() {

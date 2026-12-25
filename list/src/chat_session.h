@@ -55,6 +55,7 @@ struct ChatOptions
     std::function<std::unique_ptr<AIBackend>(const BackendOptions &, const Reporter &)> create_backend = CreateBackend;
     std::vector<TrackMetadata> playlist; // To change; empty to start with nothing
     std::string file;                    // For /save without a name; may be empty
+    bool relative_paths = false;         // In saved files
 };
 
 // To be used from one thread. Only update() brings in what the other one did, so
@@ -139,7 +140,7 @@ private:
     void showOptions();
     void play();
     // Returns whether it was written, and reports problems
-    bool writePlaylist(const std::string &file);
+    bool writePlaylist(const std::string &file, bool relative_paths);
 
     void say(ChatMessage::From from, const std::string &text);
     void command(const std::string &line);

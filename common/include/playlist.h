@@ -34,10 +34,13 @@ public:
     static std::optional<Playlist> fromPaths(const std::vector<std::string>& paths, const std::string& base_path = "");
     static Playlist fromTracks(const std::vector<TrackMetadata>& tracks);
 
-    // Serialization
-    std::string toText() const;
-    std::string toM3u() const;
-    bool saveToFile(const std::string& filepath, PlaylistFormat format = PlaylistFormat::TEXT) const;
+    // Serialization. Paths are absolute, or relative to a folder if one is given
+    // ("." is the current one).
+    std::string toText(const std::string& relative_to = "") const;
+    std::string toM3u(const std::string& relative_to = "") const;
+    // With relative_paths, they are relative to the folder of the file
+    bool saveToFile(const std::string& filepath, PlaylistFormat format = PlaylistFormat::TEXT,
+                    bool relative_paths = false) const;
 
     // Navigation. Indexes are places in the playlist as written; shuffling
     // changes only the order in which advance() and the like go through them.

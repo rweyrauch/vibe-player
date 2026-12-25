@@ -175,6 +175,7 @@ static int Run(int argc, char *argv[])
         ("verbose", "Display AI prompts and debug information")
         ("s,shuffle", "Shuffle playlist")
         ("save", "Save playlist to file instead of stdout (.m3u or .m3u8 for M3U, otherwise one path per line)", cxxopts::value<std::string>())
+        ("relative", "Save paths relative to the playlist file, so that it can move along with the music")
         ("version", "Print the version")
         ("h,help", "Print usage");
     // clang-format on
@@ -265,6 +266,12 @@ static int Run(int argc, char *argv[])
         }
     }
 
+    if (result.contains("relative") && !result.contains("save") && !use_chat)
+    {
+        std::cerr << "Error: --relative needs --save, as the paths are relative to the saved file" << std::endl;
+        return EXIT_FAILURE;
+    }
+
     PlaylistLength length;
     const bool has_length = result.contains("tracks") || result.contains("duration");
     if (has_length)
@@ -329,6 +336,7 @@ static int Run(int argc, char *argv[])
     const bool force_scan = result.contains("force-scan");
     const bool verbose = result.contains("verbose");
     const bool save_to_file = result.contains("save");
+    const bool relative_paths = result.contains("relative");
 
     // Initialize logger
     InitializeLogger(verbose);
@@ -453,6 +461,7 @@ static int Run(int argc, char *argv[])
             chat.verbose = verbose;
             chat.backend = backend_options;
             chat.file = save_to_file ? result["save"].as<std::string>() : "";
+            chat.relative_paths = relative_paths;
             return RunChat(std::move(backend), std::move(whole_library), std::move(chat), first_message, theme);
         }
     }
@@ -532,7 +541,7 @@ static int Run(int argc, char *argv[])
     {
         std::string filename = result["save"].as<std::string>();
 
-        if (playlist.saveToFile(filename, FormatForFile(filename)))
+        if (playlist.saveToFile(filename, FormatForFile(filename), relative_paths))
         {
             spdlog::info("Playlist saved to: {}", filename);
         }

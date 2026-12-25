@@ -1,6 +1,7 @@
 vibe-player (1.3.0) unstable; urgency=medium
 
   * Add --even-volume to both players, to play all tracks equally loud.
+  * Add --relative to vibe-playlist, to save paths relative to the playlist.
   * Show cover images from the track's folder in tui-player.
   * Decode album art in tui-player with libjpeg-turbo, libpng and libwebp
     instead of FFmpeg. Other formats, such as BMP and GIF, are no longer shown.
