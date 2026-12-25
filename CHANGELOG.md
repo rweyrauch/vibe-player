@@ -11,6 +11,11 @@ match the version in `CMakeLists.txt`.
 
 ## [Unreleased]
 
+### Added
+
+- tui-player shows a cover image from the track's folder, such as `cover.jpg` or
+  `folder.png`, for tracks without embedded album art.
+
 ### Changed
 
 - tui-player no longer needs FFmpeg. It decodes album art with libjpeg-turbo,
