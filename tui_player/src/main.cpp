@@ -12,6 +12,7 @@
 #include "playback.h"
 #include "session.h"
 #include "settings.h"
+#include "image.h"
 #include "log_tail.h"
 #include "lyrics.h"
 #include "playlist_search.h"
@@ -23,7 +24,6 @@
 #include "text_util.h"
 
 #include <csignal>
-#include <cerrno>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -39,6 +39,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <span>
 #include <sstream>
@@ -97,7 +98,7 @@ struct UIPlanes {
     struct ncplane* popup_plane = nullptr; // the help or the song info
     struct ncplane* art_plane = nullptr;
     struct ncplane* spectrum_plane = nullptr; // between the album art and the status, while it is on
-    struct ncvisual* album_art_visual = nullptr;
+    std::optional<Image> album_art;
     struct ncplane* playlist_plane = nullptr;
     struct ncplane* lyrics_plane = nullptr;
     LyricsStyle lyrics_style = LyricsStyle::Panel; // what lyrics_plane was created for
@@ -164,8 +165,30 @@ ncblitter_e ResolveBlitter(const struct notcurses* context, ncblitter_e requeste
     return requested;
 }
 
+// The image as notcurses takes it
+struct DestroyVisual {
+    void operator()(struct ncvisual* visual) const { ncvisual_destroy(visual); }
+};
+using Visual = std::unique_ptr<struct ncvisual, DestroyVisual>;
+
+Visual MakeVisual(const Image& image) {
+    return Visual(ncvisual_from_rgba(image.rgba.data(), image.height, image.width * 4, image.width));
+}
+
+// Draws the image as notcurses would, but scales it first to the size this takes.
+// Without FFmpeg, notcurses only leaves out or repeats pixels.
+struct ncplane* BlitSmoothly(struct notcurses* nc, const Image& image, const Visual& visual,
+                             const struct ncvisual_options& vopts) {
+    struct ncvgeom geom = {};
+    if (!visual || ncvisual_geom(nc, visual.get(), &vopts, &geom) != 0 || geom.rpixx == 0 || geom.rpixy == 0) {
+        return nullptr;
+    }
+    const Visual scaled = MakeVisual(ScaleImage(image, static_cast<int>(geom.rpixx), static_cast<int>(geom.rpixy)));
+    return scaled ? ncvisual_blit(nc, scaled.get(), &vopts) : nullptr;
+}
+
 // Try to blit with fallback support
-struct ncplane* BlitWithFallback(struct notcurses* nc, struct ncvisual* visual,
+struct ncplane* BlitWithFallback(struct notcurses* nc, const Image& image,
                                  struct ncvisual_options* vopts, ncblitter_e preferred_blitter) {
     // Fallback chain: try preferred, then degrade gracefully
     ncblitter_e fallback_chain[] = {
@@ -175,13 +198,14 @@ struct ncplane* BlitWithFallback(struct notcurses* nc, struct ncvisual* visual,
         NCBLIT_1x1,      // ASCII (maximum compatibility)
     };
 
+    const Visual visual = MakeVisual(image);
     struct ncplane* result = nullptr;
 
     for (ncblitter_e blitter : fallback_chain) {
         // Skip duplicates in fallback chain
         if (result == nullptr || blitter != preferred_blitter) {
             vopts->blitter = blitter;
-            result = ncvisual_blit(nc, visual, vopts);
+            result = BlitSmoothly(nc, image, visual, *vopts);
 
             if (result != nullptr) {
                 if (blitter != preferred_blitter) {
@@ -281,16 +305,14 @@ void InitializeLogger(bool verbose)
     }
 }
 
-// Loads the album art embedded in an audio file; nullptr if there is none or it
-// can't be loaded. The caller owns the result (ncvisual_destroy).
-struct ncvisual *LoadAlbumArt(const std::string &filepath)
+// Loads the album art embedded in an audio file; nothing if there is none or it
+// can't be shown
+std::optional<Image> LoadAlbumArt(const std::string &filepath)
 {
-    namespace fs = std::filesystem;
-    std::string ext = fs::path(filepath).extension().string();
+    std::string ext = std::filesystem::path(filepath).extension().string();
     std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
 
     std::vector<unsigned char> image_data;
-    std::string mime_type;
 
     // FLAC and Ogg files share a picture format
     auto use_first_picture = [&](const TagLib::List<TagLib::FLAC::Picture *> &pictures)
@@ -300,7 +322,6 @@ struct ncvisual *LoadAlbumArt(const std::string &filepath)
             const auto *picture = pictures.front();
             const auto data = picture->data();
             image_data.assign(data.data(), data.data() + data.size());
-            mime_type = picture->mimeType().to8Bit();
         }
     };
 
@@ -318,7 +339,6 @@ struct ncvisual *LoadAlbumArt(const std::string &filepath)
                 {
                     auto picture = frame->picture();
                     image_data.assign(picture.data(), picture.data() + picture.size());
-                    mime_type = frame->mimeType().to8Bit();
                 }
             }
         }
@@ -356,20 +376,6 @@ struct ncvisual *LoadAlbumArt(const std::string &filepath)
                     const auto &cover = coverList.front();
                     auto data = cover.data();
                     image_data.assign(data.data(), data.data() + data.size());
-
-                    // Determine extension from format
-                    switch (cover.format())
-                    {
-                        case TagLib::MP4::CoverArt::JPEG:
-                            mime_type = "image/jpeg";
-                            break;
-                        case TagLib::MP4::CoverArt::PNG:
-                            mime_type = "image/png";
-                            break;
-                        default:
-                            mime_type = "image/jpeg";
-                            break;
-                    }
                 }
             }
         }
@@ -378,67 +384,20 @@ struct ncvisual *LoadAlbumArt(const std::string &filepath)
     // No album art
     if (image_data.empty())
     {
-        return nullptr;
+        return std::nullopt;
     }
 
-    // Determine file extension from MIME type
-    std::string file_ext = ".jpg";
-    if (mime_type == "image/png")
+    std::string problem;
+    std::optional<Image> image = DecodeImage(image_data, problem);
+    if (!image)
     {
-        file_ext = ".png";
+        spdlog::warn("Can't show the album art of {}: {}", SafeText(filepath), SafeText(problem));
+        return std::nullopt;
     }
-
-    // Notcurses only loads images from files, so write the image to a temporary
-    // file with a unique name (so several tui-player instances can't overwrite
-    // each other's), load it, and delete it again straight away
-    const char *home_env = std::getenv("HOME");
-    std::string home = home_env ? home_env : ".";
-    fs::path temp_dir = fs::path(home) / ".cache" / "tui-player";
-    std::error_code ec;
-    fs::create_directories(temp_dir, ec);
-
-    std::string temp_path = (temp_dir / ("album_art_XXXXXX" + file_ext)).string();
-    int fd = mkstemps(temp_path.data(), static_cast<int>(file_ext.size()));
-    if (fd < 0)
-    {
-        spdlog::error("Failed to create album art file in {}: {}", temp_dir.string(), std::strerror(errno));
-        return nullptr;
-    }
-
-    bool written = true;
-    const unsigned char *data = image_data.data();
-    size_t remaining = image_data.size();
-    while (remaining > 0)
-    {
-        ssize_t n = ::write(fd, data, remaining);
-        if (n < 0 && errno == EINTR)
-            continue;
-        if (n <= 0)
-        {
-            written = false;
-            break;
-        }
-        data += n;
-        remaining -= static_cast<size_t>(n);
-    }
-    ::close(fd);
-
-    struct ncvisual *visual = nullptr;
-    if (!written)
-    {
-        spdlog::error("Failed to write album art to {}: {}", temp_path, std::strerror(errno));
-    }
-    else
-    {
-        visual = ncvisual_from_file(temp_path.c_str());
-        if (!visual)
-        {
-            spdlog::warn("Failed to load album art for {}", SafeText(filepath));
-        }
-    }
-
-    fs::remove(temp_path, ec);
-    return visual;
+    // It is never drawn larger than this, and scaling it down each time takes longer
+    // the larger it is
+    constexpr int kLongestSide = 1600;
+    return ShrinkToFit(std::move(*image), kLongestSide);
 }
 
 // Removes the shared album_art.jpg/.png that older versions left in the cache
@@ -987,7 +946,7 @@ void DrawUI(UIPlanes& planes, AudioPlayer &player, const Playlist &playlist, Rep
     ncplane_set_styles(planes.stdplane, NCSTYLE_NONE);
 
     // Draw album art if available
-    if (planes.album_art_visual)
+    if (planes.album_art)
     {
         struct ncvisual_options vopts = {};
         vopts.n = planes.art_plane;
@@ -995,7 +954,7 @@ void DrawUI(UIPlanes& planes, AudioPlayer &player, const Playlist &playlist, Rep
         vopts.flags = 0;
 
         // Render the visual with fallback support
-        struct ncplane* result = BlitWithFallback(nc, planes.album_art_visual, &vopts, blitter);
+        struct ncplane* result = BlitWithFallback(nc, *planes.album_art, &vopts, blitter);
         if (result == nullptr)
         {
             spdlog::warn("Failed to blit album art visual with any blitter");
@@ -1407,7 +1366,7 @@ static LyricsGeometry ComputeLyricsGeometry(const UIPlanes &planes, bool show_ly
     g.y = art_y;
     g.rows = static_cast<int>(art_rows);
 
-    if (!planes.album_art_visual)
+    if (!planes.album_art)
     {
         // Nothing to look at underneath: a centered panel
         g.style = LyricsStyle::Panel;
@@ -2488,7 +2447,7 @@ static int Run(int argc, char *argv[])
     // Initialize notcurses for interactive mode
     notcurses_options opts = {};
     opts.flags = NCOPTION_SUPPRESS_BANNERS | NCOPTION_NO_ALTERNATE_SCREEN;
-    nc = notcurses_init(&opts, nullptr);
+    nc = notcurses_core_init(&opts, nullptr);
     if (!nc)
     {
         std::cerr << "Error: Failed to initialize notcurses" << std::endl;
@@ -2595,14 +2554,15 @@ static int Run(int argc, char *argv[])
         int art_cols = art_rows; // Default 1:1
 
         // Use ncvisual_geom to calculate proper dimensions if we have album art
-        if (planes.album_art_visual)
+        if (planes.album_art)
         {
+            const Visual visual = MakeVisual(*planes.album_art);
             struct ncvgeom geom = {};
             struct ncvisual_options temp_vopts = {};
             temp_vopts.scaling = NCSCALE_SCALE;
             temp_vopts.blitter = NCBLIT_2x1;  // Match the rendering blitter
 
-            if (ncvisual_geom(nc, planes.album_art_visual, &temp_vopts, &geom) == 0)
+            if (visual && ncvisual_geom(nc, visual.get(), &temp_vopts, &geom) == 0)
             {
                 spdlog::debug("Image geometry: {}x{} pixels, rendered as {}x{} cells",
                     geom.pixx, geom.pixy, geom.rcellx, geom.rcelly);
@@ -2682,8 +2642,8 @@ static int Run(int argc, char *argv[])
     // Extract album art for first track before creating planes
     size_t current_track_index = playlist.currentIndex();
     RemoveLegacyAlbumArtFiles();
-    planes.album_art_visual = LoadAlbumArt(playlist.current().filepath);
-    spdlog::info("Album art: {}", planes.album_art_visual ? "loaded" : "none");
+    planes.album_art = LoadAlbumArt(playlist.current().filepath);
+    spdlog::info("Album art: {}", planes.album_art ? "loaded" : "none");
 
     // Lyrics for the current track, from a .lrc file or the file's tags
     std::optional<Lyrics> lyrics = LoadLyrics(playlist.current().filepath);
@@ -2783,16 +2743,9 @@ static int Run(int argc, char *argv[])
         {
             current_track_index = playlist.currentIndex();
 
-            // Cleanup old album art
-            if (planes.album_art_visual)
-            {
-                ncvisual_destroy(planes.album_art_visual);
-                planes.album_art_visual = nullptr;
-            }
-
             // Extract and load new album art
-            planes.album_art_visual = LoadAlbumArt(playlist.current().filepath);
-            spdlog::info("Album art: {}", planes.album_art_visual ? "loaded" : "none");
+            planes.album_art = LoadAlbumArt(playlist.current().filepath);
+            spdlog::info("Album art: {}", planes.album_art ? "loaded" : "none");
 
             // Size the art area for this cover's shape (or the square default
             // when there is none), as at startup and on resize
@@ -3006,10 +2959,6 @@ static int Run(int argc, char *argv[])
     }
 
     // Cleanup
-    if (planes.album_art_visual)
-    {
-        ncvisual_destroy(planes.album_art_visual);
-    }
     ncplane_destroy(planes.art_plane);
     if (planes.popup_plane) ncplane_destroy(planes.popup_plane);
     ncplane_destroy(planes.status_plane);

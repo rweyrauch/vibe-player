@@ -27,8 +27,10 @@ target_link_libraries(vibe-player-common
     unistring # to search without regard to case and accents; notcurses needs it too
 )
 
-# Shared by the full-screen programs. The core of notcurses is enough for it: only
-# showing images takes the rest, and FFmpeg.
+# Shared by the full-screen programs. The core of notcurses is enough: the rest only
+# reads images from files. Linking it statically keeps the programs from depending on
+# the libnotcurses-core.so in the build folder, or on the system's, which may be
+# another version.
 add_library(vibe-player-terminal STATIC
     src/terminal_ui.cpp
 )

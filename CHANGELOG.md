@@ -9,6 +9,18 @@ When you change the version, also add an entry to
 installs that file as its changelog, and CMake stops if its top entry doesn't
 match the version in `CMakeLists.txt`.
 
+## [Unreleased]
+
+### Changed
+
+- tui-player no longer needs FFmpeg. It decodes album art with libjpeg-turbo,
+  libpng and libwebp, which most systems already have.
+
+### Removed
+
+- Album art in formats other than JPEG, PNG and WebP, such as BMP and GIF, is no
+  longer shown.
+
 ## [1.2.0] - 2026-12-24
 
 ### Added

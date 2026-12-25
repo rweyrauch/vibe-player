@@ -3,8 +3,9 @@
 # vibe-player
 # tests/scripts/make_mp3_with_cover.py
 #
-# Usage: make_mp3_with_cover.py OUT.mp3
-# Writes a silent 30-second MP3 with a small checkered PNG as its cover art.
+# Usage: make_mp3_with_cover.py OUT.mp3 [IMAGE]
+# Writes a silent 30-second MP3 with an image as its cover art: a small checkered PNG,
+# or the given file. Its type is always said to be PNG, as wrong types are common.
 #
 # Copyright (c) 2026 Rick Weyrauch
 # SPDX-License-Identifier: MIT
@@ -33,7 +34,11 @@ def checkered_png():
 
 
 def main():
-    picture = b"\0image/png\0\x03\0" + checkered_png()  # 3: front cover
+    image = checkered_png()
+    if len(sys.argv) > 2:
+        with open(sys.argv[2], "rb") as given:
+            image = given.read()
+    picture = b"\0image/png\0\x03\0" + image  # 3: front cover
     frame = b"APIC" + struct.pack(">IH", len(picture), 0) + picture
     size = bytes((len(frame) >> shift) & 0x7F for shift in (21, 14, 7, 0))
     # An empty MPEG-1 Layer III frame (128 kbit/s, 44.1 kHz) plays as 26 ms of silence

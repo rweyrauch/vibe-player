@@ -46,7 +46,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             ninja-build ccache pkg-config \
-            libavcodec-dev libavdevice-dev libavformat-dev libavutil-dev libswscale-dev \
+            libturbojpeg0-dev libpng-dev libwebp-dev \
             libunistring-dev libncurses-dev zlib1g-dev libssl-dev
 
       - name: Restore the compiler cache
@@ -124,7 +124,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             clang-tidy ninja-build pkg-config \
-            libavcodec-dev libavdevice-dev libavformat-dev libavutil-dev libswscale-dev \
+            libturbojpeg0-dev libpng-dev libwebp-dev \
             libunistring-dev libncurses-dev zlib1g-dev libssl-dev
           clang-tidy --version
 

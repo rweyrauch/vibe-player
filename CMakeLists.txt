@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)  # notcurses 3.0.14+ requires 3.21
-project(vibe-player VERSION 1.2.0 LANGUAGES CXX)
+project(vibe-player VERSION 1.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -64,7 +64,7 @@ set(USE_QRCODEGEN OFF CACHE BOOL "" FORCE)
 set(USE_PANDOC OFF CACHE BOOL "" FORCE)
 set(BUILD_FFI_LIBRARY OFF CACHE BOOL "" FORCE)
 set(BUILD_EXECUTABLES OFF CACHE BOOL "" FORCE)
-set(USE_MULTIMEDIA "ffmpeg" CACHE STRING "" FORCE)
+set(USE_MULTIMEDIA "none" CACHE STRING "" FORCE) # tui-player decodes images itself
 set(USE_DEFLATE OFF CACHE BOOL "" FORCE)
 
 # Fetch TagLib library
@@ -119,25 +119,11 @@ set(GGML_AVX512 OFF CACHE BOOL "" FORCE)
 
 FetchContent_MakeAvailable(cxxopts miniaudio json httplib spdlog notcurses taglib llama)
 
-# tui-player links notcurses statically, so it does not depend on the
-# libnotcurses*.so files in the build tree (they are found there through the
-# binary's RUNPATH, which breaks once the build tree is gone, and the system
-# copy may be a different version). notcurses' static library asks for FFmpeg's
-# full static dependency list (pkg-config --static), which needs the static or
-# development files of every codec FFmpeg was built with. Link FFmpeg's shared
-# libraries instead, as the shared notcurses library does: keep the CMake
-# targets in the list (notcurses-core-static) and replace the rest.
-get_target_property(_nc_static_libs notcurses-static INTERFACE_LINK_LIBRARIES)
-set(_nc_static_targets "")
-foreach(_lib IN LISTS _nc_static_libs)
-    if(TARGET "${_lib}")
-        list(APPEND _nc_static_targets "${_lib}")
-    endif()
-endforeach()
-set_target_properties(notcurses-static PROPERTIES INTERFACE_LINK_LIBRARIES
-    "${_nc_static_targets};${AVCODEC_LIBRARIES};${AVDEVICE_LIBRARIES};${AVFORMAT_LIBRARIES};${SWSCALE_LIBRARIES};${AVUTIL_LIBRARIES}")
-
 find_package(Threads REQUIRED)
+
+# The system's libraries for album art, which get its security updates
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(IMAGE_LIBRARIES REQUIRED IMPORTED_TARGET libturbojpeg libpng libwebp)
 
 # Include directories
 include_directories(${miniaudio_SOURCE_DIR})
@@ -167,7 +153,7 @@ set(CPACK_DEBIAN_PACKAGE_MAINTAINER "Rick Weyrauch <rpweyrauch@gmail.com>")
 set(CPACK_DEBIAN_PACKAGE_SECTION "sound")
 set(CPACK_DEBIAN_PACKAGE_PRIORITY "optional")
 # Work out Depends from the shared libraries the programs actually link
-# (FFmpeg, OpenSSL, zstd and so on), using dpkg-shlibdeps
+# (OpenSSL, the image libraries and so on), using dpkg-shlibdeps
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
 set(CPACK_DEBIAN_PACKAGE_HOMEPAGE "https://github.com/rweyrauch/vibe-player")
 set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
