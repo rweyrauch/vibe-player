@@ -211,6 +211,9 @@ void TrackStream::close()
     finished_ = false;
     position_frames_ = 0;
     duration_ms_ = 0;
+    gain_ = 1.0F;
+    next_gain_ = 1.0F;
+    level_ = 1.0F;
     sample_rate_ = 0;
     channels_ = 0;
 }
@@ -260,6 +263,34 @@ std::optional<size_t> TrackStream::takeAdvance()
     return current_->id;
 }
 
+void TrackStream::setGain(float gain)
+{
+    if (gain == gain_)
+        return;
+    const std::lock_guard<std::mutex> lock(mutex_);
+    // If the queued track has just taken over, this is for the one before
+    if (previous_)
+        return;
+    gain_ = gain;
+    if (position_frames_ == 0)
+        level_ = gain;
+}
+
+void TrackStream::applyGain(float *samples, uint64_t frames)
+{
+    const float gain = gain_;
+    if (gain == 1.0F && level_ == 1.0F)
+        return;
+    // From silence to full volume would take two seconds
+    const float step = 0.5F / static_cast<float>(sample_rate_);
+    for (uint64_t i = 0; i < frames; ++i)
+    {
+        level_ += std::clamp(gain - level_, -step, step);
+        for (uint32_t c = 0; c < channels_; ++c)
+            samples[i * channels_ + c] *= level_;
+    }
+}
+
 uint32_t TrackStream::read(float *output, uint32_t frame_count)
 {
     const std::unique_lock<std::mutex> lock(mutex_, std::try_to_lock);
@@ -275,7 +306,9 @@ uint32_t TrackStream::read(float *output, uint32_t frame_count)
         ma_uint64 frames = 0;
         if (wanted > 0)
         {
-            ma_decoder_read_pcm_frames(&current_->decoder, output + static_cast<size_t>(total) * channels_, wanted, &frames);
+            float *samples = output + static_cast<size_t>(total) * channels_;
+            ma_decoder_read_pcm_frames(&current_->decoder, samples, wanted, &frames);
+            applyGain(samples, frames);
             position_frames_ += frames;
             total += static_cast<uint32_t>(frames);
         }
@@ -294,6 +327,8 @@ uint32_t TrackStream::read(float *output, uint32_t frame_count)
         current_ = std::move(next_);
         position_frames_ = 0;
         duration_ms_ = current_->durationMs();
+        gain_ = next_gain_.load();
+        level_ = gain_;
         advanced_ = true;
     }
     return total;

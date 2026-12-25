@@ -46,6 +46,11 @@ public:
     // Returns the id of the queued track, once, after it has taken over
     std::optional<size_t> takeAdvance();
 
+    // What to multiply the samples of the current and of the queued track by; 1 unless
+    // set. A change while the current track plays is made gradually.
+    void setGain(float gain);
+    void setNextGain(float gain) { next_gain_ = gain; }
+
     // Reads up to frame_count frames of interleaved samples, going on to the queued
     // track when the current one ends. Returns the number of frames read.
     uint32_t read(float *output, uint32_t frame_count);
@@ -68,6 +73,7 @@ private:
 
     static std::unique_ptr<Track> OpenTrack(const std::string &filename);
     bool seekToFrame(uint64_t frame);
+    void applyGain(float *samples, uint64_t frames);
 
     // Guards the tracks and their decoders while read() can run. Held only
     // briefly, except to seek, and only when there is something to change: read()
@@ -82,6 +88,9 @@ private:
     std::atomic<bool> finished_{false};
     std::atomic<uint64_t> position_frames_{0};
     std::atomic<int64_t> duration_ms_{0};
+    std::atomic<float> gain_{1.0F};
+    std::atomic<float> next_gain_{1.0F};
+    float level_ = 1.0F; // on its way to gain_; guarded by mutex_
     // The same for every track that follows on from the first
     uint32_t sample_rate_ = 0;
     uint32_t channels_ = 0;

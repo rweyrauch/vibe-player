@@ -54,7 +54,7 @@ TEST(Settings, SaysWhereAMistakeIs)
 {
     std::string error;
     EXPECT_FALSE(Parse("volume = 40\n\nvolum = 50\n", error));
-    EXPECT_EQ(error, "line 3: there is no setting 'volum', only volume, repeat, lyrics, lyrics-layout, spectrum, blitter and theme");
+    EXPECT_EQ(error, "line 3: there is no setting 'volum', only volume, even-volume, repeat, lyrics, lyrics-layout, spectrum, blitter and theme");
     for (const char *line : {"volume", "volume =", "= 40", "[players]", "volume 40"})
     {
         EXPECT_FALSE(Parse(line, error)) << line;

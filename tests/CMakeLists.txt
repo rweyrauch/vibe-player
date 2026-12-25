@@ -42,6 +42,7 @@ add_executable(vibe-player-tests
     unit/test_line_editor.cpp
     unit/test_playback.cpp
     unit/test_track_stream.cpp
+    unit/test_volume_leveler.cpp
     unit/test_session.cpp
     unit/test_settings.cpp
     unit/test_support.cpp

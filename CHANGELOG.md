@@ -13,6 +13,9 @@ match the version in `CMakeLists.txt`.
 
 ### Added
 
+- `--even-volume` in both players, and `even-volume` in the settings file, play all
+  tracks equally loud. They use ReplayGain tags, or measure the files that have none.
+  Tracks of one album that follow each other keep their differences.
 - tui-player shows a cover image from the track's folder, such as `cover.jpg` or
   `folder.png`, for tracks without embedded album art.
 

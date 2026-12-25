@@ -68,6 +68,49 @@ protected:
 };
 } // namespace
 
+TEST_F(TrackStreamTest, TheGainChangesExactlyWithTheTrack)
+{
+    ASSERT_TRUE(stream_.open(a_));
+    stream_.setGain(2.0F);
+    ASSERT_TRUE(stream_.queueNext(b_, 7));
+    stream_.setNextGain(4.0F);
+    const std::vector<float> samples = ReadAll(stream_, 77);
+    ASSERT_EQ(samples.size(), 1500U);
+    for (size_t i = 0; i < samples.size(); ++i)
+        ASSERT_EQ(std::lround(samples[i] * 32768.0F), (static_cast<long>(i) + 1) * (i < 1000 ? 2 : 4));
+    // Meant for the track before, until takeAdvance() was called
+    stream_.setGain(3.0F);
+    ASSERT_TRUE(stream_.takeAdvance());
+    ASSERT_TRUE(stream_.rewind());
+    float sample = 0.0F;
+    ASSERT_EQ(stream_.read(&sample, 1), 1U);
+    EXPECT_EQ(std::lround(sample * 32768.0F), 4004);
+    // The next file starts over
+    ASSERT_TRUE(stream_.open(a_));
+    ASSERT_EQ(stream_.read(&sample, 1), 1U);
+    EXPECT_EQ(std::lround(sample * 32768.0F), 1);
+}
+
+TEST_F(TrackStreamTest, TheGainChangesGraduallyWithinATrack)
+{
+    const std::string path = dir_.file("long.wav");
+    WriteCountingWav(path, 1000, 8000);
+    ASSERT_TRUE(stream_.open(path));
+    float sample = 0.0F;
+    ASSERT_EQ(stream_.read(&sample, 1), 1U);
+    stream_.setGain(0.75F);
+    const std::vector<float> samples = ReadAll(stream_, 500);
+    ASSERT_EQ(samples.size(), 7999U);
+    float before = 1.0F;
+    for (size_t i = 0; i < samples.size(); ++i)
+    {
+        const float gain = samples[i] * 32768.0F / static_cast<float>(1001 + i);
+        ASSERT_NEAR(gain, before, 0.0002F) << i;
+        before = gain;
+    }
+    EXPECT_NEAR(before, 0.75F, 0.0001F); // Half a second at this rate
+}
+
 TEST_F(TrackStreamTest, TheNextTrackFollowsOnTheVeryNextSample)
 {
     for (const uint32_t chunk : {1U, 77U, 1000U, 4096U})

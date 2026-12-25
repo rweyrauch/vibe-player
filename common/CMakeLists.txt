@@ -1,6 +1,7 @@
 # Common library (shared code)
 add_library(vibe-player-common STATIC
     src/fold_text.cpp
+    src/loudness.cpp
     src/player.cpp
     src/track_stream.cpp
     src/metadata.cpp
@@ -13,6 +14,7 @@ add_library(vibe-player-common STATIC
     src/settings.cpp
     src/text_util.cpp
     src/theme.cpp
+    src/volume_leveler.cpp
 )
 
 target_include_directories(vibe-player-common PUBLIC include)

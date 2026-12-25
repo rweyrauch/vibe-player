@@ -20,6 +20,8 @@
 #include "sample_tap.h"
 #include "track_stream.h"
 
+class VolumeLeveler;
+
 class AudioPlayer
 {
 public:
@@ -36,6 +38,13 @@ public:
     void clearNext() { stream_.clearNext(); }
     // Returns the queued file's id, once, after playback has gone on to it
     std::optional<size_t> takeAdvance() { return stream_.takeAdvance(); }
+    // For the current and the queued track, apart from the volume. See TrackStream.
+    void setGain(float gain) { stream_.setGain(gain); }
+    void setNextGain(float gain) { stream_.setNextGain(gain); }
+    // Has the functions in playback.h set these, so that all tracks sound equally
+    // loud. It must outlive the player; without one they leave the tracks as they are.
+    void setLeveler(VolumeLeveler *leveler) { leveler_ = leveler; }
+    VolumeLeveler *leveler() const { return leveler_; }
     void play();
     void pause();
     void stop();
@@ -62,6 +71,7 @@ private:
     // - Other state the callback reads or writes is atomic.
     TrackStream stream_;
     SampleTap tap_;
+    VolumeLeveler *leveler_ = nullptr;
     ma_device device_{};
     bool device_initialized_ = false;
     std::atomic<bool> playing_{false};
