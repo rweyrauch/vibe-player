@@ -46,6 +46,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 - Repeat mode
 - Resumes where you left off, also in the other player
 - Gapless playback: tracks with the same sample rate and number of channels follow each other without a pause, for live and continuous albums
+- Can play all tracks equally loud (see [Even volume](#even-volume))
 - One-line status display with track metadata
 - Formats: WAV, MP3, FLAC, OGG
 
@@ -362,6 +363,7 @@ With `--directory`, or with filters and no AI, the playlist is cut but not fille
 | `--file <path>` | Play a single audio file | Both |
 | `--repeat` | Restart the playlist when it ends | Both |
 | `--volume <percent>` | Volume to start with, 0 to 100 (default: 25) | Both |
+| `--even-volume` | Play all tracks [equally loud](#even-volume) | Both |
 | `--resume` | Continue where either player last quit (see [Resuming](#resuming)) | Both |
 | `--verbose` | Log everything, not only warnings and errors | Both |
 | `--version` | Print the version | Both |
@@ -379,6 +381,7 @@ Put the options you usually want in `~/.config/vibe-player/settings.conf`. Both 
 ```ini
 # Both players
 volume = 40            # 0 to 100
+even-volume = on       # on or off
 repeat = all           # off, all or one (one: tui-player only)
 
 # tui-player
@@ -391,7 +394,16 @@ blitter = half         # see --blitter above
 
 The chat of vibe-playlist uses the `theme` too.
 
-Leave out what you don't want to change. To turn a setting off for one run, use `--repeat=false`, `--lyrics=false` or `--spectrum=false`. When you resume a playlist, it goes on with the repeat mode it had. If the file has a mistake, the players say where and don't start.
+Leave out what you don't want to change. To turn a setting off for one run, use `--repeat=false`, `--even-volume=false`, `--lyrics=false` or `--spectrum=false`. When you resume a playlist, it goes on with the repeat mode it had. If the file has a mistake, the players say where and don't start.
+
+### Even volume
+
+Songs from different albums are often not equally loud. With `--even-volume`, or `even-volume = on` in the settings file, both players turn each track up or down so that you don't have to:
+
+- Tracks of one album that follow each other are all changed by the same amount, so its quiet songs stay quiet.
+- Loudness comes from a file's ReplayGain tags. Most files have none: those are measured in the background, which takes less than a second for most songs, and only once. The results are kept in `~/.cache/vibe-player/loudness`. Your music files are not changed.
+- The first time you play a track that has not been measured yet, its volume can shift a little in the first seconds. The tracks after it are measured ahead of time.
+- Everything is brought to -18 LUFS, the level ReplayGain uses. Most music is louder than that, so it gets quieter: turn the volume up to make up for it. Quiet tracks are turned up by 12 dB at most, and never so far that they distort.
 
 ### Themes
 

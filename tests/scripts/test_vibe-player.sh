@@ -54,7 +54,7 @@ have_script() {
 test_help_lists_every_option() {
     run "$VIBE_PLAYER" --help
     expect_rc 0
-    for option in --file --stdin --repeat --volume --resume --no-interactive --verbose --version --help; do
+    for option in --file --stdin --repeat --volume --even-volume --resume --no-interactive --verbose --version --help; do
         expect_out_has "$option"
     done
 }
@@ -68,6 +68,26 @@ test_plays_a_playlist_to_the_end() {
     [[ "$text" == *"2 track(s)"* ]] || fail "track count missing"
     [[ "$text" == *"Track  1/2"* && "$text" == *"Track  2/2"* ]] || fail "did not play both tracks"
     [[ "$text" == *"Tester"*"One"* ]] || fail "tags not shown"
+}
+
+test_even_volume() {
+    wav m/one.wav 600 TITLE=One "REPLAYGAIN_TRACK_GAIN=-6.5 dB"
+    wav m/two.wav 600 TITLE=Two
+    printf '%s\n' "$PWD/m/one.wav" "$PWD/m/two.wav" >list.txt
+    local log="$HOME/.cache/vibe-player/vibe-player.log"
+    run --timeout 15 "$VIBE_PLAYER" --no-interactive --verbose list.txt
+    expect_rc 0
+    ! grep -q "LUFS\|loudness" "$log" || fail "looked up the loudness without being asked"
+    run --timeout 15 "$VIBE_PLAYER" --no-interactive --verbose --even-volume list.txt
+    expect_rc 0
+    grep -q "one.wav: -11.5 LUFS according to its tags" "$log" || fail "did not use the ReplayGain tag"
+    grep -q "two.wav is silent" "$log" || fail "did not measure the other track"
+
+    mkdir -p "$HOME/.config/vibe-player"
+    echo "even-volume = maybe" >"$HOME/.config/vibe-player/settings.conf"
+    run "$VIBE_PLAYER" list.txt
+    expect_rc 1
+    expect_err_has "even-volume in $HOME/.config/vibe-player/settings.conf must be on or off"
 }
 
 test_plays_from_stdin_resolving_relative_paths_from_here() {

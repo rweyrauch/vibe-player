@@ -8,17 +8,38 @@
 
 #include "playback.h"
 #include "text_util.h"
+#include "volume_leveler.h"
 
+#include <chrono>
 #include <optional>
 
 #include <spdlog/spdlog.h>
 
 namespace
 {
+    // Loads the playlist's current track, at the right loudness if that is known
+    bool load(AudioPlayer &player, const Playlist &playlist)
+    {
+        if (!player.loadFile(playlist.current().filepath))
+        {
+            return false;
+        }
+        if (VolumeLeveler *leveler = player.leveler())
+        {
+            // Long enough for what was measured before or is in the tags. Measuring
+            // takes longer: the track starts, and is adjusted while it plays.
+            constexpr std::chrono::milliseconds kLongestWait(150);
+            leveler->prepare(playlist, playlist.currentIndex(), std::nullopt);
+            leveler->wait(kLongestWait);
+            player.setGain(leveler->gain(playlist, playlist.currentIndex()));
+        }
+        return true;
+    }
+
     // Loads the playlist's current track, logging it if it can't be loaded
     bool tryLoad(AudioPlayer &player, const Playlist &playlist, size_t *skipped)
     {
-        if (player.loadFile(playlist.current().filepath))
+        if (load(player, playlist))
         {
             return true;
         }
@@ -100,7 +121,7 @@ bool JumpToTrack(AudioPlayer &player, Playlist &playlist, size_t index, int step
 
     spdlog::warn("No playable track found; staying on track {}", original + 1);
     playlist.setIndex(original);
-    if (player.loadFile(playlist.current().filepath))
+    if (load(player, playlist))
     {
         if (position > 0)
         {
@@ -146,6 +167,13 @@ bool AdvanceIfFinished(AudioPlayer &player, Playlist &playlist, RepeatMode repea
 
     if (!finished)
     {
+        VolumeLeveler *leveler = player.leveler();
+        if (leveler)
+        {
+            leveler->prepare(playlist, playlist.currentIndex(), next);
+            player.setGain(leveler->gain(playlist, playlist.currentIndex()));
+        }
+
         // Near the end, get the next track ready so that it follows without a gap.
         // If it can't, it is loaded (or skipped) the usual way once this one ends.
         constexpr int64_t kQueueAheadMs = 10'000;
@@ -154,6 +182,10 @@ bool AdvanceIfFinished(AudioPlayer &player, Playlist &playlist, RepeatMode repea
         if (near_end && next)
         {
             player.queueNext(playlist.tracks()[*next].filepath, *next);
+            if (leveler)
+            {
+                player.setNextGain(leveler->gain(playlist, *next));
+            }
         }
         else
         {

@@ -52,6 +52,13 @@ Start the playlist again when it ends.
 .BI \-\-volume " percent"
 The volume to start with, from 0 to 100. The default is 25.
 .TP
+.B \-\-even\-volume
+Play all tracks equally loud, by turning each one up or down.
+Tracks of one album that follow each other keep their differences.
+The loudness comes from the ReplayGain tags of a file, or else is measured in the
+background, once per file.
+Most music gets quieter, so you may want a higher volume.
+.TP
 .B \-\-resume
 Continue where either player last quit: the same playlist, track, position,
 shuffled order and repeat.
@@ -120,6 +127,8 @@ and
 starts a comment.
 The settings are
 .BR volume ,
+.B even\-volume
+(on or off),
 .B repeat
 (off, all or one),
 .B lyrics
@@ -128,10 +137,15 @@ The settings are
 .B blitter
 and
 .BR theme .
-This player uses only the first two, and does not repeat one track.
+This player uses only the first three, and does not repeat one track.
 Options on the command line override them;
 .B \-\-repeat=false
 turns repeating off.
+.TP
+.I ~/.cache/vibe-player/loudness
+What
+.B \-\-even\-volume
+measured. It can be deleted: the files are then measured again.
 .TP
 .I ~/.local/state/vibe-player/session
 What was playing when a player last quit.

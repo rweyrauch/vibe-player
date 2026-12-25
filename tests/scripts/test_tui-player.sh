@@ -19,7 +19,7 @@ make_tracks() {
 test_help_lists_every_option() {
     run "$TUI_PLAYER" --help
     expect_rc 0
-    for option in --file --stdin --repeat --volume --resume --lyrics --lyrics-layout --spectrum --blitter --theme --verbose --version --help; do
+    for option in --file --stdin --repeat --volume --even-volume --resume --lyrics --lyrics-layout --spectrum --blitter --theme --verbose --version --help; do
         expect_out_has "$option"
     done
     expect_out_lacks "--no-interactive"
@@ -392,6 +392,14 @@ drew_color() {
     grep -aqE "[[;]$code;2;$rgb[;m]" <<<"$OUT"
 }
 
+test_even_volume() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    wav long.wav 30000 "REPLAYGAIN_TRACK_GAIN=-6.5 dB"
+    on_terminal q --even-volume --verbose --file long.wav
+    expect_rc 0
+    grep -q "long.wav: -11.5 LUFS" "$HOME/.cache/tui-player/tui-player.log" || fail "did not use the ReplayGain tag"
+}
+
 test_spectrum() {
     command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
     # Half a minute of a 1 kHz tone
@@ -471,7 +479,7 @@ test_settings_file() {
 test_reports_mistakes_in_settings() {
     make_tracks
     local file="$HOME/.config/vibe-player/settings.conf" setting
-    for setting in "theme = plaid" "blitter = crayon" "lyrics = maybe" "spectrum = maybe" "lyrics-layout = sideways"; do
+    for setting in "even-volume = maybe" "theme = plaid" "blitter = crayon" "lyrics = maybe" "spectrum = maybe" "lyrics-layout = sideways"; do
         settings "$setting"
         run "$TUI_PLAYER" list.txt
         expect_rc 1

@@ -23,6 +23,7 @@
 #include "theme.h"
 #include "track_info.h"
 #include "text_util.h"
+#include "volume_leveler.h"
 
 #include <csignal>
 #include <cmath>
@@ -2066,6 +2067,7 @@ static int Run(int argc, char *argv[])
         ("stdin", "Read playlist from stdin")
         ("r,repeat", "Repeat playlist")
         ("volume", "Volume to start with, 0 to 100 (default: 25)", cxxopts::value<std::string>())
+        ("even-volume", "Play all tracks equally loud")
         ("resume", "Continue where either player last quit")
         ("lyrics", "Show the lyrics panel at startup")
         ("lyrics-layout", "Lyrics beside the album art (space permitting) or over it (beside|over) (default: beside)",
@@ -2150,6 +2152,13 @@ static int Run(int argc, char *argv[])
     if (!volume)
     {
         std::cerr << "Error: " << volume_option.source << " must be a whole number from 0 to 100" << std::endl;
+        return EXIT_FAILURE;
+    }
+    const OptionValue even_option = settings->choose("even-volume", given_switch("even-volume", "on", "off"), "off");
+    const std::optional<bool> even_volume = ParseSwitch(even_option.value);
+    if (!even_volume)
+    {
+        std::cerr << "Error: " << even_option.source << " must be on or off" << std::endl;
         return EXIT_FAILURE;
     }
     const OptionValue repeat_option = settings->choose("repeat", given_switch("repeat", "all", "off"), "off");
@@ -2305,8 +2314,13 @@ static int Run(int argc, char *argv[])
     }
     const size_t resume_index = playlist.currentIndex();
 
+    std::optional<VolumeLeveler> leveler;
     AudioPlayer player;
     player.setVolume(*volume);
+    if (*even_volume)
+    {
+        player.setLeveler(&leveler.emplace());
+    }
 
     // Setup signal handlers
     atexit(Cleanup);

@@ -21,8 +21,8 @@
 namespace
 {
 // The settings of both players: each ignores those that are only for the other
-constexpr std::array<std::string_view, 7> kNames = {"volume",   "repeat",  "lyrics", "lyrics-layout",
-                                                   "spectrum", "blitter", "theme"};
+constexpr std::array<std::string_view, 8> kNames = {"volume",        "even-volume", "repeat",  "lyrics",
+                                                   "lyrics-layout", "spectrum",    "blitter", "theme"};
 
 std::string Trim(const std::string &text)
 {
