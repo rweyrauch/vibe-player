@@ -1,5 +1,6 @@
 # Lyrics, album art, song info, spectrum, search and the log view, as a library so the unit tests can link it
 add_library(tui-player-core STATIC
+    src/album_art.cpp
     src/image.cpp
     src/lyrics.cpp
     src/log_tail.cpp

@@ -12,6 +12,7 @@
 #include "playback.h"
 #include "session.h"
 #include "settings.h"
+#include "album_art.h"
 #include "image.h"
 #include "log_tail.h"
 #include "lyrics.h"
@@ -51,19 +52,6 @@
 #include <notcurses/notcurses.h>
 #include <spdlog/spdlog.h>
 #include <spdlog/sinks/basic_file_sink.h>
-
-// TagLib includes for album art extraction
-#include <mpeg/mpegfile.h>
-#include <mpeg/id3v2/id3v2tag.h>
-#include <mpeg/id3v2/id3v2frame.h>
-#include <mpeg/id3v2/frames/attachedpictureframe.h>
-#include <flac/flacfile.h>
-#include <flac/flacpicture.h>
-#include <ogg/vorbis/vorbisfile.h>
-#include <ogg/xiphcomment.h>
-#include <mp4/mp4file.h>
-#include <mp4/mp4tag.h>
-#include <mp4/mp4coverart.h>
 
 // Where the lyrics go relative to the album art. The user picks a preference
 // ('v' or --lyrics-layout); Beside falls back to Over when the terminal is too
@@ -303,101 +291,6 @@ void InitializeLogger(bool verbose)
     {
         std::cerr << "Warning: Failed to initialize logger: " << e.what() << std::endl;
     }
-}
-
-// Loads the album art embedded in an audio file; nothing if there is none or it
-// can't be shown
-std::optional<Image> LoadAlbumArt(const std::string &filepath)
-{
-    std::string ext = std::filesystem::path(filepath).extension().string();
-    std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
-
-    std::vector<unsigned char> image_data;
-
-    // FLAC and Ogg files share a picture format
-    auto use_first_picture = [&](const TagLib::List<TagLib::FLAC::Picture *> &pictures)
-    {
-        if (!pictures.isEmpty())
-        {
-            const auto *picture = pictures.front();
-            const auto data = picture->data();
-            image_data.assign(data.data(), data.data() + data.size());
-        }
-    };
-
-    // Try MP3/ID3v2
-    if (ext == ".mp3")
-    {
-        TagLib::MPEG::File file(filepath.c_str());
-        if (file.isValid() && file.ID3v2Tag())
-        {
-            auto frameList = file.ID3v2Tag()->frameList("APIC");
-            if (!frameList.isEmpty())
-            {
-                auto *frame = dynamic_cast<TagLib::ID3v2::AttachedPictureFrame *>(frameList.front());
-                if (frame)
-                {
-                    auto picture = frame->picture();
-                    image_data.assign(picture.data(), picture.data() + picture.size());
-                }
-            }
-        }
-    }
-    // Try FLAC
-    else if (ext == ".flac")
-    {
-        TagLib::FLAC::File file(filepath.c_str());
-        if (file.isValid())
-        {
-            use_first_picture(file.pictureList());
-        }
-    }
-    // Try Ogg Vorbis
-    else if (ext == ".ogg")
-    {
-        TagLib::Ogg::Vorbis::File file(filepath.c_str());
-        if (file.isValid() && file.tag())
-        {
-            use_first_picture(file.tag()->pictureList());
-        }
-    }
-    // Try MP4/M4A
-    else if (ext == ".m4a" || ext == ".mp4")
-    {
-        TagLib::MP4::File file(filepath.c_str());
-        if (file.isValid() && file.tag())
-        {
-            auto itemMap = file.tag()->itemMap();
-            if (itemMap.contains("covr"))
-            {
-                auto coverList = itemMap["covr"].toCoverArtList();
-                if (!coverList.isEmpty())
-                {
-                    const auto &cover = coverList.front();
-                    auto data = cover.data();
-                    image_data.assign(data.data(), data.data() + data.size());
-                }
-            }
-        }
-    }
-
-    // No album art
-    if (image_data.empty())
-    {
-        return std::nullopt;
-    }
-
-    std::string problem;
-    std::optional<Image> image = DecodeImage(image_data, problem);
-    if (!image)
-    {
-        spdlog::warn("Can't show the album art of {}: {}", SafeText(filepath), SafeText(problem));
-        return std::nullopt;
-    }
-    // It is never drawn larger than this, and scaling it down each time takes longer
-    // the larger it is
-    constexpr int kLongestSide = 1600;
-    return ShrinkToFit(std::move(*image), kLongestSide);
 }
 
 // Removes the shared album_art.jpg/.png that older versions left in the cache

@@ -180,6 +180,15 @@ test_shows_album_art_of_each_type() {
     grep -q "not a JPEG, PNG or WebP image" "$HOME/.cache/tui-player/tui-player.log" || fail "nothing in the log"
 }
 
+test_shows_a_cover_from_the_folder() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    wav m/long.wav 30000 TITLE=Long
+    cp "$SCRIPTS_DIR/../media/squares.jpg" m/Cover.JPG
+    on_terminal n --blitter half --file m/long.wav
+    expect_rc 0
+    drew_art_with_characters || fail "the cover was not drawn"
+}
+
 test_shows_album_art_from_ogg_files() {
     command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
     # 20 seconds of silence with a checkered PNG cover

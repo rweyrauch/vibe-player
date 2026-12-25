@@ -37,7 +37,13 @@ The terminal needs to be at least 30 columns by 15 rows; 80 by 24 or more,
 with 256 colors or true color, looks best.
 .SS Album art
 Album art comes from the picture embedded in an MP3, FLAC, Ogg Vorbis or M4A
-file. It can be a JPEG, PNG or WebP image.
+file.
+If there is none, it comes from an image in the track's folder named
+.BR cover ", " folder ", " front ", " album " or " albumart ,
+such as
+.BR cover.jpg .
+Case doesn't matter, and the first of these names is used.
+It can be a JPEG, PNG or WebP image.
 .SS Lyrics
 .B tui-player
 looks for lyrics in this order:

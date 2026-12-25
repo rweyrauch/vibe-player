@@ -53,7 +53,7 @@ Command-line tools for building and playing music playlists on Linux, including 
 
 - Plays the same playlists as vibe-player, with the same keys and more
 - Full-screen UI built on notcurses
-- Shows album art embedded in MP3, FLAC, Ogg Vorbis and M4A files, as JPEG, PNG or WebP
+- Shows the album art embedded in MP3, FLAC, Ogg Vorbis and M4A files, or else an image in the track's folder named `cover`, `folder`, `front`, `album` or `albumart` (JPEG, PNG or WebP)
 - Shows lyrics in time with the song, from `.lrc` files or the file's tags (see [Lyrics](#lyrics))
 - Shows a live spectrum of the music (see [Spectrum](#spectrum))
 - Shows title, artist, album, playback state, a progress bar, volume and track number
