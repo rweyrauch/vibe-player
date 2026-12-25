@@ -14,6 +14,14 @@ Command-line tools for building and playing music playlists on Linux, including 
 ./vibe-playlist --library ~/Music --prompt "upbeat workout music" | ./tui-player --stdin
 ```
 
+The [chat](#chat) of vibe-playlist, to make a playlist and keep changing it:
+
+![The chat of vibe-playlist: two requests to Claude and what they cost on the left, the playlist on the right](docs/images/vibe-playlist-chat.png)
+
+tui-player with album art, lyrics and the spectrum:
+
+![tui-player playing a song, with the album cover, its lyrics with the current line highlighted, and the spectrum](docs/images/tui-player.png)
+
 ## Design
 
 - Each tool does one job. They connect through pipes and playlist files.
