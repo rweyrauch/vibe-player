@@ -195,7 +195,13 @@ std::optional<Image> LoadAlbumArt(const std::string &audio_path)
     }
     for (const std::string &path : FindCoverFiles(audio_path))
     {
-        if (std::optional<Image> image = Decode(ReadImageFile(path), path))
+        const std::vector<uint8_t> data = ReadImageFile(path);
+        if (data.empty())
+        {
+            spdlog::warn("Can't show the album art of {}: it is empty, too large or can't be read", SafeText(path));
+            continue;
+        }
+        if (std::optional<Image> image = Decode(data, path))
         {
             spdlog::debug("Album art from {}", SafeText(path));
             return image;

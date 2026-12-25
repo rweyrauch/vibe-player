@@ -95,8 +95,9 @@ std::vector<size_t> AlbumAround(const Playlist &playlist, size_t index)
 float GainFor(double lufs, double peak)
 {
     const double gain = std::pow(10.0, std::min(kTarget - lufs, kMostBoost) / 20.0);
-    // Turned up further than this, the loudest moments would be distorted
-    return static_cast<float>(std::min(gain, 1.0 / std::max(peak, 0.001)));
+    // Turned up further than this, the loudest moments would be distorted. That is no
+    // reason to turn a track down: one click could make all of it too quiet.
+    return static_cast<float>(std::min(gain, std::max(1.0, 1.0 / std::max(peak, 0.001))));
 }
 } // namespace
 
@@ -241,8 +242,10 @@ void VolumeLeveler::readCache()
         fields.imbue(std::locale::classic());
         Measured measured;
         std::string path;
+        // A damaged line shouldn't make a track silent: only take what can be measured
         if (fields >> measured.mtime >> measured.loudness.lufs >> measured.loudness.peak && fields.get() == ' ' &&
-            std::getline(fields, path))
+            std::getline(fields, path) && measured.loudness.lufs >= -70.0 && measured.loudness.lufs <= 50.0 &&
+            measured.loudness.peak >= 0.0)
         {
             cache_[path] = measured;
         }

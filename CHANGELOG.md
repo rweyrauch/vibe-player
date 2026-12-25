@@ -11,6 +11,8 @@ match the version in `CMakeLists.txt`.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-24
+
 ### Added
 
 - `--even-volume` in both players, and `even-volume` in the settings file, play all
@@ -253,7 +255,8 @@ The first packaged release.
   log messages are removed before they are shown. Invalid UTF-8, including
   encoded surrogates, is replaced.
 
-[Unreleased]: https://github.com/rweyrauch/vibe-player/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/rweyrauch/vibe-player/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/rweyrauch/vibe-player/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/rweyrauch/vibe-player/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/rweyrauch/vibe-player/compare/v1.0.3...v1.1.0
 [1.0.3]: https://github.com/rweyrauch/vibe-player/compare/v1.0.2...v1.0.3

@@ -197,6 +197,34 @@ TEST_F(VolumeLevelerTest, DoesNotDistortWhatItTurnsUp)
     EXPECT_NEAR(Gain(leveler, playlist, 1), 0.0, 0.01);
 }
 
+TEST_F(VolumeLevelerTest, AClickDoesNotMakeATrackTooQuiet)
+{
+    ASSERT_TRUE(WriteTestWav(dir_.file("a.wav"), 100,
+                             {{"REPLAYGAIN_TRACK_GAIN", "-3 dB"}, {"REPLAYGAIN_TRACK_PEAK", "50"}}));
+    ASSERT_TRUE(WriteTestWav(dir_.file("b.wav"), 100,
+                             {{"REPLAYGAIN_TRACK_GAIN", "3 dB"}, {"REPLAYGAIN_TRACK_PEAK", "50"}}));
+    const Playlist playlist = Playlist::fromTracks({Track(dir_.file("a.wav")), Track(dir_.file("b.wav"))});
+    VolumeLeveler leveler(cache_);
+    EXPECT_NEAR(Gain(leveler, playlist, 0), -3.0, 0.01);
+    EXPECT_NEAR(Gain(leveler, playlist, 1), 0.0, 0.01);
+}
+
+TEST_F(VolumeLevelerTest, MeasuresAgainWhenTheSavedLoudnessIsImpossible)
+{
+    const std::string path = dir_.file("a.wav");
+    WriteTone(path, -10.0);
+    const Playlist playlist = Playlist::fromTracks({Track(path)});
+    const std::string mtime = std::to_string(MetadataExtractor::getFileModificationTime(path));
+    for (const char *damaged : {" 111.38 0.5 ", " -999 0.5 ", " -11.38 -1 "})
+    {
+        std::string line = mtime;
+        line.append(damaged).append(path).append("\n");
+        WriteFile(cache_, line);
+        VolumeLeveler leveler(cache_);
+        EXPECT_NEAR(Gain(leveler, playlist, 0), -8.0, 0.2) << damaged;
+    }
+}
+
 TEST_F(VolumeLevelerTest, KeepsTheDifferencesWithinAnAlbum)
 {
     const std::string loud = dir_.file("loud.wav");
