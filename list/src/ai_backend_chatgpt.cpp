@@ -111,7 +111,7 @@ std::optional<std::vector<std::string>> ChatGPTBackend::runToolLoop(
     const std::string &user_prompt,
     const std::vector<TrackMetadata> &library_metadata,
     const TrackMetadata *like,
-    UsageMeter &meter) const
+    UsageMeter &meter)
 {
 
     if (library_metadata.empty())
@@ -145,7 +145,7 @@ std::optional<std::vector<std::string>> ChatGPTBackend::runToolLoop(
                                            : AIPromptBuilder::toolSearchRefineMessage(user_prompt, library_metadata, current_, pinned_, track_count_, variety_)}});
 
     // Built once: the instructions and tools stay identical on every turn
-    const std::string instructions = AIPromptBuilder::toolSearchInstructions();
+    const std::string instructions = AIPromptBuilder::toolSearchInstructions(shouldGiveReasons());
     const json tools = buildToolDefinitions();
 
     spdlog::debug("Generating AI playlist using function calling...");
@@ -279,7 +279,7 @@ std::optional<std::vector<std::string>> ChatGPTBackend::runToolLoop(
 
         // No function calls - this should be the final answer
         spdlog::debug("Final response text: {}", final_text);
-        auto playlist = AIPromptBuilder::parsePlaylistIndices(final_text, library_metadata.size());
+        auto playlist = AIPromptBuilder::parsePlaylistIndices(final_text, library_metadata.size(), &reasons_);
         if (!playlist.empty())
         {
             spdlog::info("Successfully generated playlist with {} tracks", playlist.size());

@@ -376,6 +376,10 @@ std::optional<std::vector<std::string>> KeywordBackend::generate(
     for (const auto &ts : scored_tracks)
     {
         result.push_back(std::to_string(ts.index));
+        if (want_reasons_)
+        {
+            reasons_[ts.index] = ts.reason;
+        }
     }
 
     spdlog::info("Successfully generated playlist with {} tracks", result.size());

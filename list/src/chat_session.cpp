@@ -136,6 +136,7 @@ ChatSession::ChatSession(std::unique_ptr<AIBackend> backend, std::vector<TrackMe
 {
     library_ = options_.rules.filter().apply(all_tracks_);
     now_.playlist = std::exchange(options_.playlist, {});
+    now_.requests = std::exchange(options_.requests, {});
     const std::string count = std::to_string(library_.size()) + (library_.size() == 1 ? " track" : " tracks");
     std::string welcome;
     if (!backend_->canRefine())
@@ -277,6 +278,7 @@ void ChatSession::ask(const std::string &text, bool keep_edits)
     request.variety = options_.rules.variety;
     request.shuffle = options_.shuffle;
     request.verbose = options_.verbose;
+    request.reasons = true; // It isn't known yet whether the playlist will be saved
     keep_edits_ = keep_edits;
 
     std::vector<TrackMetadata> choices = library_;
@@ -463,7 +465,9 @@ void ChatSession::save(const std::string &name)
 bool ChatSession::writePlaylist(const std::string &file, bool relative_paths)
 {
     const ErrorOutput errors;
-    const bool written = Playlist::fromTracks(now_.playlist).saveToFile(file, FormatForFile(file), relative_paths);
+    Playlist playlist = Playlist::fromTracks(now_.playlist);
+    playlist.setPrompts(now_.requests);
+    const bool written = playlist.saveToFile(file, FormatForFile(file), relative_paths);
     if (std::string text = errors.text(); !text.empty())
     {
         // The chat says itself what kind of message it is

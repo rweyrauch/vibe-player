@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 #include <optional>
+#include <utility>
 
 enum class PlaylistFormat {
     TEXT,
@@ -27,7 +28,8 @@ public:
     static std::optional<Playlist> fromTextFile(const std::string& filepath);
     // Parses playlist text: one path per line, blank lines and lines starting
     // with '#' ignored. Rejects binary data (such as an audio file passed by
-    // mistake). source_name is used in error messages.
+    // mistake). source_name is used in error messages. The comments that toM3u()
+    // writes are kept in prompts() and reasons().
     static std::optional<Playlist> fromText(const std::string& content,
                                             const std::string& base_path,
                                             const std::string& source_name);
@@ -35,7 +37,8 @@ public:
     static Playlist fromTracks(const std::vector<TrackMetadata>& tracks);
 
     // Serialization. Paths are absolute, or relative to a folder if one is given
-    // ("." is the current one).
+    // ("." is the current one). M3U also has the prompts and the tracks' reasons, as
+    // comments.
     std::string toText(const std::string& relative_to = "") const;
     std::string toM3u(const std::string& relative_to = "") const;
     // With relative_paths, they are relative to the folder of the file
@@ -79,6 +82,13 @@ public:
     // that doesn't exist stays as it is written.
     std::vector<std::string> resolvedPaths() const;
 
+    // What the playlist was made from, the oldest first
+    const std::vector<std::string>& prompts() const { return prompts_; }
+    void setPrompts(std::vector<std::string> prompts) { prompts_ = std::move(prompts); }
+    // Why each of paths() was chosen, as a playlist file says; empty where it doesn't.
+    // Safe to print, like the prompts from a file.
+    const std::vector<std::string>& reasons() const { return reasons_; }
+
     // Metadata extraction
     void extractAllMetadata();
 
@@ -95,6 +105,8 @@ private:
 
     std::vector<TrackMetadata> tracks_;
     std::vector<std::string> paths_;
+    std::vector<std::string> prompts_;
+    std::vector<std::string> reasons_; // for each of paths_, or none at all
     std::string base_path_;
     std::vector<size_t> order_; // the tracks in play order; empty unless shuffled
     size_t position_ = 0;       // of the current track, in play order

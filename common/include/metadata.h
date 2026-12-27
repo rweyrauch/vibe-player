@@ -24,6 +24,7 @@ struct TrackMetadata {
     std::optional<int> year;
     int64_t duration_ms = 0;       // Duration in milliseconds
     int64_t file_mtime = 0;        // Last modification time in ns (for cache invalidation)
+    std::string reason;            // Why it was chosen for a playlist. Not from the file, and not cached.
 
     // Convert to JSON
     nlohmann::json toJson() const;

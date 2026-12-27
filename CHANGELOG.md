@@ -11,6 +11,12 @@ match the version in `CMakeLists.txt`.
 
 ## [Unreleased]
 
+### Added
+
+- M3U playlists that vibe-playlist makes with a prompt say how they were made, in
+  comments that players ignore: the prompts at the top, and why the AI chose each
+  track. `--refine` and the chat keep them.
+
 ## [1.3.0] - 2026-12-24
 
 ### Added

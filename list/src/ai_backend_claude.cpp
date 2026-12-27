@@ -103,7 +103,7 @@ std::optional<std::vector<std::string>> ClaudeBackend::runToolLoop(
     const std::string& user_prompt,
     const std::vector<TrackMetadata>& library_metadata,
     const TrackMetadata* like,
-    UsageMeter& meter) const {
+    UsageMeter& meter) {
 
     if (library_metadata.empty()) {
         reporter_.error("No tracks in library");
@@ -139,7 +139,7 @@ std::optional<std::vector<std::string>> ClaudeBackend::runToolLoop(
     });
 
     // Built once: the system prompt and tools stay identical on every turn
-    const std::string system_prompt = AIPromptBuilder::toolSearchInstructions();
+    const std::string system_prompt = AIPromptBuilder::toolSearchInstructions(shouldGiveReasons());
     const json tools = buildToolDefinitions();
 
     spdlog::debug("Generating AI playlist using tool search...");
@@ -159,7 +159,7 @@ std::optional<std::vector<std::string>> ClaudeBackend::runToolLoop(
             // Constrains the final text reply to {"tracks": [...]}; tool calls are unaffected
             {"output_config", {{"format", {
                 {"type", "json_schema"},
-                {"schema", AIPromptBuilder::playlistSchema()}
+                {"schema", AIPromptBuilder::playlistSchema(shouldGiveReasons())}
             }}}}
         };
 
@@ -254,7 +254,7 @@ std::optional<std::vector<std::string>> ClaudeBackend::runToolLoop(
             }
             spdlog::debug("Final response text: {}", text_content);
 
-            auto playlist = AIPromptBuilder::parsePlaylistIndices(text_content, library_metadata.size());
+            auto playlist = AIPromptBuilder::parsePlaylistIndices(text_content, library_metadata.size(), &reasons_);
             if (!playlist.empty()) {
                 spdlog::info("Successfully generated playlist with {} tracks", playlist.size());
                 return playlist;

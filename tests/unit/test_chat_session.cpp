@@ -209,7 +209,7 @@ TEST(ChatSession, SavesAndAsksBeforeReplacingAFile)
     EXPECT_NE(chat.last().find("Give the file a name"), std::string::npos);
     chat.send("/save ~/My mix vol. 2");
     EXPECT_EQ(chat.last(), "Saved as " + dir.file("My mix vol. 2.m3u") + ".");
-    EXPECT_EQ(ReadFile(dir.file("My mix vol. 2.m3u")), "#EXTM3U\n#EXTINF:60,Artist 0 - T0\n/lib/T0.mp3\n");
+    EXPECT_EQ(ReadFile(dir.file("My mix vol. 2.m3u")), "#EXTM3U\n# Prompt: one\n#EXTINF:60,Artist 0 - T0\n/lib/T0.mp3\n");
     EXPECT_TRUE(chat.session.isSaved());
 
     // Its own file is replaced without asking, others aren't
@@ -234,6 +234,29 @@ TEST(ChatSession, SavesAndAsksBeforeReplacingAFile)
     chat.send("/save " + dir.file("missing/x.m3u"));
     EXPECT_EQ(chat.session.messages().back().from, ChatMessage::From::Error);
     EXPECT_EQ(chat.last(), "Could not open file for writing: " + dir.file("missing/x.m3u"));
+}
+
+TEST(ChatSession, SavesTheRequestsThatLedToThePlaylist)
+{
+    const TempDir dir;
+    ChatOptions options;
+    options.playlist = {Library()[0]};
+    options.playlist[0].reason = "Calm";
+    options.requests = {"jazz"};
+    Chat chat({Strings{"0"}, Strings{"1"}}, std::move(options));
+    chat.send("slower");
+    // The backend knows those from the file, too
+    EXPECT_NE(chat.script->prompts[0].find("- jazz"), std::string::npos);
+    const std::string file = dir.file("a.m3u");
+    chat.send("/save " + file);
+    EXPECT_EQ(ReadFile(file), "#EXTM3U\n# Prompt: jazz\n# Prompt: slower\n# Reason: Calm\n"
+                              "#EXTINF:60,Artist 0 - T0\n/lib/T0.mp3\n");
+    chat.send("/undo");
+    chat.send("/save");
+    EXPECT_EQ(ReadFile(file).find("slower"), std::string::npos);
+    chat.send("/new rock");
+    chat.send("/save");
+    EXPECT_EQ(ReadFile(file), "#EXTM3U\n# Prompt: rock\n#EXTINF:60,Artist 1 - T1\n/lib/T1.mp3\n");
 }
 
 TEST(ChatSession, SavesRelativePathsButPlaysFromAnywhere)

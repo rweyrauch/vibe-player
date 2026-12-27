@@ -52,6 +52,7 @@ struct PlaylistRequest
     VarietyRules variety;
     bool shuffle = false;
     bool verbose = false;
+    bool reasons = false; // Have the backend say why it chose each track, in its reason
 };
 
 // Every track in a folder, from the cache where the files haven't changed
@@ -62,7 +63,8 @@ std::vector<TrackMetadata> LoadLibrary(const std::string &path, bool force_resca
 bool ApplyFilter(const TagFilter &filter, std::vector<TrackMetadata> &tracks, const Reporter &reporter);
 
 // The tracks of a playlist that is to be refined, with the library's tags and paths
-// where it has them; the tags of others are read from their files. Tracks that can't be
+// where it has them; the tags of others are read from their files. They keep the reasons
+// that the playlist gives. Tracks that can't be
 // read or don't pass the filter are left out, with a message. Reports an error and
 // returns nothing if there are none left. Needs the library as it was before filtering.
 std::optional<std::vector<TrackMetadata>> TracksToRefine(const Playlist &playlist,

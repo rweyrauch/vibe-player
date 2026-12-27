@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <set>
+#include <unordered_map>
 
 using Strings = std::vector<std::string>;
 
@@ -167,6 +168,11 @@ TEST(ToolSearch, UserMessageHasTheRequestAndLibrarySize)
     EXPECT_NE(msg.find("8316"), std::string::npos);
     EXPECT_FALSE(AIPromptBuilder::toolSearchInstructions().empty());
     EXPECT_TRUE(AIPromptBuilder::playlistSchema().is_object());
+    EXPECT_EQ(AIPromptBuilder::toolSearchInstructions().find("reason"), std::string::npos);
+    EXPECT_NE(AIPromptBuilder::toolSearchInstructions(true).find("reason"), std::string::npos);
+    EXPECT_EQ(AIPromptBuilder::playlistSchema()["properties"]["tracks"]["items"]["type"], "integer");
+    const auto track = AIPromptBuilder::playlistSchema(true)["properties"]["tracks"]["items"];
+    EXPECT_EQ(track["required"], (Strings{"index", "reason"}));
 }
 
 TEST(ToolSearch, UserMessageDescribesTheSongToFindMoreLike)
@@ -255,4 +261,19 @@ TEST(BuildPrompt, LargeLibrariesShowTracksLikeTheSong)
     EXPECT_NE(prompt.find("Artist: Miles Davis"), std::string::npos);
     EXPECT_NE(prompt.find("but slower"), std::string::npos);
     EXPECT_NE(prompt.find("2 with tags like the song's"), std::string::npos);
+}
+
+TEST(PlaylistReply, CanHaveReasons)
+{
+    std::unordered_map<size_t, std::string> reasons;
+    const std::string tracks = R"([{"index": 2, "reason": "Calm [live]"}, {"index": 2, "reason": "Again"}, 1,
+        {"index": 9, "reason": "Not there"}, {"index": 0, "reason": null}, {"reason": "None"}, {"index": 3, "reason": ""}])";
+    const std::unordered_map<size_t, std::string> expected = {{2, "Calm [live]"}, {3, ""}};
+    for (const std::string &reply : {R"({"tracks": )" + tracks + "}", "Here it is:\n" + tracks + "\nEnjoy!"})
+    {
+        reasons.clear();
+        EXPECT_EQ(AIPromptBuilder::parsePlaylistIndices(reply, 5, &reasons), (Strings{"2", "1", "0", "3"}));
+        EXPECT_EQ(reasons, expected);
+        EXPECT_EQ(AIPromptBuilder::parsePlaylistIndices(reply, 5), (Strings{"2", "1", "0", "3"}));
+    }
 }

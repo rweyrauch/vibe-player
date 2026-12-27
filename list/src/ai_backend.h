@@ -13,8 +13,10 @@
 #include "metadata.h"
 #include "reporter.h"
 #include "variety.h"
+#include <algorithm>
 #include <stop_token>
 #include <string>
+#include <unordered_map>
 #include <vector>
 #include <optional>
 #include <functional>
@@ -55,6 +57,15 @@ public:
     // Asks to keep these tracks of the current playlist. The result might still not.
     void setPinned(std::vector<size_t> tracks) { pinned_ = std::move(tracks); }
 
+    // Has generate() also say why it chose each track, if it can
+    void setWantReasons(bool want)
+    {
+        want_reasons_ = want;
+        reasons_.clear();
+    }
+    // What it said, by place in the library. Tracks can be missing.
+    const std::unordered_map<size_t, std::string> &reasons() const { return reasons_; }
+
     // Whether it understands a prompt that says what to change
     virtual bool canRefine() const { return true; }
 
@@ -76,10 +87,19 @@ public:
     virtual bool validate(std::string &error_message) const = 0;
 
 protected:
+    // Reasons for a long playlist might not fit in the reply
+    bool shouldGiveReasons() const
+    {
+        constexpr size_t kMostTracks = 100;
+        return want_reasons_ && std::max(track_count_, current_.size()) <= kMostTracks;
+    }
+
     size_t track_count_ = 0; // 0 if the backend decides
     VarietyRules variety_;
     std::vector<size_t> current_; // the playlist to change; empty for a new one
     std::vector<size_t> pinned_;
+    bool want_reasons_ = false;
+    std::unordered_map<size_t, std::string> reasons_;
     Reporter reporter_;
     Spending spending_;
     std::stop_token stop_;

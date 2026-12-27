@@ -116,6 +116,29 @@ test_save_other_names_writes_plain_text() {
     expect_true "plain text" bash -c "[[ \"\$(cat out.json)\" == \"$PWD/lib/pop/bad_guy.wav\" ]]"
 }
 
+test_save_m3u_says_how_it_was_made() {
+    make_library
+    run "$VIBE_PLAYLIST" --library lib --prompt $'miles\ndavis' --ai-backend keyword --save out.m3u
+    expect_rc 0
+    expect_true "wrong start: $(cat out.m3u)" test "$(head -3 out.m3u)" = "#EXTM3U
+# Prompt: miles davis
+# Reason: Matched: artist:davis, artist:miles"
+    run "$VIBE_PLAYLIST" --library lib --like lib/jazz/so_what.wav --prompt jazz --ai-backend keyword --save like.m3u
+    expect_rc 0
+    expect_true "wrong start: $(cat like.m3u)" test "$(head -4 like.m3u)" = "#EXTM3U
+# Prompt: Songs like So What by Miles Davis
+# Prompt: jazz
+# Reason: The song to find more like"
+
+    # Not in plain text, nor without a prompt
+    run "$VIBE_PLAYLIST" --library lib --prompt miles --ai-backend keyword --save out.txt
+    expect_true "comments in plain text" bash -c '! grep -q "^#" out.txt'
+    run "$VIBE_PLAYLIST" --library lib --prompt miles --ai-backend keyword
+    expect_out_lacks "#"
+    run "$VIBE_PLAYLIST" --directory lib --save all.m3u
+    expect_true "comments without a prompt" bash -c '! grep -q "^# " all.m3u'
+}
+
 test_save_relative_paths() {
     make_library
     run "$VIBE_PLAYLIST" --directory lib/jazz --save lib/jazz.m3u --relative

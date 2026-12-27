@@ -152,6 +152,7 @@ std::optional<std::vector<TrackMetadata>> ChooseTracks(AIBackend &backend, const
     backend.setReporter(reporter);
     backend.setStopToken(stop);
     backend.setVariety(request.variety);
+    backend.setWantReasons(request.reasons);
     backend.setTrackCount(request.length.empty() ? 0 : TracksToAskFor(request.length, library));
 
     // Only llama.cpp sends its reply in pieces
@@ -187,6 +188,17 @@ std::optional<std::vector<TrackMetadata>> ChooseTracks(AIBackend &backend, const
             continue; // It goes first, below
         }
         tracks.push_back(library[index]);
+        TrackMetadata &track = tracks.back();
+        if (const auto reason = backend.reasons().find(index); reason != backend.reasons().end())
+        {
+            track.reason = reason->second;
+        }
+        // Tracks that stay keep the reason they had, unless there is a new one
+        if (track.reason.empty())
+        {
+            const auto before = std::ranges::find(request.refine, track.filepath, &TrackMetadata::filepath);
+            track.reason = before != request.refine.end() ? before->reason : "";
+        }
     }
     if (tracks.empty())
     {
@@ -196,6 +208,10 @@ std::optional<std::vector<TrackMetadata>> ChooseTracks(AIBackend &backend, const
     if (like)
     {
         tracks.insert(tracks.begin(), *like);
+        if (request.reasons)
+        {
+            tracks.front().reason = "The song to find more like";
+        }
     }
     spdlog::info("The backend chose {} tracks", tracks.size());
     return tracks;
@@ -269,8 +285,11 @@ std::optional<std::vector<TrackMetadata>> TracksToRefine(const Playlist &playlis
     std::vector<TrackMetadata> tracks;
     size_t unreadable = 0;
     bool followed_links = false;
-    for (const std::string &path : playlist.resolvedPaths())
+    const std::vector<std::string> paths = playlist.resolvedPaths();
+    const std::vector<std::string> &reasons = playlist.reasons();
+    for (size_t i = 0; i < paths.size(); ++i)
     {
+        const std::string &path = paths[i];
         auto found = by_path.find(path);
         if (found == by_path.end() && !followed_links)
         {
@@ -300,7 +319,9 @@ std::optional<std::vector<TrackMetadata>> TracksToRefine(const Playlist &playlis
         {
             spdlog::warn("Can't read a track of the playlist: {}", SafeText(path));
             ++unreadable;
+            continue;
         }
+        tracks.back().reason = i < reasons.size() ? reasons[i] : "";
     }
     if (unreadable > 0)
     {
@@ -486,6 +507,10 @@ std::optional<std::vector<TrackMetadata>> MakePlaylist(AIBackend *backend, const
             }
             if (tracks.size() > kept)
             {
+                for (size_t i = kept; request.reasons && i < tracks.size(); ++i)
+                {
+                    tracks[i].reason = "Similar to the others, added to reach the length";
+                }
                 reporter.info("Added " + CountTracks(tracks.size() - kept, "similar ") + " to reach the length");
             }
         }
