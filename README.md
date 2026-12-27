@@ -540,6 +540,22 @@ Extended M3U, with each track's duration and a display name. The players skip th
 ./vibe-playlist --directory ~/Music --save playlist.m3u
 ```
 
+A playlist made with `--prompt`, `--like` or the chat also says how it was made, in comments that players ignore:
+
+```text
+#EXTM3U
+# Prompt: rainy Sunday jazz
+# Prompt: but slower
+# Reason: Slow brushed drums, sets a calm opening
+#EXTINF:245,Artist Name - Song Title
+/absolute/path/to/song.mp3
+```
+
+- `# Prompt:` lines are what you asked for, the oldest first. `--refine` keeps those of the playlist it changes, and adds the new one. In the chat, the AI also sees them as your earlier messages.
+- `# Reason:` says why the AI chose the next track. Claude and ChatGPT give reasons, for playlists of up to about 100 tracks, which makes their replies a little longer. The `keyword` backend names the words that matched, and `llamacpp` gives no reasons. Tracks that `--refine` keeps also keep their reason.
+
+Keep this in mind before you share a playlist. To leave the comments out, save it as text.
+
 ### Relative paths
 
 vibe-playlist writes absolute paths, so a playlist works from any folder on your computer. With `--relative`, the paths start from the folder that the playlist is saved in. Keep the playlist with your music, and it still works when you move the folder or copy it to another computer:

@@ -22,6 +22,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -61,6 +62,14 @@ std::string Titles(const std::optional<std::vector<TrackMetadata>> &tracks)
     return titles;
 }
 
+Strings Reasons(const std::optional<std::vector<TrackMetadata>> &tracks)
+{
+    Strings reasons;
+    for (const TrackMetadata &track : tracks.value_or(std::vector<TrackMetadata>()))
+        reasons.push_back(track.reason);
+    return reasons;
+}
+
 // Chooses the tracks it is told to
 class FakeBackend : public AIBackend
 {
@@ -74,6 +83,9 @@ public:
         library_size = library.size();
         current = current_;
         pinned = pinned_;
+        if (want_reasons_)
+            reasons_ = give_reasons;
+        asked_for_reasons = shouldGiveReasons();
         reporter_.info("working");
         while (wait_for_stop && !stop_.stop_requested())
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -87,6 +99,8 @@ public:
     std::vector<size_t> current;
     std::vector<size_t> pinned;
     bool wait_for_stop = false;
+    std::unordered_map<size_t, std::string> give_reasons;
+    bool asked_for_reasons = false;
 
 private:
     std::optional<Strings> answer_;
@@ -172,6 +186,54 @@ TEST(PlaylistMaker, RefinesAPlaylist)
     MakePlaylist(&backend, library, {}, messages.reporter);
     EXPECT_TRUE(backend.current.empty());
     EXPECT_EQ(backend.library_size, 8u);
+}
+
+TEST(PlaylistMaker, KeepsTheReasons)
+{
+    Messages messages;
+    const std::vector<TrackMetadata> library = Library();
+    FakeBackend backend(Strings{"4", "0"});
+    backend.give_reasons = {{0, "Calm"}, {4, "Loud"}};
+    PlaylistRequest request;
+    EXPECT_EQ(Reasons(MakePlaylist(&backend, library, request, messages.reporter)), (Strings{"", ""}));
+    request.reasons = true;
+    request.like = library[6];
+    EXPECT_EQ(Reasons(MakePlaylist(&backend, library, request, messages.reporter)),
+              (Strings{"The song to find more like", "Loud", "Calm"}));
+    request.like.reset();
+    request.length.tracks = 3;
+    EXPECT_EQ(Reasons(MakePlaylist(&backend, library, request, messages.reporter)),
+              (Strings{"Loud", "Calm", "Similar to the others, added to reach the length"}));
+    EXPECT_TRUE(backend.asked_for_reasons);
+    // They might not fit in the reply for a long playlist
+    std::vector<TrackMetadata> large(200, library[0]);
+    for (size_t i = 0; i < large.size(); ++i)
+        large[i].filepath = "/lib/" + std::to_string(i) + ".mp3";
+    request.length.tracks = 150;
+    MakePlaylist(&backend, large, request, messages.reporter);
+    EXPECT_FALSE(backend.asked_for_reasons);
+    request.length = {};
+
+    // Tracks that stay keep theirs, also when they are pinned and left out
+    request.refine = {library[1], library[4], library[2]};
+    request.refine[0].reason = "Old A1";
+    request.refine[1].reason = "Old B4";
+    request.refine[2].reason = "Old A2";
+    request.pinned = {request.refine[2]};
+    FakeBackend refiner(Strings{"4", "1", "5"});
+    refiner.give_reasons = {{4, "New B4"}, {1, ""}};
+    const auto tracks = MakePlaylist(&refiner, library, request, messages.reporter);
+    EXPECT_EQ(Titles(tracks), "B4 A2 A1 B5");
+    EXPECT_EQ(Reasons(tracks), (Strings{"New B4", "Old A2", "Old A1", ""}));
+}
+
+TEST(PlaylistMaker, ReadsTheReasonsOfAPlaylistToRefine)
+{
+    const std::vector<TrackMetadata> library = Library();
+    const auto playlist = Playlist::fromText("# Reason: Gone\n/gone.mp3\n/lib/A0.mp3\n# Reason: Calm\n/lib/B4.mp3\n", "", "x");
+    ASSERT_TRUE(playlist);
+    Messages messages;
+    EXPECT_EQ(Reasons(TracksToRefine(*playlist, library, {}, messages.reporter)), (Strings{"", "Calm"}));
 }
 
 TEST(PlaylistMaker, PinnedTracksStay)

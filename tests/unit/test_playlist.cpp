@@ -393,3 +393,35 @@ TEST(PlaylistWrite, SaveToFileReportsErrors)
         EXPECT_FALSE(p.saveToFile("/dev/full"));
     }
 }
+
+TEST(PlaylistComments, M3uSaysHowItWasMade)
+{
+    std::vector<TrackMetadata> tracks = {Track("/m/a.mp3"), Track("/m/b.mp3"), Track("/m/c.mp3")};
+    tracks[0].reason = "Slow drums\n/etc/passwd";
+    tracks[2].reason = "\n"; // Nothing to say
+    Playlist p = Playlist::fromTracks(tracks);
+    p.setPrompts({"rainy\nSunday", "", "\x1b[2Jslower"});
+    EXPECT_EQ(p.toM3u(), "#EXTM3U\n"
+                         "# Prompt: rainy Sunday\n"
+                         "# Prompt: [2Jslower\n"
+                         "# Reason: Slow drums /etc/passwd\n"
+                         "#EXTINF:0,a.mp3\n/m/a.mp3\n"
+                         "#EXTINF:0,b.mp3\n/m/b.mp3\n"
+                         "#EXTINF:0,c.mp3\n/m/c.mp3\n");
+    EXPECT_EQ(p.toText(), "/m/a.mp3\n/m/b.mp3\n/m/c.mp3\n");
+}
+
+TEST(PlaylistComments, AreReadBack)
+{
+    using Strings = std::vector<std::string>;
+    const auto p = Playlist::fromText("#EXTM3U\r\n# Prompt: jazz\r\n# Prompt: slower\r\n# Something else\r\n"
+                                      "# Reason: Calm\r\n#EXTINF:1,A\r\n/a.mp3\r\n"
+                                      "/b.mp3\n# Reason: Not for c\n" +
+                                          std::string(5000, 'x') + "\n/c.mp3\n# Reason: \x1b[2JQuiet \xff\n/d.mp3\n# Prompt: " +
+                                          std::string(20000, 'x') + "\n",
+                                      "", "test");
+    ASSERT_TRUE(p);
+    EXPECT_EQ(p->prompts(), (Strings{"jazz", "slower"}));
+    EXPECT_EQ(p->paths(), (Strings{"/a.mp3", "/b.mp3", "/c.mp3", "/d.mp3"}));
+    EXPECT_EQ(p->reasons(), (Strings{"Calm", "", "", "[2JQuiet "}));
+}

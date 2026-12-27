@@ -346,10 +346,13 @@ static int Run(int argc, char *argv[])
     request.variety = variety;
     request.shuffle = result.contains("shuffle");
     request.verbose = verbose;
+    // Only M3U files have them
+    request.reasons = save_to_file && FormatForFile(result["save"].as<std::string>()) == PlaylistFormat::M3U;
 
     const Reporter reporter; // to stderr
     std::vector<TrackMetadata> library; // what to choose from
     std::unique_ptr<AIBackend> backend;
+    std::vector<std::string> prompts; // that the playlist was made from
 
     // AI Playlist mode
     if (result.contains("prompt") || result.contains("like") || use_chat)
@@ -415,6 +418,7 @@ static int Run(int argc, char *argv[])
                 return EXIT_FAILURE;
             }
             request.refine = std::move(*tracks);
+            prompts = to_refine->prompts();
         }
 
         ChatOptions chat;
@@ -447,6 +451,7 @@ static int Run(int argc, char *argv[])
         {
             const std::string first_message = std::exchange(request.prompt, "");
             chat.playlist = std::exchange(request.refine, {});
+            chat.requests = std::move(prompts);
             chat.rules.length = length;
             chat.rules.variety = variety;
             for (const cxxopts::KeyValue &option : result.arguments())
@@ -463,6 +468,17 @@ static int Run(int argc, char *argv[])
             chat.file = save_to_file ? result["save"].as<std::string>() : "";
             chat.relative_paths = relative_paths;
             return RunChat(std::move(backend), std::move(whole_library), std::move(chat), first_message, theme);
+        }
+
+        if (request.like)
+        {
+            const TrackMetadata &like = *request.like;
+            prompts.push_back("Songs like " + like.title.value_or(like.filename) +
+                              (like.artist ? " by " + *like.artist : ""));
+        }
+        if (!request.prompt.empty())
+        {
+            prompts.push_back(request.prompt);
         }
     }
     else if (result.contains("directory"))
@@ -535,6 +551,7 @@ static int Run(int argc, char *argv[])
 
     // Create playlist object
     Playlist playlist = Playlist::fromTracks(*tracks);
+    playlist.setPrompts(std::move(prompts));
 
     // Output playlist
     if (save_to_file)

@@ -57,7 +57,7 @@ private:
         const std::string& user_prompt,
         const std::vector<TrackMetadata>& library_metadata,
         const TrackMetadata* like,
-        UsageMeter& meter) const;
+        UsageMeter& meter);
 
     // Tool use support
     nlohmann::json buildToolDefinitions() const;

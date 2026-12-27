@@ -53,7 +53,7 @@ private:
         const std::string &user_prompt,
         const std::vector<TrackMetadata> &library_metadata,
         const TrackMetadata *like,
-        UsageMeter &meter) const;
+        UsageMeter &meter);
 
     nlohmann::json buildToolDefinitions() const;
 

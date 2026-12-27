@@ -54,6 +54,7 @@ struct ChatOptions
     // Makes another one
     std::function<std::unique_ptr<AIBackend>(const BackendOptions &, const Reporter &)> create_backend = CreateBackend;
     std::vector<TrackMetadata> playlist; // To change; empty to start with nothing
+    std::vector<std::string> requests;   // What that was made from; must be valid UTF-8
     std::string file;                    // For /save without a name; may be empty
     bool relative_paths = false;         // In saved files
 };

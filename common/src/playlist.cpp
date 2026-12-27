@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <fstream>
 #include <sstream>
+#include <string_view>
 #include <iostream>
 #include <filesystem>
 #include <numeric>
@@ -108,6 +109,9 @@ namespace
 // No real path is longer than this (PATH_MAX on Linux).
 constexpr size_t kMaxPathLength = 4096;
 
+// Prompts from a playlist file can be sent to an AI, which costs money by length
+constexpr size_t kMaxCommentLength = 16384;
+
 // Text playlists never contain NUL bytes; audio and other binary files almost
 // always do within their first few bytes (WAV, MP3/ID3, FLAC and Ogg headers
 // all have them).
@@ -119,6 +123,18 @@ bool LooksBinary(const std::string &content)
 // How much of a playlist file is checked for binary data before the rest is
 // read, so a large audio file passed by mistake is not read into memory.
 constexpr size_t kBinaryProbeSize = 8192;
+
+// The comments that say how a playlist was made
+constexpr std::string_view kPromptComment = "# Prompt: ";
+constexpr std::string_view kReasonComment = "# Reason: ";
+
+// A comment line; empty if there is nothing to say
+std::string Comment(std::string_view kind, const std::string &text)
+{
+    // SafeText keeps it on one line, so that the rest can't be taken for a path
+    const std::string line = SafeText(text);
+    return line.find_first_not_of(' ') == std::string::npos ? "" : std::string(kind) + line + "\n";
+}
 } // namespace
 
 std::optional<Playlist> Playlist::fromText(const std::string &content,
@@ -135,6 +151,9 @@ std::optional<Playlist> Playlist::fromText(const std::string &content,
     }
 
     std::vector<std::string> paths;
+    std::vector<std::string> prompts;
+    std::vector<std::string> reasons;
+    std::string reason; // of the next path
     // Windows programs often start a text file with a UTF-8 byte order mark
     const std::string byte_order_mark = "\xEF\xBB\xBF";
     std::istringstream stream(
@@ -152,11 +171,20 @@ std::optional<Playlist> Playlist::fromText(const std::string &content,
         // Skip empty lines and comments
         if (line.empty() || line[0] == '#')
         {
+            if (line.starts_with(kPromptComment) && line.size() <= kMaxCommentLength)
+            {
+                prompts.push_back(SafeText(line.substr(kPromptComment.size())));
+            }
+            else if (line.starts_with(kReasonComment) && line.size() <= kMaxCommentLength)
+            {
+                reason = SafeText(line.substr(kReasonComment.size()));
+            }
             continue;
         }
 
         if (line.size() > kMaxPathLength)
         {
+            reason.clear();
             std::cerr << "Warning: " << SafeText(source_name) << " line " << line_number
                       << " is too long to be a file path (" << line.size()
                       << " bytes); skipping it" << std::endl;
@@ -164,6 +192,7 @@ std::optional<Playlist> Playlist::fromText(const std::string &content,
         }
 
         paths.push_back(line);
+        reasons.push_back(std::exchange(reason, ""));
     }
 
     if (paths.empty())
@@ -172,7 +201,13 @@ std::optional<Playlist> Playlist::fromText(const std::string &content,
         return std::nullopt;
     }
 
-    return fromPaths(paths, base_path);
+    std::optional<Playlist> playlist = fromPaths(paths, base_path);
+    if (playlist)
+    {
+        playlist->prompts_ = std::move(prompts);
+        playlist->reasons_ = std::move(reasons);
+    }
+    return playlist;
 }
 
 std::optional<Playlist> Playlist::fromTextFile(const std::string &filepath)
@@ -336,6 +371,10 @@ std::string Playlist::toM3u(const std::string &relative_to) const
 
     // M3U header
     output << "#EXTM3U\n";
+    for (const std::string &prompt : prompts_)
+    {
+        output << Comment(kPromptComment, prompt);
+    }
 
     // If we have tracks with metadata, use extended M3U format
     if (!tracks_.empty())
@@ -364,6 +403,9 @@ std::string Playlist::toM3u(const std::string &relative_to) const
             {
                 display_name = track.filename;
             }
+
+            // Before the EXTINF line, as some players expect the path right after that
+            output << Comment(kReasonComment, track.reason);
 
             // Write EXTINF line: #EXTINF:duration,display name (kept to one line)
             output << "#EXTINF:" << duration_seconds << "," << SafeText(display_name) << "\n";

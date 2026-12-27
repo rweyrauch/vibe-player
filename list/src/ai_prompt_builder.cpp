@@ -24,9 +24,9 @@
 
 using json = nlohmann::json;
 
-std::string AIPromptBuilder::toolSearchInstructions()
+std::string AIPromptBuilder::toolSearchInstructions(bool reasons)
 {
-    return
+    const std::string instructions =
         "You build playlists from the user's own music library. You can only see the library through "
         "the search tools. Each search result lists tracks with their library index, and the playlist "
         "you return is a list of those indices.\n\n"
@@ -43,8 +43,16 @@ std::string AIPromptBuilder::toolSearchInstructions()
         "angles, such as related artists, alternate genre names, and title keywords. Only include indices "
         "that appeared in your search results, or in the current playlist if the user gives you one. If the library has little that fits, return the best "
         "matches you found, even if the list is short.\n\n"
-        "When you are done searching, reply with the playlist as a JSON object of the form "
-        "{\"tracks\": [index, index, ...]}, with the indices in play order.";
+        "When you are done searching, reply with the playlist as a JSON object of the form ";
+    if (!reasons)
+    {
+        return instructions + "{\"tracks\": [index, index, ...]}, with the indices in play order.";
+    }
+    return instructions +
+        "{\"tracks\": [{\"index\": index, \"reason\": \"...\"}, ...]}, in play order. The reason tells the user in "
+        "at most 12 words why you chose this song for this request, such as \"Slow brushed drums, sets a calm "
+        "opening\". Say something about the song itself, and only what you are sure of. Leave the reason empty (\"\") "
+        "for tracks that you keep from the current playlist, and for all tracks if there are more than 100.";
 }
 
 namespace
@@ -157,20 +165,33 @@ std::string AIPromptBuilder::toolSearchRefineMessage(const std::string &user_req
     return msg.str();
 }
 
-json AIPromptBuilder::playlistSchema()
+json AIPromptBuilder::playlistSchema(bool reasons)
 {
+    json track = {{"type", "integer"}};
+    if (reasons)
+    {
+        track = {
+            {"type", "object"},
+            {"properties", {
+                {"index", {{"type", "integer"}, {"description", "Library index of the track"}}},
+                {"reason", {{"type", "string"}, {"description", "Why it was chosen, in at most 12 words, or empty"}}}}},
+            {"required", json::array({"index", "reason"})},
+            {"additionalProperties", false}};
+    }
     return {
         {"type", "object"},
         {"properties", {
             {"tracks", {
                 {"type", "array"},
-                {"description", "Library indices of the chosen tracks, in play order"},
-                {"items", {{"type", "integer"}}}}}}},
+                {"description", reasons ? "The chosen tracks, in play order"
+                                        : "Library indices of the chosen tracks, in play order"},
+                {"items", track}}}}},
         {"required", json::array({"tracks"})},
         {"additionalProperties", false}};
 }
 
-std::vector<std::string> AIPromptBuilder::parsePlaylistIndices(const std::string &response_text, size_t library_size)
+std::vector<std::string> AIPromptBuilder::parsePlaylistIndices(const std::string &response_text, size_t library_size,
+                                                                std::unordered_map<size_t, std::string> *reasons)
 {
     json indices;
 
@@ -209,14 +230,17 @@ std::vector<std::string> AIPromptBuilder::parsePlaylistIndices(const std::string
 
     std::vector<std::string> playlist;
     std::unordered_set<long long> seen;
-    for (const auto &idx : indices)
+    for (const auto &item : indices)
     {
+        const json idx = item.is_object() ? item.value("index", json()) : item;
         if (!idx.is_number_integer())
             continue;
         long long i = idx.get<long long>();
         if (i < 0 || static_cast<size_t>(i) >= library_size || !seen.insert(i).second)
             continue;
         playlist.push_back(std::to_string(i));
+        if (reasons && item.is_object() && item.contains("reason") && item["reason"].is_string())
+            (*reasons)[static_cast<size_t>(i)] = item["reason"].get<std::string>();
     }
     return playlist;
 }
