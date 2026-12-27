@@ -231,6 +231,18 @@ Show or hide more about the song: the full name of its file and the folder it is
 in, its place on the album, year, genre, composer, audio format and size.
 Whatever the file doesn't say is left out.
 .TP
+.B c
+Change the playlist in the chat of
+.BR vibe\-playlist (1),
+while the music plays on.
+.B /play
+in the chat comes back with the new playlist.
+.B /quit
+comes back with the one last saved there, or without a change if none was.
+A current song that isn't in the new playlist plays to its end first.
+The settings file has to say where the music is, such as
+.BR "library = ~/Music" .
+.TP
 .B t
 Show or hide the end of the log, over the whole screen. It follows the log as it
 grows.
@@ -275,6 +287,14 @@ Options on the command line override them;
 and
 .B \-\-spectrum=false
 turn those off.
+.B library
+and
+.B ai\-backend
+are for
+.BR vibe\-playlist ,
+also when
+.B c
+opens it.
 .TP
 .I ~/.cache/vibe-player/loudness
 What

@@ -57,6 +57,9 @@ struct ChatOptions
     std::vector<std::string> requests;   // What that was made from; must be valid UTF-8
     std::string file;                    // For /save without a name; may be empty
     bool relative_paths = false;         // In saved files
+    // Where to write an unsaved playlist for the player that has started this chat. /play
+    // then goes back to that. Empty if none has.
+    std::string file_for_player;
 };
 
 // To be used from one thread. Only update() brings in what the other one did, so
@@ -106,7 +109,10 @@ public:
 
     // The playlist file to open in the player, once after /play
     std::optional<std::string> takeFileToPlay() { return std::exchange(file_to_play_, std::nullopt); }
-    // What went wrong with that; must be safe to print
+    // The playlist file to go on with in the player that has started this chat, once it
+    // is finished: that of /play, or else the last one saved
+    std::optional<std::string> fileForPlayer() const;
+    // What went wrong with /play; must be safe to print
     void reportPlayer(const std::string &problem) { say(ChatMessage::From::Error, problem); }
 
     std::string backendName() const { return backend_->name(); }

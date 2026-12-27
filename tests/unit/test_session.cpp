@@ -82,7 +82,7 @@ TEST_F(SessionTest, Description)
     EXPECT_EQ(session_.description(), "trip.m3u, track 2 of 3 at 1:23");
     session_.source.clear();
     session_.position_ms = 5000;
-    EXPECT_EQ(session_.description(), "the playlist from standard input, track 2 of 3 at 0:05");
+    EXPECT_EQ(session_.description(), "an unsaved playlist, track 2 of 3 at 0:05");
 }
 
 TEST_F(SessionTest, RestoresTheTrackAndPlayOrder)

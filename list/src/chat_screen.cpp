@@ -11,7 +11,7 @@
 #include "chat_history.h"
 #include "line_editor.h"
 #include "playlist_view.h"
-#include "run_player.h"
+#include "run_program.h"
 #include "terminal_ui.h"
 #include "text_util.h"
 
@@ -205,7 +205,7 @@ public:
                 // Both can't use the terminal at once
                 screen_.reset();
                 HandleSignals(); // notcurses has put the ones from before it back
-                const std::string problem = RunPlayer(*file, g_ended);
+                const std::string problem = RunProgram("tui-player", {*file}, [] { return g_ended == 0; });
                 g_interrupted = 0; // Ctrl-C was for the player
                 if (g_ended)
                 {

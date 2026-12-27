@@ -16,6 +16,7 @@
 #include "image.h"
 #include "log_tail.h"
 #include "lyrics.h"
+#include "playlist_chat.h"
 #include "playlist_search.h"
 #include "playlist_view.h"
 #include "spectrum.h"
@@ -238,6 +239,45 @@ void Cleanup()
         // an early exit would wipe the error message explaining it.
         std::cout << "\033[2J\033[H" << std::flush;  // Clear screen and move cursor to home
     }
+}
+
+// Starts notcurses. Returns false if this terminal can't show anything.
+static bool StartScreen()
+{
+    notcurses_options opts = {};
+    opts.flags = NCOPTION_SUPPRESS_BANNERS | NCOPTION_NO_ALTERNATE_SCREEN;
+    nc = notcurses_core_init(&opts, nullptr);
+    if (!nc)
+    {
+        return false;
+    }
+
+    // notcurses has put its own handlers in place, which end the program at once.
+    // Keep them for crashes, but quit normally on these, to save the session.
+    signal(SIGINT, SignalHandler);
+    signal(SIGTERM, SignalHandler);
+    signal(SIGHUP, SignalHandler);
+
+    if (notcurses_mice_enable(nc, NCMICE_BUTTON_EVENT) != 0)
+    {
+        spdlog::info("No mouse support in this terminal");
+    }
+    return true;
+}
+
+// Leaves the terminal to another program, until StartScreen()
+static void LeaveScreen(UIPlanes &planes)
+{
+    std::optional<Image> album_art = std::move(planes.album_art);
+    planes = {}; // notcurses destroys them
+    planes.album_art = std::move(album_art);
+    Cleanup();
+
+    // notcurses has put the handlers from before it back. Ctrl-C is for the other
+    // program, but must not be ignored: that would be passed on to it.
+    signal(SIGINT, [](int) {});
+    signal(SIGTERM, SignalHandler);
+    signal(SIGHUP, SignalHandler);
 }
 
 // Shortens text to at most max_columns terminal columns, ending with "..."
@@ -483,7 +523,7 @@ static const HelpEntry HELP_ENTRIES[] = {
     {"l, /", "Playlist/search"},
     {"i / t", "Song info / log"},
     {"y / v", "Lyrics / layout"},
-    {"e", "Spectrum"},
+    {"e / c", "Spectrum / chat"},
     {"j/k/Enter", "Select and play"},
     {"h / q", "Close help/quit"},
 };
@@ -676,7 +716,7 @@ void DrawHelpOverlay(UIPlanes &planes, bool show)
 
 // Draws the song info over the album art, with long values on several lines so
 // that file names are shown in full
-static void DrawInfoPopup(UIPlanes &planes, const std::vector<InfoEntry> &info)
+static void DrawInfoPopup(UIPlanes &planes, const std::vector<InfoEntry> &info, const std::string &title)
 {
     ClosePopup(planes);
 
@@ -689,7 +729,7 @@ static void DrawInfoPopup(UIPlanes &planes, const std::vector<InfoEntry> &info)
         label_width = std::max(label_width, static_cast<int>(DisplayWidth(entry.label)));
         value_width = std::max(value_width, static_cast<int>(DisplayWidth(entry.value)));
     }
-    constexpr int kGap = 2;       // between labels and values
+    const int kGap = label_width > 0 ? 2 : 0; // between labels and values
     constexpr int kMaxCols = 90;  // widest the box gets
     const int pad_x = cols >= 60 ? 2 : 1;
     const int around = 2 + 2 * pad_x + label_width + kGap; // everything but the values
@@ -715,7 +755,7 @@ static void DrawInfoPopup(UIPlanes &planes, const std::vector<InfoEntry> &info)
     const int line_count = static_cast<int>(lines.size());
     const int pad_y = line_count + 4 <= static_cast<int>(rows) ? 1 : 0;
     const int shown = std::min(line_count, static_cast<int>(rows) - 2);
-    struct ncplane *n = CreatePopup(planes, shown + 2 + 2 * pad_y, around + value_width, " Song Info ");
+    struct ncplane *n = CreatePopup(planes, shown + 2 + 2 * pad_y, around + value_width, title);
     if (!n)
     {
         return;
@@ -811,9 +851,9 @@ static void DrawLogView(UIPlanes &planes, const LogTail &log)
     }
 }
 
-// info is the song info to pop up, or nullptr
+// info is the song info or message to pop up, or nullptr
 void DrawUI(UIPlanes& planes, AudioPlayer &player, const Playlist &playlist, RepeatMode repeat, bool show_help,
-            const std::vector<InfoEntry> *info, ncblitter_e blitter)
+            const std::vector<InfoEntry> *info, const std::string &info_title, ncblitter_e blitter)
 {
     // If planes are null (terminal too small), skip drawing
     if (!planes.status_plane || !planes.art_plane)
@@ -955,7 +995,7 @@ void DrawUI(UIPlanes& planes, AudioPlayer &player, const Playlist &playlist, Rep
     DrawHelpOverlay(planes, show_help);
     if (info)
     {
-        DrawInfoPopup(planes, *info);
+        DrawInfoPopup(planes, *info, info_title);
     }
 }
 
@@ -2252,7 +2292,7 @@ static int Run(int argc, char *argv[])
     else if (file_mode)
     {
         // Single file mode
-        std::string filepath = result["file"].as<std::string>();
+        const std::string filepath = std::filesystem::absolute(result["file"].as<std::string>()).string();
         auto metadata = MetadataExtractor::extract(filepath, false);
         if (!metadata)
         {
@@ -2286,6 +2326,16 @@ static int Run(int argc, char *argv[])
         }
         source = session->source;
         playlist_opt = Playlist::fromPaths(session->paths);
+        // The file also says how the playlist was made, if it is still the same one
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(source, ec))
+        {
+            const std::optional<Playlist> saved = Playlist::fromFile(source);
+            if (saved && saved->resolvedPaths() == session->paths)
+            {
+                playlist_opt = saved;
+            }
+        }
         if (!playlist_opt)
         {
             return EXIT_FAILURE;
@@ -2352,24 +2402,10 @@ static int Run(int argc, char *argv[])
     std::cout << "\033[2J\033[H" << std::flush;
 
     // Initialize notcurses for interactive mode
-    notcurses_options opts = {};
-    opts.flags = NCOPTION_SUPPRESS_BANNERS | NCOPTION_NO_ALTERNATE_SCREEN;
-    nc = notcurses_core_init(&opts, nullptr);
-    if (!nc)
+    if (!StartScreen())
     {
         std::cerr << "Error: Failed to initialize notcurses" << std::endl;
         return EXIT_FAILURE;
-    }
-
-    // notcurses has put its own handlers in place, which end the program at once.
-    // Keep them for crashes, but quit normally on these, to save the session.
-    signal(SIGINT, SignalHandler);
-    signal(SIGTERM, SignalHandler);
-    signal(SIGHUP, SignalHandler);
-
-    if (notcurses_mice_enable(nc, NCMICE_BUTTON_EVENT) != 0)
-    {
-        spdlog::info("No mouse support in this terminal");
     }
 
     // The terminal's graphics support is only known once notcurses has started
@@ -2380,8 +2416,12 @@ static int Run(int argc, char *argv[])
     theme = builtin_theme ? *builtin_theme : ThemeFromTerminal(ReadTerminalColors(nc));
 
     UIPlanes planes;
-    planes.stdplane = notcurses_stdplane(nc);
-    ncplane_set_base(planes.stdplane, "", 0, ScreenChannels());
+    const auto takeScreen = [&planes]()
+    {
+        planes.stdplane = notcurses_stdplane(nc);
+        ncplane_set_base(planes.stdplane, "", 0, ScreenChannels());
+    };
+    takeScreen();
 
     // Clear and render initial display
     ncplane_erase(planes.stdplane);
@@ -2563,6 +2603,10 @@ static int Run(int argc, char *argv[])
     bool running = true;
     bool ended = false; // the playlist has been played to its end
     size_t saved_index = playlist.currentIndex();
+    bool keep_session = !file_mode; // A single file leaves the last playlist's session alone
+    std::string save_as = source;   // What the chat suggests as the file name
+    bool extra_first = false;       // The first track is left from before the playlist was changed
+    std::vector<InfoEntry> notice;  // A message to pop up, until the next key
     bool show_help = false;
 
     // Song info pop-up, and its contents once read for the current track
@@ -2590,7 +2634,7 @@ static int Run(int argc, char *argv[])
     // Whether the help, the song info, the playlist or the lyrics are on top of the album art
     auto artCovered = [&]() {
         return planes.art_plane &&
-               (show_help || show_info || show_playlist ||
+               (show_help || show_info || !notice.empty() || show_playlist ||
                 (show_lyrics && lyricsGeometry().style == LyricsStyle::Overlay));
     };
     auto last_spectrum = std::chrono::steady_clock::now();
@@ -2625,6 +2669,95 @@ static int Run(int argc, char *argv[])
     // Track state for detecting changes
     bool needs_full_redraw = true;  // Full redraw needed (track change, resize, help toggle)
     std::optional<KeyPress> waiting_click; // To handle after the next redraw
+
+    // Goes on to the next track when it is time. Returns whether the playlist has ended.
+    const auto advance = [&]()
+    {
+        if (CheckAutoAdvance(player, playlist, repeat))
+        {
+            return true;
+        }
+        if (extra_first && playlist.currentIndex() != 0)
+        {
+            RemoveTrack(player, playlist, 0);
+            extra_first = false;
+            playlist_position.cursor -= playlist_position.cursor > 0 ? 1 : 0;
+            search.reset();
+            current_track_index = saved_index = SIZE_MAX; // The same place can have another track now
+            needs_full_redraw = true;
+        }
+        if (keep_session && playlist.currentIndex() != saved_index)
+        {
+            // Also save at each new track, in case the player can't at the end
+            saved_index = playlist.currentIndex();
+            SaveSession(CurrentSession(source, playlist, player, repeat));
+        }
+        return false;
+    };
+
+    // Lets the user change the playlist in the chat of vibe-playlist, while the music plays
+    // on. Returns false if the screen can't be opened again.
+    const auto openChat = [&]()
+    {
+        Playlist current = playlist;
+        if (extra_first)
+        {
+            current.remove(0);
+        }
+        LeaveScreen(planes);
+        std::cout << "Opening the chat. The first time, this can take a while, as it reads your whole library..."
+                  << std::endl;
+        bool played_to_end = false;
+        PlaylistChatResult chat = RunPlaylistChat(current, save_as, theme_name,
+                                                  [&]()
+                                                  {
+                                                      if (advance())
+                                                      {
+                                                          player.stop(); // And wait for the user
+                                                          played_to_end = true;
+                                                      }
+                                                      return signal_received == 0;
+                                                  });
+        if (chat.playlist)
+        {
+            if (!ReplacePlaylist(player, playlist, std::move(*chat.playlist), played_to_end, extra_first))
+            {
+                chat.problem = "None of the tracks in the new playlist could be loaded";
+            }
+            else
+            {
+                const bool same_tracks = std::ranges::equal(playlist.tracks(), current.tracks(), {},
+                                                            &TrackMetadata::filepath, &TrackMetadata::filepath);
+                if (!chat.saved_as.empty() || !same_tracks)
+                {
+                    source = chat.saved_as;
+                }
+                save_as = chat.saved_as.empty() ? save_as : chat.saved_as;
+                keep_session = true;
+                playlist_position = {};
+                playlist_position.cursor = playlist.currentIndex();
+                current_track_index = saved_index = SIZE_MAX;
+            }
+        }
+        if (signal_received)
+        {
+            return true; // Quitting: the screen isn't needed any more
+        }
+        if (!StartScreen())
+        {
+            return false;
+        }
+        takeScreen();
+        createPlanes();
+        if (!chat.problem.empty())
+        {
+            spdlog::warn("Playlist chat: {}", chat.problem);
+            notice = {{"", chat.problem}};
+        }
+        show_help = show_info = show_log = false;
+        needs_full_redraw = true;
+        return true;
+    };
 
     while (running && !signal_received)
     {
@@ -2693,7 +2826,9 @@ static int Run(int argc, char *argv[])
                 ncplane_destroy(planes.log_plane);
                 planes.log_plane = nullptr;
             }
-            DrawUI(planes, player, playlist, repeat, show_help, show_info ? &*track_info : nullptr, art_blitter);
+            DrawUI(planes, player, playlist, repeat, show_help && notice.empty(),
+                   !notice.empty() ? &notice : show_info ? &*track_info : nullptr,
+                   !notice.empty() ? " Playlist Chat " : " Song Info ", art_blitter);
 
             drawSpectrum();
 
@@ -2767,6 +2902,29 @@ static int Run(int argc, char *argv[])
                 break;
             }
 
+            if (!notice.empty())
+            {
+                notice.clear();
+                needs_full_redraw = true;
+                if (ch == NCKEY_ESC || ch == NCKEY_ENTER || nckey_mouse_p(ch))
+                {
+                    continue; // It was only to close the message
+                }
+            }
+            if (!search && (ch == 'c' || ch == 'C'))
+            {
+                if (!openChat())
+                {
+                    if (keep_session)
+                    {
+                        SaveSession(CurrentSession(source, playlist, player, repeat));
+                    }
+                    std::cerr << "Error: Failed to initialize notcurses" << std::endl;
+                    return EXIT_FAILURE;
+                }
+                break;
+            }
+
             // Store previous overlay state to detect toggles
             bool prev_show_help = show_help;
             bool prev_show_info = show_info;
@@ -2837,23 +2995,16 @@ static int Run(int argc, char *argv[])
         }
 
         // Check for auto-advance and playlist end
-        if (CheckAutoAdvance(player, playlist, repeat))
+        if (!signal_received && advance())
         {
             // Playlist has ended, exit
             running = false;
             ended = true;
         }
-        else if (!file_mode && playlist.currentIndex() != saved_index)
-        {
-            // Also save at each new track, in case the player can't at the end
-            saved_index = playlist.currentIndex();
-            SaveSession(CurrentSession(source, playlist, player, repeat));
-        }
     }
 
-    // Remember where to go on next time. A single file leaves the last playlist's
-    // session alone.
-    if (!file_mode)
+    // Remember where to go on next time
+    if (keep_session)
     {
         if (ended)
         {
@@ -2863,6 +3014,12 @@ static int Run(int argc, char *argv[])
         {
             SaveSession(CurrentSession(source, playlist, player, repeat));
         }
+    }
+
+    if (!nc)
+    {
+        player.cleanup(); // A signal came while the chat was open
+        return EXIT_SUCCESS;
     }
 
     // Cleanup

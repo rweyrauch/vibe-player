@@ -42,6 +42,10 @@ constexpr const char *kHelp =
     "Tab goes to the playlist and back, Page Up and Page Down scroll, Up and Down bring back what you "
     "typed before, also in earlier chats, and Esc cancels a request.";
 
+constexpr const char *kHelpInPlayer =
+    "\ntui-player has opened this chat, and the music plays on. /play goes back there with this playlist, saved or "
+    "not. /quit goes back with the last one you saved here, or changes nothing if you saved none.";
+
 std::string Trim(const std::string &text)
 {
     constexpr const char *kSpace = " \t\r\n";
@@ -153,6 +157,10 @@ ChatSession::ChatSession(std::unique_ptr<AIBackend> backend, std::vector<TrackMe
     {
         welcome = "This is your playlist. Say what to change, such as \"slower\" or \"more from the 80s\".";
     }
+    if (!options_.file_for_player.empty())
+    {
+        welcome += " /play goes back to the player with it.";
+    }
     say(ChatMessage::From::Program, welcome + " /help shows the commands.");
 }
 
@@ -227,7 +235,7 @@ void ChatSession::command(const std::string &line)
     const std::string argument = space == std::string::npos ? "" : Trim(line.substr(space));
     if (name == "/help")
     {
-        say(ChatMessage::From::Program, kHelp);
+        say(ChatMessage::From::Program, std::string(kHelp) + (options_.file_for_player.empty() ? "" : kHelpInPlayer));
     }
     else if (name == "/save")
     {
@@ -492,6 +500,15 @@ void ChatSession::writeFile(const std::string &file)
     }
 }
 
+std::optional<std::string> ChatSession::fileForPlayer() const
+{
+    if (file_to_play_ || saved_file_.empty())
+    {
+        return file_to_play_;
+    }
+    return AbsolutePath(saved_file_);
+}
+
 void ChatSession::play()
 {
     if (now_.playlist.empty())
@@ -499,10 +516,24 @@ void ChatSession::play()
         say(ChatMessage::From::Error, "There is no playlist to play yet.");
         return;
     }
+    const bool for_player = !options_.file_for_player.empty();
     // The player remembers its place by the file, so give it the user's own if possible
     if (!saved_file_.empty() && now_.content == saved_content_)
     {
         file_to_play_ = AbsolutePath(saved_file_);
+        if (for_player)
+        {
+            finish();
+        }
+        return;
+    }
+    if (for_player)
+    {
+        if (writePlaylist(options_.file_for_player, /*relative_paths=*/false))
+        {
+            file_to_play_ = options_.file_for_player;
+            finish();
+        }
         return;
     }
     const char *home = std::getenv("HOME");

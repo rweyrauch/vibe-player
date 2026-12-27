@@ -2,9 +2,9 @@
  * vibe-player
  * common/include/settings.h
  *
- * The settings file, which has the user's usual options for vibe-player and
- * tui-player. Options on the command line go before it. The chat of vibe-playlist
- * only uses the theme.
+ * The settings file, which has the user's usual options. Options on the command line
+ * go before it. Most are for the players; vibe-playlist uses the library, the AI
+ * backend and, for its chat, the theme.
  *
  * Copyright (c) 2026 Rick Weyrauch
  * SPDX-License-Identifier: MIT
@@ -49,6 +49,10 @@ private:
 
 // ~/.config/vibe-player/settings.conf
 std::string SettingsPath();
+
+// A path with "~" at the start as one in the home folder, as no shell does that for
+// a settings file
+std::string ExpandHome(const std::string &path);
 
 // "40" or "40%" as 0.4; nullopt unless it is a whole number from 0 to 100
 std::optional<float> ParseVolume(const std::string &value);

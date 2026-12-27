@@ -501,3 +501,50 @@ TEST(ChatSession, GivesThePlayerAFile)
     chat.send("/play");
     EXPECT_EQ(chat.session.takeFileToPlay(), std::filesystem::weakly_canonical(dir.file("mine.m3u")).string());
 }
+
+TEST(ChatSession, GoesBackToThePlayerThatStartedIt)
+{
+    const TempDir dir;
+    const auto start = [&](std::vector<TrackMetadata> playlist)
+    {
+        ChatOptions options;
+        options.file_for_player = dir.file("answer.m3u");
+        options.playlist = std::move(playlist);
+        return std::make_unique<Chat>(std::vector<std::optional<Strings>>{Strings{"0"}, Strings{"1"}}, std::move(options));
+    };
+
+    // Nothing to play yet
+    auto chat = start({});
+    chat->send("/play");
+    EXPECT_FALSE(chat->session.finished());
+
+    // An unsaved playlist
+    chat->send("one");
+    chat->send("/play");
+    EXPECT_TRUE(chat->session.finished());
+    EXPECT_EQ(chat->session.fileForPlayer(), dir.file("answer.m3u"));
+    EXPECT_NE(ReadFile(dir.file("answer.m3u")).find("/lib/T0.mp3"), std::string::npos);
+
+    // A saved one, with changes after that or without
+    const std::string file = dir.file("a.m3u");
+    chat = start({});
+    chat->send("one");
+    chat->send("/save " + file);
+    chat->send("two");
+    chat->send("/quit");
+    EXPECT_FALSE(chat->session.finished());
+    chat->send("yes");
+    EXPECT_TRUE(chat->session.finished());
+    EXPECT_EQ(chat->session.fileForPlayer(), file);
+    chat = start({});
+    chat->send("one");
+    chat->send("/save " + dir.file("b.m3u"));
+    chat->send("/play");
+    EXPECT_EQ(chat->session.fileForPlayer(), dir.file("b.m3u"));
+
+    // Nothing has changed
+    chat = start({Library()[2]});
+    chat->send("/quit");
+    EXPECT_TRUE(chat->session.finished());
+    EXPECT_FALSE(chat->session.fileForPlayer());
+}

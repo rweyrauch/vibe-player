@@ -24,7 +24,7 @@ make_library() {
 test_help_lists_every_option() {
     run "$VIBE_PLAYLIST" --help
     expect_rc 0
-    for option in --directory --file --library --prompt --like --refine --tui --theme --ai-backend --claude-model --chatgpt-model \
+    for option in --directory --file --library --prompt --like --refine --tui --for-player --theme --ai-backend --claude-model --chatgpt-model \
         --ai-model --ai-context-size --ai-threads --genre --artist --year --tracks --duration --max-per-artist --spread-artists --force-scan --verbose --version --shuffle --save --relative --help; do
         expect_out_has "$option"
     done
@@ -290,6 +290,9 @@ test_tui_errors() {
     run "$VIBE_PLAYLIST" --tui --library lib --theme plaid
     expect_rc 1
     expect_err_has "--theme must be terminal, dark, light, nord, gruvbox or solarized-light"
+    run "$VIBE_PLAYLIST" --library lib --prompt jazz --for-player answer
+    expect_rc 1
+    expect_err_has "--for-player only works with --tui"
     run "$VIBE_PLAYLIST" --library lib --prompt jazz --theme nord
     expect_rc 1
     expect_err_has "--theme only works with --tui"
@@ -350,6 +353,33 @@ test_tui_edits_the_playlist() {
         test "$(cat out.txt)" = "$PWD/lib/rock/romeo.wav
 $PWD/lib/jazz/take_five.wav
 $PWD/lib/rock/wild_side.wav"
+}
+
+test_settings_have_the_library_and_backend() {
+    make_library
+    mv lib "$HOME/Music"
+    run "$VIBE_PLAYLIST" --prompt jazz
+    expect_rc 1
+    expect_err_has "--library required with --prompt, or a line such as library = ~/Music in $HOME/.config"
+    settings "library = ~/Music" "ai-backend = keyword"
+    run "$VIBE_PLAYLIST" --prompt jazz
+    expect_rc 0
+    expect_out_has "$HOME/Music/jazz/take_five.wav"
+    run "$VIBE_PLAYLIST" --genre jazz
+    expect_rc 0
+    expect_out_has "$HOME/Music/jazz/take_five.wav"
+    # The command line goes first
+    run "$VIBE_PLAYLIST" --prompt jazz --ai-backend crayon
+    expect_rc 1
+    expect_err_has "Invalid AI backend 'crayon'"
+    mkdir empty
+    run "$VIBE_PLAYLIST" --prompt jazz --library empty
+    expect_rc 1
+    expect_err_has "No audio files found"
+    settings "libary = ~/Music"
+    run "$VIBE_PLAYLIST" --prompt jazz
+    expect_rc 1
+    expect_err_has "there is no setting 'libary'"
 }
 
 test_tui_plays_the_playlist_and_comes_back() {

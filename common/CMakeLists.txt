@@ -9,6 +9,7 @@ add_library(vibe-player-common STATIC
     src/playlist.cpp
     src/playback.cpp
     src/playlist_view.cpp
+    src/run_program.cpp
     src/sample_tap.cpp
     src/session.cpp
     src/settings.cpp
