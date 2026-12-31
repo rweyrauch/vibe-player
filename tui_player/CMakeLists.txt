@@ -3,6 +3,7 @@ add_library(tui-player-core STATIC
     src/album_art.cpp
     src/image.cpp
     src/lyrics.cpp
+    src/lyrics_rows.cpp
     src/log_tail.cpp
     src/playlist_chat.cpp
     src/playlist_search.cpp

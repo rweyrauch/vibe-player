@@ -20,6 +20,7 @@ add_executable(vibe-player-tests
     unit/test_album_art.cpp
     unit/test_image.cpp
     unit/test_lyrics.cpp
+    unit/test_lyrics_rows.cpp
     unit/test_log_tail.cpp
     unit/test_playlist_search.cpp
     unit/test_playlist_view.cpp

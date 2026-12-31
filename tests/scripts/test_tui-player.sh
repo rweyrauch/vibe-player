@@ -568,6 +568,21 @@ test_settings_file() {
     ! grep -aq "No lyrics found" <<<"$OUT" || fail "the lyrics are shown with --lyrics=false"
 }
 
+test_lyrics_follow_each_word() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    wav m/long.wav 30000 TITLE=Long
+    # A slow start still draws 'bravo' before it is sung, and the song gets past it
+    echo '[00:00.00]<00:00.00>Alfa <00:03.00>bravo <00:20.00>charlie' >m/long.lrc
+    echo m/long.wav >list.txt
+    for layout in beside over; do
+        on_terminal 'x<pause>x<pause>x' --lyrics --lyrics-layout "$layout" list.txt
+        expect_rc 0
+        # Drawn again, on its own, in the color of what has been sung
+        [[ "$(grep -ao bravo <<<"$OUT" | wc -l)" == 2 ]] || fail "$layout: 'bravo' did not light up once"
+        [[ "$(grep -ao charlie <<<"$OUT" | wc -l)" == 1 ]] || fail "$layout: 'charlie' was drawn again"
+    done
+}
+
 test_reports_mistakes_in_settings() {
     make_tracks
     local file="$HOME/.config/vibe-player/settings.conf" setting

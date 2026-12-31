@@ -74,25 +74,80 @@ namespace
         return ms;
     }
 
-    // Removes inline word timings such as <00:12.34> (enhanced LRC)
-    std::string stripWordTimings(const std::string &text)
+    // Makes a line of parts that each have a time. Trims it, and drops parts without
+    // text: these only say when the word before them ends.
+    LyricLine lineOfWords(int64_t time_ms, const std::vector<LyricWord> &parts)
     {
-        std::string out;
+        LyricLine line;
+        line.time_ms = time_ms;
+        for (const LyricWord &part : parts)
+        {
+            std::string text = part.text;
+            if (line.words.empty())
+                text.erase(0, std::min(text.find_first_not_of(" \t\r\n"), text.size()));
+            if (text.empty())
+                continue;
+            // Never earlier than the word before, so that words light up in order
+            const int64_t earliest = line.words.empty() ? 0 : line.words.back().time_ms;
+            line.words.push_back({std::max(part.time_ms, earliest), text});
+        }
+        while (!line.words.empty())
+        {
+            std::string &last = line.words.back().text;
+            last.erase(last.find_last_not_of(" \t\r\n") + 1);
+            if (!last.empty())
+                break;
+            line.words.pop_back();
+        }
+        for (const LyricWord &word : line.words)
+            line.text += word.text;
+        return line;
+    }
+
+    // Reads the text of a line that starts at time_ms, with word timings such as
+    // <00:12.34> (enhanced LRC) or [00:12.34]
+    LyricLine parseLine(const std::string &text, int64_t time_ms)
+    {
+        std::vector<LyricWord> parts = {{time_ms, ""}};
         size_t i = 0;
         while (i < text.size())
         {
-            if (text[i] == '<')
+            if (text[i] == '<' || text[i] == '[')
             {
-                size_t close = text.find('>', i);
-                if (close != std::string::npos && parseTimestamp(text.substr(i + 1, close - i - 1)) >= 0)
+                const size_t close = text.find(text[i] == '<' ? '>' : ']', i);
+                if (close != std::string::npos)
                 {
-                    i = close + 1;
-                    continue;
+                    const std::string inside = text.substr(i + 1, close - i - 1);
+                    const int64_t t = parseTimestamp(inside);
+                    // [12:30] may be part of the lyrics, but hardly with a fraction
+                    if (t >= 0 && (text[i] == '<' || inside.find('.') != std::string::npos))
+                    {
+                        parts.push_back({t, ""});
+                        i = close + 1;
+                        continue;
+                    }
                 }
             }
-            out += text[i++];
+            parts.back().text += text[i++];
         }
-        return out;
+        LyricLine line = lineOfWords(time_ms, parts);
+        if (parts.size() == 1)
+            line.words.clear();
+        return line;
+    }
+
+    void shiftTimes(LyricLine &line, int64_t by_ms)
+    {
+        line.time_ms = std::max<int64_t>(0, line.time_ms + by_ms);
+        for (LyricWord &word : line.words)
+            word.time_ms = std::max<int64_t>(0, word.time_ms + by_ms);
+    }
+
+    void sortByTime(std::vector<LyricLine> &lines)
+    {
+        std::stable_sort(lines.begin(), lines.end(),
+                         [](const LyricLine &a, const LyricLine &b)
+                         { return a.time_ms < b.time_ms; });
     }
 
     // Turns the line endings of Windows (CR LF) and old Mac programs (CR alone,
@@ -168,15 +223,14 @@ namespace
             Lyrics lyrics;
             lyrics.synced = true;
             lyrics.source = "embedded SYLT tag";
+            std::vector<LyricWord> entries;
             for (const auto &entry : sylt->synchedText())
             {
-                lyrics.lines.push_back({static_cast<int64_t>(entry.time), trim(entry.text.to8Bit(true))});
+                entries.push_back({static_cast<int64_t>(entry.time), entry.text.to8Bit(true)});
             }
+            lyrics.lines = LinesFromSylt(entries);
             if (lyrics.lines.empty())
                 continue;
-            std::stable_sort(lyrics.lines.begin(), lyrics.lines.end(),
-                             [](const LyricLine &a, const LyricLine &b)
-                             { return a.time_ms < b.time_ms; });
             return lyrics;
         }
         return std::nullopt;
@@ -265,15 +319,23 @@ std::optional<Lyrics> ParseLrc(const std::string &text)
         if (is_tag && stamps.empty())
             continue;
 
-        std::string lyric = trim(stripWordTimings(line.substr(pos)));
         if (stamps.empty())
         {
-            plain.push_back(lyric);
+            plain.push_back(parseLine(line.substr(pos), 0).text);
+            continue;
         }
-        else
+
+        // When a line is sung more than once, its words have the times of one of those:
+        // the last that starts before the first word does
+        std::sort(stamps.begin(), stamps.end());
+        LyricLine lyric = parseLine(line.substr(pos), stamps.front());
+        const int64_t first_word = lyric.words.empty() ? stamps.front() : lyric.words.front().time_ms;
+        const auto after = std::upper_bound(stamps.begin(), stamps.end(), first_word);
+        lyric.time_ms = after == stamps.begin() ? stamps.front() : *std::prev(after);
+        for (int64_t t : stamps)
         {
-            for (int64_t t : stamps)
-                timed.push_back({t, lyric});
+            timed.push_back(lyric);
+            shiftTimes(timed.back(), t - lyric.time_ms);
         }
     }
 
@@ -282,10 +344,8 @@ std::optional<Lyrics> ParseLrc(const std::string &text)
     {
         // Positive offset makes lyrics appear sooner (LRC convention)
         for (auto &l : timed)
-            l.time_ms = std::max<int64_t>(0, l.time_ms - offset_ms);
-        std::stable_sort(timed.begin(), timed.end(),
-                         [](const LyricLine &a, const LyricLine &b)
-                         { return a.time_ms < b.time_ms; });
+            shiftTimes(l, -offset_ms);
+        sortByTime(timed);
         lyrics.synced = true;
         lyrics.lines = std::move(timed);
         return lyrics;
@@ -299,8 +359,62 @@ std::optional<Lyrics> ParseLrc(const std::string &text)
     if (plain.empty())
         return std::nullopt;
     for (auto &p : plain)
-        lyrics.lines.push_back({0, p});
+        lyrics.lines.push_back({0, p, {}});
     return lyrics;
+}
+
+std::vector<LyricLine> LinesFromSylt(const std::vector<LyricWord> &entries)
+{
+    // Lines of words, with a line break in the text wherever a line starts or ends
+    std::vector<LyricLine> lines;
+    std::vector<LyricWord> parts;
+    int64_t line_time = 0;
+    bool in_line = false, has_breaks = false;
+    auto end_line = [&]()
+    {
+        if (in_line)
+            lines.push_back(lineOfWords(line_time, parts));
+        parts.clear();
+        in_line = false;
+    };
+    for (const LyricWord &entry : entries)
+    {
+        const std::string text = normalizeLineEndings(entry.text);
+        const bool blank = trim(text).empty();
+        size_t start = 0;
+        while (true)
+        {
+            const size_t end = text.find('\n', start);
+            const std::string part = text.substr(start, end == std::string::npos ? end : end - start);
+            // An entry without words is a gap in the singing, which starts where it does
+            if (!part.empty() || (blank && end == std::string::npos))
+            {
+                if (!in_line)
+                    line_time = entry.time_ms;
+                in_line = true;
+                parts.push_back({entry.time_ms, part});
+            }
+            if (end == std::string::npos)
+                break;
+            has_breaks = true;
+            end_line();
+            start = end + 1;
+        }
+    }
+    end_line();
+
+    // Without line breaks each entry is a line. A line this long means the same: the
+    // breaks were just part of the text.
+    constexpr size_t kMaxLineBytes = 400;
+    if (!has_breaks || std::any_of(lines.begin(), lines.end(), [](const LyricLine &line)
+                                   { return line.words.size() > 1 && line.text.size() > kMaxLineBytes; }))
+    {
+        lines.clear();
+        for (const LyricWord &entry : entries)
+            lines.push_back({entry.time_ms, trim(entry.text), {}});
+    }
+    sortByTime(lines);
+    return lines;
 }
 
 std::optional<Lyrics> LoadLyrics(const std::string &audio_path)
@@ -312,7 +426,17 @@ std::optional<Lyrics> LoadLyrics(const std::string &audio_path)
     auto clean = [](Lyrics lyrics)
     {
         for (auto &line : lyrics.lines)
+        {
             line.text = SafeText(line.text);
+            if (line.words.empty())
+                continue;
+            line.text.clear();
+            for (LyricWord &word : line.words)
+            {
+                word.text = SafeText(word.text);
+                line.text += word.text;
+            }
+        }
         return lyrics;
     };
 
@@ -341,4 +465,30 @@ int CurrentLyricLine(const Lyrics &lyrics, int64_t position_ms)
                                [](int64_t pos, const LyricLine &l)
                                { return pos < l.time_ms; });
     return static_cast<int>(it - lyrics.lines.begin()) - 1;
+}
+
+int CurrentLyricWord(const LyricLine &line, int64_t position_ms)
+{
+    auto it = std::upper_bound(line.words.begin(), line.words.end(), position_ms,
+                               [](int64_t pos, const LyricWord &w)
+                               { return pos < w.time_ms; });
+    return static_cast<int>(it - line.words.begin()) - 1;
+}
+
+std::optional<int64_t> NextLyricTime(const Lyrics &lyrics, int64_t position_ms)
+{
+    if (!lyrics.synced)
+        return std::nullopt;
+    std::optional<int64_t> next;
+    const int line = CurrentLyricLine(lyrics, position_ms);
+    if (line + 1 < static_cast<int>(lyrics.lines.size()))
+        next = lyrics.lines[line + 1].time_ms;
+    if (line >= 0)
+    {
+        const std::vector<LyricWord> &words = lyrics.lines[line].words;
+        const int word = CurrentLyricWord(lyrics.lines[line], position_ms) + 1;
+        if (word < static_cast<int>(words.size()))
+            next = std::min(next.value_or(words[word].time_ms), words[word].time_ms);
+    }
+    return next;
 }
