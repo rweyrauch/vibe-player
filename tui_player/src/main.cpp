@@ -2608,14 +2608,15 @@ static int Run(int argc, char *argv[])
                                                   });
         if (chat.playlist)
         {
+            // Compared before the current track may be put in front of the new playlist
+            const bool same_tracks = std::ranges::equal(chat.playlist->tracks(), current.tracks(), {},
+                                                        &TrackMetadata::filepath, &TrackMetadata::filepath);
             if (!ReplacePlaylist(player, playlist, std::move(*chat.playlist), played_to_end, extra_first))
             {
                 chat.problem = "None of the tracks in the new playlist could be loaded";
             }
             else
             {
-                const bool same_tracks = std::ranges::equal(playlist.tracks(), current.tracks(), {},
-                                                            &TrackMetadata::filepath, &TrackMetadata::filepath);
                 if (!chat.saved_as.empty() || !same_tracks)
                 {
                     source = chat.saved_as;

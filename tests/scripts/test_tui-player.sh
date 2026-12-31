@@ -503,6 +503,16 @@ test_chat_saves_the_playlist() {
     expect_true "wrong playlist: $(session_tracks)" test "$(session_tracks)" = "two.wav "
 }
 
+test_chat_again_keeps_the_saved_file() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    make_chat_library
+    # The second time, the old track still plays before the new playlist
+    on_terminal 'c<pause><pause><pause><pause>rock<pause>\r<pause><pause>/save new.m3u<pause>\r<pause>/quit<pause>\r<pause><pause><pause><pause>c<pause><pause><pause><pause>/play<pause>\r<pause><pause><pause><pause>q' list.m3u
+    expect_rc 0
+    expect_true "wrong playlist: $(session_tracks)" test "$(session_tracks)" = "one.wav two.wav "
+    expect_true "the session lost the file" grep -qx "source $PWD/new.m3u" "$HOME/.local/state/vibe-player/session"
+}
+
 test_chat_can_be_left_without_a_change() {
     command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
     make_chat_library

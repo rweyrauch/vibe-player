@@ -114,16 +114,19 @@ namespace
         {
             if (text[i] == '<' || text[i] == '[')
             {
-                const size_t close = text.find(text[i] == '<' ? '>' : ']', i);
-                if (close != std::string::npos)
+                // Only as far as a time can go, or many brackets would take very long
+                constexpr size_t kLongestTime = 12; // 99999:59.999
+                std::string inside = text.substr(i + 1, kLongestTime + 1);
+                const size_t length = inside.find(text[i] == '<' ? '>' : ']');
+                if (length != std::string::npos)
                 {
-                    const std::string inside = text.substr(i + 1, close - i - 1);
+                    inside.resize(length);
                     const int64_t t = parseTimestamp(inside);
                     // [12:30] may be part of the lyrics, but hardly with a fraction
                     if (t >= 0 && (text[i] == '<' || inside.find('.') != std::string::npos))
                     {
                         parts.push_back({t, ""});
-                        i = close + 1;
+                        i += length + 2;
                         continue;
                     }
                 }

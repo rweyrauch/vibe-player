@@ -11,6 +11,8 @@ match the version in `CMakeLists.txt`.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-31
+
 ### Added
 
 - M3U playlists that vibe-playlist makes with a prompt say how they were made, in
@@ -32,6 +34,7 @@ match the version in `CMakeLists.txt`.
 
 - MP3 files whose synchronized lyrics tag times each word or syllable showed every one
   of them on a line of its own.
+- A damaged `.lrc` file with a very long row of `<` could stop tui-player for minutes.
 
 ## [1.3.0] - 2026-12-24
 
@@ -277,7 +280,8 @@ The first packaged release.
   log messages are removed before they are shown. Invalid UTF-8, including
   encoded surrogates, is replaced.
 
-[Unreleased]: https://github.com/rweyrauch/vibe-player/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/rweyrauch/vibe-player/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/rweyrauch/vibe-player/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/rweyrauch/vibe-player/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/rweyrauch/vibe-player/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/rweyrauch/vibe-player/compare/v1.0.3...v1.1.0
