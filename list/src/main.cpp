@@ -25,6 +25,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -125,7 +126,8 @@ static std::optional<std::optional<Theme>> ReadTheme(const cxxopts::ParseResult 
 }
 
 static int RunChat(std::unique_ptr<AIBackend> backend, std::vector<TrackMetadata> library, ChatOptions options,
-                   const std::string &first_message, const std::optional<Theme> &theme)
+                   const std::string &first_message, const std::optional<Theme> &theme,
+                   const std::string &answer_file)
 {
     ChatSession session(std::move(backend), std::move(library), std::move(options));
     session.submit(first_message);
@@ -133,6 +135,16 @@ static int RunChat(std::unique_ptr<AIBackend> backend, std::vector<TrackMetadata
     {
         std::cerr << "Error: This terminal can't show the chat" << std::endl;
         return EXIT_FAILURE;
+    }
+    if (const std::optional<std::string> file = session.fileForPlayer(); file && !answer_file.empty())
+    {
+        std::ofstream out(answer_file, std::ios::binary);
+        out << *file;
+        if (!out.flush())
+        {
+            std::cerr << "Error: Could not write " << SafeText(answer_file) << std::endl;
+            return EXIT_FAILURE;
+        }
     }
     if (const std::string cost = session.cost(); !cost.empty())
     {
@@ -157,6 +169,7 @@ static int Run(int argc, char *argv[])
         ("like", "Generate AI playlist of songs like this audio file", cxxopts::value<std::string>())
         ("refine", "Change this playlist file with AI, as --prompt says", cxxopts::value<std::string>())
         ("tui", "Make and change a playlist in a full-screen chat")
+        ("for-player", "With --tui, when started by tui-player: write the name of the playlist file to play to this file", cxxopts::value<std::string>())
         ("theme", "Colors of the chat: " + ThemeChoices(), cxxopts::value<std::string>())
         ("ai-backend", "AI backend: 'claude', 'chatgpt', 'llamacpp' or 'keyword'", cxxopts::value<std::string>()->default_value("claude"))
         ("claude-model", "Claude model preset: 'fast' (Haiku), 'balanced' (Sonnet), 'best' (Opus) or full model ID", cxxopts::value<std::string>()->default_value("fast"))
@@ -251,6 +264,12 @@ static int Run(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
+    if (result.contains("for-player") && !use_chat)
+    {
+        std::cerr << "Error: --for-player only works with --tui" << std::endl;
+        return EXIT_FAILURE;
+    }
+
     if (result.contains("refine"))
     {
         if (result.contains("file") || result.contains("input") || result.contains("directory") ||
@@ -333,6 +352,28 @@ static int Run(int argc, char *argv[])
         variety.max_per_artist = *max_per_artist;
     }
 
+    // The usual library and AI backend can be in the settings file
+    const bool use_ai = result.contains("prompt") || result.contains("like") || use_chat;
+    const bool use_library = use_ai || (!filter->empty() && !result.contains("directory"));
+    std::string library_path = result.contains("library") ? result["library"].as<std::string>() : "";
+    std::string backend_type = result["ai-backend"].as<std::string>();
+    if (use_library)
+    {
+        std::string problem;
+        const std::optional<Settings> settings = Settings::load(problem);
+        if (!settings)
+        {
+            std::cerr << "Error: " << problem << std::endl;
+            return EXIT_FAILURE;
+        }
+        if (!result.contains("library"))
+        {
+            library_path = ExpandHome(settings->choose("library", std::nullopt, "").value);
+        }
+        backend_type = settings->choose("ai-backend", result.contains("ai-backend") ? std::optional(backend_type) : std::nullopt,
+                                        backend_type).value;
+    }
+
     const bool force_scan = result.contains("force-scan");
     const bool verbose = result.contains("verbose");
     const bool save_to_file = result.contains("save");
@@ -355,12 +396,19 @@ static int Run(int argc, char *argv[])
     std::vector<std::string> prompts; // that the playlist was made from
 
     // AI Playlist mode
-    if (result.contains("prompt") || result.contains("like") || use_chat)
+    if (use_ai)
     {
-        if (!result.contains("library"))
+        if (library_path.empty() && result.contains("for-player"))
         {
-            std::cerr << "Error: --library required with " << (use_chat ? "--tui" : result.contains("like") ? "--like" : "--prompt") << std::endl;
-            std::cerr << options.help() << std::endl;
+            // The user hasn't typed any options
+            std::cerr << "Error: The chat needs to know where your music is. Add a line such as library = ~/Music to "
+                      << SafeText(SettingsPath()) << std::endl;
+            return EXIT_FAILURE;
+        }
+        if (library_path.empty())
+        {
+            std::cerr << "Error: --library required with " << (use_chat ? "--tui" : result.contains("like") ? "--like" : "--prompt")
+                      << ", or a line such as library = ~/Music in " << SafeText(SettingsPath()) << std::endl;
             return EXIT_FAILURE;
         }
 
@@ -403,7 +451,7 @@ static int Run(int argc, char *argv[])
         {
             std::cerr << "Reading the library..." << std::endl;
         }
-        library = LoadLibrary(result["library"].as<std::string>(), force_scan, verbose);
+        library = LoadLibrary(library_path, force_scan, verbose);
         if (library.empty())
         {
             std::cerr << "Error: No audio files found in library" << std::endl;
@@ -435,7 +483,7 @@ static int Run(int argc, char *argv[])
         }
 
         BackendOptions backend_options;
-        backend_options.type = result["ai-backend"].as<std::string>();
+        backend_options.type = backend_type;
         backend_options.claude_model = result["claude-model"].as<std::string>();
         backend_options.chatgpt_model = result["chatgpt-model"].as<std::string>();
         backend_options.llama_model_path = result.contains("ai-model") ? result["ai-model"].as<std::string>() : "";
@@ -467,7 +515,9 @@ static int Run(int argc, char *argv[])
             chat.backend = backend_options;
             chat.file = save_to_file ? result["save"].as<std::string>() : "";
             chat.relative_paths = relative_paths;
-            return RunChat(std::move(backend), std::move(whole_library), std::move(chat), first_message, theme);
+            const std::string answer_file = result.contains("for-player") ? result["for-player"].as<std::string>() : "";
+            chat.file_for_player = answer_file.empty() ? "" : answer_file + ".m3u";
+            return RunChat(std::move(backend), std::move(whole_library), std::move(chat), first_message, theme, answer_file);
         }
 
         if (request.like)
@@ -522,10 +572,10 @@ static int Run(int argc, char *argv[])
             return EXIT_FAILURE;
         }
     }
-    else if (result.contains("library") && !filter->empty())
+    else if (!library_path.empty() && !filter->empty())
     {
         // Everything in the library that passes the filter, without AI
-        library = LoadLibrary(result["library"].as<std::string>(), force_scan, verbose);
+        library = LoadLibrary(library_path, force_scan, verbose);
         if (library.empty())
         {
             std::cerr << "Error: No audio files found in library" << std::endl;

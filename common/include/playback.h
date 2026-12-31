@@ -45,4 +45,15 @@ bool JumpToTrack(AudioPlayer &player, Playlist &playlist, size_t index, int step
 // Returns true when there is nothing left to play.
 bool AdvanceIfFinished(AudioPlayer &player, Playlist &playlist, RepeatMode repeat, size_t *skipped = nullptr);
 
+// Goes on with another playlist, shuffled if this one is. The current track plays on, at its
+// place in the new playlist. If that doesn't have it, it is put before the others, and
+// extra_first is set: use RemoveTrack() once another one plays. If nothing plays, as the
+// player is stopped, the new playlist's first track is loaded instead. With start_over, it
+// starts from its first track in any case. Returns false, changing nothing, if a track has
+// to be loaded and none can be.
+bool ReplacePlaylist(AudioPlayer &player, Playlist &playlist, Playlist next, bool start_over, bool &extra_first);
+
+// Takes a track out of the playlist, unless it is the current one
+void RemoveTrack(AudioPlayer &player, Playlist &playlist, size_t index);
+
 #endif // PLAYBACK_H

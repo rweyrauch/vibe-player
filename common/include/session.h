@@ -24,7 +24,7 @@
 
 struct Session
 {
-    std::string source;             // the playlist file's full path; empty if it was read from stdin
+    std::string source;             // the playlist file's full path; empty if it is in none, as from stdin
     std::vector<std::string> paths; // the tracks
     size_t index = 0;               // of the current track
     int64_t position_ms = 0;        // in that track

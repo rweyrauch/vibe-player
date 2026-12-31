@@ -20,9 +20,9 @@
 
 namespace
 {
-// The settings of both players: each ignores those that are only for the other
-constexpr std::array<std::string_view, 8> kNames = {"volume",        "even-volume", "repeat",  "lyrics",
-                                                   "lyrics-layout", "spectrum",    "blitter", "theme"};
+// The settings of all programs: each ignores those that are only for another
+constexpr std::array<std::string_view, 10> kNames = {"volume",   "even-volume", "repeat", "lyrics",  "lyrics-layout",
+                                                    "spectrum", "blitter",     "theme",  "library", "ai-backend"};
 
 std::string Trim(const std::string &text)
 {
@@ -121,6 +121,12 @@ OptionValue Settings::choose(const std::string &name, const std::optional<std::s
         return {default_value, "--" + name};
     }
     return {setting->second, name + " in " + SafeText(SettingsPath())};
+}
+
+std::string ExpandHome(const std::string &path)
+{
+    const char *home = std::getenv("HOME");
+    return home && (path == "~" || path.starts_with("~/")) ? home + path.substr(1) : path;
 }
 
 std::optional<float> ParseVolume(const std::string &value)

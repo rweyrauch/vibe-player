@@ -54,7 +54,7 @@ TEST(Settings, SaysWhereAMistakeIs)
 {
     std::string error;
     EXPECT_FALSE(Parse("volume = 40\n\nvolum = 50\n", error));
-    EXPECT_EQ(error, "line 3: there is no setting 'volum', only volume, even-volume, repeat, lyrics, lyrics-layout, spectrum, blitter and theme");
+    EXPECT_EQ(error, "line 3: there is no setting 'volum', only volume, even-volume, repeat, lyrics, lyrics-layout, spectrum, blitter, theme, library and ai-backend");
     for (const char *line : {"volume", "volume =", "= 40", "[players]", "volume 40"})
     {
         EXPECT_FALSE(Parse(line, error)) << line;
@@ -98,4 +98,13 @@ TEST(Settings, ParsesValues)
     EXPECT_EQ(ParseSwitch("Yes"), true);
     EXPECT_EQ(ParseSwitch("off"), false);
     EXPECT_FALSE(ParseSwitch("maybe"));
+}
+
+TEST(Settings, ExpandsTheHomeFolder)
+{
+    const ScopedEnv home("HOME", "/home/me");
+    EXPECT_EQ(ExpandHome("~/Music"), "/home/me/Music");
+    EXPECT_EQ(ExpandHome("~"), "/home/me");
+    EXPECT_EQ(ExpandHome("~you/Music"), "~you/Music");
+    EXPECT_EQ(ExpandHome("/a/~/b"), "/a/~/b");
 }

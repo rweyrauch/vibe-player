@@ -326,3 +326,70 @@ TEST_F(PlaybackTest, ShufflingAfterTheChangeOfTrackKeepsTheRightTrack)
         ++left;
     EXPECT_EQ(left, 3u); // of six: two played and one playing
 }
+
+TEST_F(PlaybackTest, AnotherPlaylistTakesOverWithoutStopping)
+{
+    AudioPlayer player;
+    Playlist p = Make({good_a_, bad_});
+    ASSERT_TRUE(LoadFirstPlayable(player, p, false));
+    player.play();
+    player.pause();
+    player.seek(100);
+    bool extra_first = true;
+    ASSERT_TRUE(ReplacePlaylist(player, p, Make({good_b_, good_a_, bad_}), false, extra_first));
+    EXPECT_FALSE(extra_first);
+    EXPECT_EQ(p.size(), 3u);
+    EXPECT_EQ(p.currentIndex(), 1u);
+    EXPECT_TRUE(player.isPaused());
+    EXPECT_GE(player.getPosition(), 95);
+
+    // Without the current track, that one comes first until it has ended
+    p.setShuffle(true);
+    ASSERT_TRUE(ReplacePlaylist(player, p, Make({good_b_, good_b_}), false, extra_first));
+    EXPECT_TRUE(extra_first);
+    EXPECT_TRUE(p.shuffled());
+    EXPECT_EQ(p.size(), 3u);
+    EXPECT_EQ(p.current().filepath, good_a_);
+    EXPECT_GE(player.getPosition(), 95);
+    RemoveTrack(player, p, 0); // Not while it is the current one
+    EXPECT_EQ(p.size(), 3u);
+    player.play();
+    ASSERT_TRUE(WaitForEnd(player, std::chrono::seconds(3)));
+    EXPECT_FALSE(AdvanceIfFinished(player, p, RepeatMode::Off));
+    RemoveTrack(player, p, 0);
+    EXPECT_EQ(p.size(), 2u);
+    EXPECT_EQ(p.current().filepath, good_b_);
+}
+
+TEST_F(PlaybackTest, AnotherPlaylistStartsWhenNothingPlays)
+{
+    AudioPlayer player;
+    Playlist p = Make({good_a_});
+    ASSERT_TRUE(LoadFirstPlayable(player, p, false));
+    bool extra_first = false;
+    EXPECT_FALSE(ReplacePlaylist(player, p, Make({bad_, missing_}), false, extra_first));
+    EXPECT_EQ(p.current().filepath, good_a_);
+    ASSERT_TRUE(ReplacePlaylist(player, p, Make({bad_, good_b_}), false, extra_first));
+    EXPECT_EQ(p.currentIndex(), 1u);
+    EXPECT_FALSE(player.isPlaying());
+    ASSERT_TRUE(ReplacePlaylist(player, p, Make({good_a_, good_b_}), true, extra_first));
+    EXPECT_EQ(p.currentIndex(), 0u);
+    EXPECT_FALSE(extra_first);
+    EXPECT_TRUE(player.isPlaying());
+}
+
+TEST_F(PlaybackTest, AQueuedTrackIsNotTakenForOneOfTheNewPlaylist)
+{
+    AudioPlayer player;
+    Playlist p = Make({good_a_, good_b_});
+    ASSERT_TRUE(LoadFirstPlayable(player, p, false));
+    player.play();
+    AdvanceIfFinished(player, p, RepeatMode::Off); // Queues b
+    player.seek(290);
+    std::this_thread::sleep_for(std::chrono::milliseconds(150)); // Goes on to b
+    bool extra_first = false;
+    ASSERT_TRUE(ReplacePlaylist(player, p, Make({good_b_, good_a_, good_a_}), false, extra_first));
+    EXPECT_EQ(p.current().filepath, good_b_);
+    EXPECT_EQ(p.currentIndex(), 0u);
+    EXPECT_FALSE(player.takeAdvance());
+}

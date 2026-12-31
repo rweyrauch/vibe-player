@@ -611,6 +611,48 @@ void Playlist::bringForward(size_t index)
     order_.insert(order_.begin() + static_cast<std::ptrdiff_t>(position_) + 1, index);
 }
 
+void Playlist::prepend(const TrackMetadata &track)
+{
+    tracks_.insert(tracks_.begin(), track);
+    if (!paths_.empty())
+    {
+        paths_.insert(paths_.begin(), track.filepath);
+    }
+    if (!reasons_.empty())
+    {
+        reasons_.insert(reasons_.begin(), track.reason);
+    }
+    order_.clear();
+    position_ = 0;
+}
+
+void Playlist::remove(size_t index)
+{
+    if (index >= size())
+    {
+        return;
+    }
+    const auto erase = [index](auto &list)
+    {
+        if (index < list.size())
+        {
+            list.erase(list.begin() + static_cast<std::ptrdiff_t>(index));
+        }
+    };
+    const size_t position =
+        order_.empty() ? index : static_cast<size_t>(std::ranges::find(order_, index) - order_.begin());
+    erase(tracks_);
+    erase(paths_);
+    erase(reasons_);
+    std::erase(order_, index);
+    for (size_t &other : order_)
+    {
+        other -= other > index ? 1 : 0;
+    }
+    position_ -= position < position_ ? 1 : 0;
+    position_ = std::min(position_, size() - (empty() ? 0 : 1));
+}
+
 void Playlist::extractAllMetadata()
 {
     // If we already have tracks, nothing to do
@@ -625,9 +667,9 @@ void Playlist::extractAllMetadata()
         tracks_.clear();
         tracks_.reserve(paths_.size());
 
-        for (const auto &path : paths_)
+        for (size_t i = 0; i < paths_.size(); ++i)
         {
-            std::string resolved_path = resolvePath(path);
+            std::string resolved_path = resolvePath(paths_[i]);
             auto metadata = MetadataExtractor::extract(resolved_path, false);
 
             if (metadata)
@@ -649,6 +691,7 @@ void Playlist::extractAllMetadata()
 
                 tracks_.push_back(minimal);
             }
+            tracks_.back().reason = i < reasons_.size() ? reasons_[i] : "";
         }
     }
 }

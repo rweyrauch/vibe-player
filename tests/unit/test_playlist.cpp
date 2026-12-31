@@ -425,3 +425,43 @@ TEST(PlaylistComments, AreReadBack)
     EXPECT_EQ(p->paths(), (Strings{"/a.mp3", "/b.mp3", "/c.mp3", "/d.mp3"}));
     EXPECT_EQ(p->reasons(), (Strings{"Calm", "", "", "[2JQuiet "}));
 }
+
+TEST(PlaylistEdit, PrependsAndRemoves)
+{
+    auto p = Playlist::fromText("# Reason: A\n/a.mp3\n/b.mp3\n# Reason: C\n/c.mp3\n", "", "test");
+    ASSERT_TRUE(p);
+    p->extractAllMetadata();
+    p->setIndex(1);
+    p->prepend(Track("/x.mp3"));
+    EXPECT_EQ(p->currentIndex(), 0u);
+    EXPECT_EQ(p->currentPath(), "/x.mp3");
+    ASSERT_EQ(p->size(), 4u);
+    EXPECT_EQ(p->tracks()[1].reason, "A");
+    EXPECT_EQ(p->reasons()[3], "C");
+
+    p->setIndex(2);
+    p->remove(0); // before the current one
+    EXPECT_EQ(p->current().filepath, "/b.mp3");
+    EXPECT_EQ(p->currentIndex(), 1u);
+    p->remove(2); // after it
+    EXPECT_EQ(p->current().filepath, "/b.mp3");
+    p->remove(1); // that one, the last
+    EXPECT_EQ(p->current().filepath, "/a.mp3");
+    p->remove(5);
+    EXPECT_EQ(p->toText(), "/a.mp3\n");
+    p->remove(0);
+    EXPECT_TRUE(p->empty());
+    EXPECT_EQ(p->currentIndex(), 0u);
+}
+
+TEST(PlaylistEdit, RemovesFromAShuffledPlaylist)
+{
+    Playlist p = Playlist::fromTracks({Track("/a"), Track("/b"), Track("/c"), Track("/d")});
+    p.setPlayOrder({2, 0, 3, 1});
+    p.setIndex(3);
+    p.remove(0);
+    EXPECT_EQ(p.playOrder(), (std::vector<size_t>{1, 2, 0}));
+    EXPECT_EQ(p.current().filepath, "/d");
+    ASSERT_TRUE(p.advance());
+    EXPECT_EQ(p.current().filepath, "/b");
+}

@@ -113,6 +113,14 @@ Make a playlist in a full-screen chat, and keep changing it until it is right.
 See
 .BR CHAT .
 .TP
+.BI \-\-for\-player " file"
+Used by
+.BR tui\-player (1)
+when it opens the chat.
+.B /play
+then goes back to the player, and the name of the playlist file to play is written to
+.IR file .
+.TP
 .BI \-\-theme " theme"
 Colors of the chat:
 .B terminal
@@ -406,7 +414,15 @@ and the chat's history under
 .SH FILES
 .TP
 .I ~/.config/vibe-player/settings.conf
-The players' settings file. The chat uses its
+The settings file, shared with the players.
+.B library
+is the folder to use without
+.BR \-\-library ,
+such as ~/Music, and
+.B ai\-backend
+the backend to use without
+.BR \-\-ai\-backend .
+The chat also uses the
 .BR theme .
 .TP
 .I ~/.cache/vibe-player/metadata_*.json

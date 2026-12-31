@@ -103,7 +103,7 @@ std::string Session::description() const
 {
     const int64_t seconds = position_ms / 1000;
     std::ostringstream out;
-    out << (source.empty() ? "the playlist from standard input" : SafeText(fs::path(source).filename().string()))
+    out << (source.empty() ? "an unsaved playlist" : SafeText(fs::path(source).filename().string()))
         << ", track " << index + 1 << " of " << paths.size() << " at " << seconds / 60 << ":" << std::setw(2)
         << std::setfill('0') << seconds % 60;
     return out.str();

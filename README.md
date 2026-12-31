@@ -69,6 +69,7 @@ tui-player with album art, lyrics and the spectrum:
 - Resumes where you left off, also in the other player
 - Shuffles with `z`, and repeats the playlist or one track with `r`
 - Pops up more about the song with `i`, including its full file name
+- Opens the playlist in the chat of vibe-playlist with `c`, while the music plays on (see [Changing the playlist](#changing-the-playlist))
 - Follows its own log on screen with `t`
 - Adapts to terminal resizing; needs at least 30 × 15 characters
 
@@ -224,11 +225,12 @@ Options:
 | `--directory <path>` | Build a playlist from a directory |
 | `--file <path>` | Build a playlist from one file |
 | `<audio_file>` | Same as `--file` (positional) |
-| `--library <path>` | Music library to search (required with `--prompt` and `--like`; also for the [filters](#filters)) |
+| `--library <path>` | Music library to search (needed for `--prompt`, `--like`, `--tui` and the [filters](#filters), unless it is in the [settings file](#settings-file)) |
 | `--prompt <text>` | Describe the playlist you want |
 | `--like <file>` | Find more songs like this one. Add `--prompt` to say what should be different |
 | `--refine <playlist>` | Change this playlist as `--prompt` says (see [Refining](#refining-a-playlist)) |
 | `--tui` | Make and change a playlist in a full-screen [chat](#chat) |
+| `--for-player <file>` | Used by tui-player when it opens the chat: the name of the playlist to play is written to this file |
 | `--theme <theme>` | Colors of the chat: `terminal` (the default) or a [built-in theme](#themes) |
 | `--ai-backend <type>` | `claude`, `chatgpt`, `llamacpp` or `keyword` (default: `claude`) |
 | `--claude-model <model>` | `fast`, `balanced`, `best` or a full model ID (default: `fast`) |
@@ -399,9 +401,13 @@ lyrics = on            # on or off
 lyrics-layout = over   # beside or over
 spectrum = on          # on or off
 blitter = half         # see --blitter above
+
+# vibe-playlist
+library = ~/Music      # so that you can leave out --library
+ai-backend = claude    # claude, chatgpt, llamacpp or keyword
 ```
 
-The chat of vibe-playlist uses the `theme` too.
+The chat of vibe-playlist uses the `theme` too. A `#` starts a comment, so it can't be in the path of the library.
 
 Leave out what you don't want to change. To turn a setting off for one run, use `--repeat=false`, `--even-volume=false`, `--lyrics=false` or `--spectrum=false`. When you resume a playlist, it goes on with the repeat mode it had. If the file has a mistake, the players say where and don't start.
 
@@ -465,6 +471,7 @@ Single keys, no Enter needed. Letter keys work in upper or lower case.
 | `v` | Lyrics beside / over the album art | tui-player |
 | `e` | Show / hide the spectrum | tui-player |
 | `i` | Song info: file name and folder, album track, year, genre, composer, audio format and size | tui-player |
+| `c` | Change the playlist in a [chat](#changing-the-playlist) | tui-player |
 | `t` | Show / hide the end of the log, updated live | tui-player |
 | `Esc` | Close the log, the help or song info, then the playlist or lyrics | tui-player |
 | `h` | Help: shown on screen in tui-player, printed to the terminal in vibe-player | Both |
@@ -491,6 +498,28 @@ vibe-player's status line looks like this:
 In a narrow terminal it leaves out the album first, then the artist, the track number and the volume.
 
 In tui-player, the playback state is color-coded: green for playing, amber for paused, coral for stopped.
+
+## Changing the playlist
+
+Press `c` in tui-player to open the playlist in the [chat](#chat) of vibe-playlist. The music plays on, and goes on to the next track, while you say what to change. The player's own keys don't work until you are back.
+
+The chat needs to know where your music is. Put that in the [settings file](#settings-file), and which AI to use if it isn't Claude:
+
+```ini
+library = ~/Music
+ai-backend = chatgpt
+```
+
+| Type | To |
+| ---- | -- |
+| `/play` | Go back to the player with this playlist, saved or not |
+| `/save <file>` | Save the playlist, and stay in the chat |
+| `/quit` | Go back with the playlist you last saved in this chat, or without a change if you saved none |
+
+- If the current song is in the new playlist, it plays on and the rest follows from there. If not, it plays to its end, and then the new playlist starts.
+- If the playlist ends while you are in the chat, the music stops, and starts again with your new playlist.
+- If the chat can't open, for example because an API key is missing, the player says why.
+- vibe-playlist has to be in the same folder as tui-player or on your `PATH`, as it is when both are installed.
 
 ## Spectrum
 

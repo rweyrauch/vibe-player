@@ -11,7 +11,11 @@
 #include "volume_leveler.h"
 
 #include <chrono>
+#include <filesystem>
 #include <optional>
+#include <string>
+#include <system_error>
+#include <utility>
 
 #include <spdlog/spdlog.h>
 
@@ -50,6 +54,32 @@ namespace
             ++*skipped;
         }
         return false;
+    }
+
+    // Drops the queued track, as its place in the playlist is about to change
+    void clearQueue(AudioPlayer &player, Playlist &playlist)
+    {
+        player.clearNext();
+        if (const std::optional<size_t> index = player.takeAdvance())
+        {
+            playlist.setIndex(*index);
+        }
+    }
+
+    // Where the file is in the playlist
+    std::optional<size_t> find(const Playlist &playlist, const std::string &path)
+    {
+        std::error_code ec;
+        const std::filesystem::path file = std::filesystem::canonical(path, ec);
+        for (size_t i = 0; i < playlist.tracks().size(); ++i)
+        {
+            const std::string &other = playlist.tracks()[i].filepath;
+            if (other == path || (!ec && other == file.string()))
+            {
+                return i;
+            }
+        }
+        return std::nullopt;
     }
 }
 
@@ -206,4 +236,47 @@ bool AdvanceIfFinished(AudioPlayer &player, Playlist &playlist, RepeatMode repea
         return false;
     }
     return true; // Nothing left that can be played
+}
+
+bool ReplacePlaylist(AudioPlayer &player, Playlist &playlist, Playlist next, bool start_over, bool &extra_first)
+{
+    clearQueue(player, playlist);
+    const bool stopped = !player.isPlaying() && !player.isPaused();
+    const TrackMetadata current = playlist.current();
+    const std::optional<size_t> place = start_over ? std::nullopt : find(next, current.filepath);
+    const bool load_first = start_over || (stopped && !place);
+    if (place)
+    {
+        next.setIndex(*place);
+    }
+    else if (!load_first)
+    {
+        next.prepend(current);
+    }
+    next.setShuffle(playlist.shuffled());
+
+    if (load_first)
+    {
+        if (!LoadFirstPlayable(player, next, /*wrap=*/false))
+        {
+            LoadFirstPlayable(player, playlist, /*wrap=*/true);
+            return false;
+        }
+        if (start_over)
+        {
+            player.play();
+        }
+    }
+    extra_first = !place && !load_first;
+    playlist = std::move(next);
+    return true;
+}
+
+void RemoveTrack(AudioPlayer &player, Playlist &playlist, size_t index)
+{
+    clearQueue(player, playlist);
+    if (index != playlist.currentIndex())
+    {
+        playlist.remove(index);
+    }
 }

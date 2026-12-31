@@ -40,7 +40,6 @@ target_link_libraries(vibe-playlist-core PUBLIC
 add_executable(vibe-playlist
     src/main.cpp
     src/chat_screen.cpp
-    src/run_player.cpp
 )
 
 target_link_libraries(vibe-playlist

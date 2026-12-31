@@ -457,6 +457,98 @@ test_themes() {
     ! drew_color bg 101014 || fail "painted a background without a theme"
 }
 
+# Three long tracks in the library, two of them in list.m3u. vibe-playlist is on the PATH.
+make_chat_library() {
+    wav "$HOME/Music/one.wav" 30000 TITLE=One GENRE=Jazz
+    wav "$HOME/Music/two.wav" 30000 TITLE=Two GENRE=Rock
+    wav "$HOME/Music/three.wav" 30000 TITLE=Three GENRE=Jazz
+    printf '%s\n' "$HOME/Music/one.wav" "$HOME/Music/two.wav" >list.m3u
+    settings "library = ~/Music" "ai-backend = keyword"
+    PATH="$(dirname "$VIBE_PLAYLIST"):$PATH"
+}
+
+# What the session says is playing: the paths after its first line that is empty
+session_tracks() {
+    sed '1,/^$/d' "$HOME/.local/state/vibe-player/session" | xargs -n1 basename | tr '\n' ' '
+}
+
+test_chat_changes_the_playlist() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    make_chat_library
+    # The current track is in the new playlist, which isn't saved
+    on_terminal 'c<pause><pause><pause><pause>jazz<pause>\r<pause><pause>/play<pause>\r<pause><pause><pause><pause>q' list.m3u
+    expect_rc 0
+    expect_out_has "Type words to look for"
+    expect_true "wrong playlist: $(session_tracks)" test "$(session_tracks)" = "one.wav three.wav "
+    expect_file_has "$HOME/.local/state/vibe-player/session" "index 0"
+    expect_true "list.m3u has changed" grep -q two.wav list.m3u
+    expect_true "the session names the old file" grep -qx "source " "$HOME/.local/state/vibe-player/session"
+    local position
+    position=$(sed -n 's/^position //p' "$HOME/.local/state/vibe-player/session")
+    expect_true "the music did not play on: $position" test "$position" -gt 4000
+}
+
+test_chat_saves_the_playlist() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    make_chat_library
+    # The current track isn't in the new playlist: it comes first until it has ended
+    on_terminal 'c<pause><pause><pause><pause>rock<pause>\r<pause><pause>/save new.m3u<pause>\r<pause>/quit<pause>\r<pause><pause><pause><pause>q' list.m3u
+    expect_rc 0
+    expect_true "wrong playlist: $(session_tracks)" test "$(session_tracks)" = "one.wav two.wav "
+    expect_true "wrong source" grep -qx "source $PWD/new.m3u" "$HOME/.local/state/vibe-player/session"
+    expect_true "the old track was saved" bash -c '! grep -q one.wav new.m3u'
+
+    # n goes on to the new playlist
+    on_terminal 'c<pause><pause><pause><pause>rock<pause>\r<pause><pause>/play<pause>\r<pause><pause><pause><pause>n<pause>q' list.m3u
+    expect_true "wrong playlist: $(session_tracks)" test "$(session_tracks)" = "two.wav "
+}
+
+test_chat_can_be_left_without_a_change() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    make_chat_library
+    mkdir tmp
+    TMPDIR="$PWD/tmp" on_terminal 'c<pause><pause><pause><pause>/quit<pause>\r<pause><pause><pause><pause>q' list.m3u
+    expect_rc 0
+    expect_true "wrong playlist: $(session_tracks)" test "$(session_tracks)" = "one.wav two.wav "
+    expect_true "wrong source" grep -qx "source $PWD/list.m3u" "$HOME/.local/state/vibe-player/session"
+    expect_true "temporary files are left" test -z "$(ls -A tmp)"
+}
+
+test_chat_problems_are_shown() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    make_chat_library
+    settings "library = ~/Music"
+    ANTHROPIC_API_KEY="" on_terminal 'c<pause><pause><pause><pause><pause>\x1b<pause>q' list.m3u
+    expect_rc 0
+    expect_out_has "Playlist Chat"
+    expect_out_has "ANTHROPIC_API_KEY environment variable not set"
+    settings
+    on_terminal 'c<pause><pause><pause>q' list.m3u
+    expect_out_has "The chat needs to know where your music is"
+    [[ -e "$(dirname "$TUI_PLAYER")/vibe-playlist" ]] && return
+    printf '#!/bin/sh\nPATH=/nowhere exec "%s" "$@"\n' "$TUI_PLAYER" >player
+    chmod +x player
+    TUI_PLAYER="$PWD/player" on_terminal 'c<pause><pause><pause>q' list.m3u
+    expect_out_has "vibe-playlist isn't installed"
+}
+
+test_the_end_of_the_playlist_waits_for_the_chat() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    make_chat_library
+    wav short.wav 2500 TITLE=Short
+    on_terminal 'c<pause><pause><pause><pause>jazz<pause>\r<pause><pause>/play<pause>\r<pause><pause><pause><pause>q' --file short.wav
+    expect_rc 0
+    expect_true "wrong playlist: $(session_tracks)" test "$(session_tracks)" = "one.wav three.wav "
+}
+
+test_ending_the_player_ends_the_chat() {
+    command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
+    make_chat_library
+    END_SIGNAL=TERM on_terminal 'c<pause><pause><pause><pause>jazz<pause>\r' list.m3u
+    expect_rc 0
+    expect_true "wrong playlist: $(session_tracks)" test "$(session_tracks)" = "one.wav two.wav "
+}
+
 test_settings_file() {
     command -v python3 >/dev/null || { echo "    (skipped: no python3)"; return; }
     wav m/long.wav 30000 TITLE=Long

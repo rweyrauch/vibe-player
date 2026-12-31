@@ -75,6 +75,12 @@ public:
     // jumping to it doesn't pass over the tracks still to come
     void bringForward(size_t index);
 
+    // Puts a track before the others and makes it the current one. Ends shuffling.
+    void prepend(const TrackMetadata& track);
+    // Takes a track out. The current one stays the same, or is the one that follows if
+    // it was that.
+    void remove(size_t index);
+
     // Access
     const std::vector<TrackMetadata>& tracks() const { return tracks_; }
     const std::vector<std::string>& paths() const { return paths_; }
