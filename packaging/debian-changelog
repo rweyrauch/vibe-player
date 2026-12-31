@@ -1,3 +1,18 @@
+vibe-player (1.4.0) unstable; urgency=medium
+
+  * Change the playlist in the chat of vibe-playlist from tui-player, on the c
+    key, while the music plays on.
+  * Light up synchronized lyrics word by word in tui-player, if the words have
+    their own times.
+  * Save the prompts and why each track was chosen as comments in M3U playlists.
+  * Read the usual library and AI backend of vibe-playlist from the settings
+    file.
+  * Show synchronized lyrics tags that time each word as whole lines, instead
+    of one word on each line.
+  * Keep damaged .lrc files from stopping tui-player for a long time.
+
+ -- Rick Weyrauch <rpweyrauch@gmail.com>  Thu, 31 Dec 2026 14:56:09 -0800
+
 vibe-player (1.3.0) unstable; urgency=medium
 
   * Add --even-volume to both players, to play all tracks equally loud.

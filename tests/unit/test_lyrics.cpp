@@ -211,6 +211,15 @@ TEST(ParseLrc, ToleratesMalformedTimestamps)
     EXPECT_EQ(Texts(*l), (std::vector<std::string>{"good"}));
 }
 
+TEST(ParseLrc, ManyBracketsDoNotTakeLong)
+{
+    // Took minutes when each one had the rest of the line searched
+    const std::string many = std::string(1000000, '<') + ">";
+    const auto l = ParseLrc("[00:01.00]" + many);
+    ASSERT_TRUE(l);
+    EXPECT_EQ(l->lines[0].text, many);
+}
+
 TEST(ParseLrc, ExtremeOffsetsDoNotOverflow)
 {
     const auto min = std::to_string(std::numeric_limits<int64_t>::min());
