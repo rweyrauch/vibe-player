@@ -36,6 +36,14 @@ std::vector<std::string> Texts(const Lyrics &l)
         t.push_back(line.text);
     return t;
 }
+// The words of a line with their times, such as "1000:One |1500:two"
+std::string Words(const LyricLine &line)
+{
+    std::string s;
+    for (const auto &word : line.words)
+        s += (s.empty() ? "" : "|") + std::to_string(word.time_ms) + ":" + word.text;
+    return s;
+}
 } // namespace
 
 TEST(ParseLrc, ReadsTimedLines)
@@ -96,11 +104,76 @@ TEST(ParseLrc, AppliesOffset)
     EXPECT_EQ(Times(*junk), (std::vector<int64_t>{1000}));
 }
 
-TEST(ParseLrc, StripsWordTimings)
+TEST(ParseLrc, ReadsWordTimings)
 {
     auto l = ParseLrc("[00:01.00]<00:01.00>One <00:01.50>two <b>bold</b>\n");
     ASSERT_TRUE(l);
     EXPECT_EQ(Texts(*l), (std::vector<std::string>{"One two <b>bold</b>"}));
+    EXPECT_EQ(Words(l->lines[0]), "1000:One |1500:two <b>bold</b>");
+}
+
+TEST(ParseLrc, WordsMayAlsoHaveTheirEndTimes)
+{
+    auto l = ParseLrc("[00:15.73] <00:15.73>Rests <00:15.97><00:16.01>his <00:16.29><00:16.33>head<00:16.57>\n"
+                      "[00:17.00] \n");
+    ASSERT_TRUE(l);
+    EXPECT_EQ(Texts(*l), (std::vector<std::string>{"Rests his head", ""}));
+    EXPECT_EQ(Words(l->lines[0]), "15730:Rests |16010:his |16330:head");
+    EXPECT_EQ(Words(l->lines[1]), "");
+}
+
+TEST(ParseLrc, WordTimingsInSquareBrackets)
+{
+    auto l = ParseLrc("[00:01.00]Syl[00:01.20]la[00:01.40]bles[00:02.00]\n[00:05.00]Meet me at [12:30]\n");
+    ASSERT_TRUE(l);
+    EXPECT_EQ(Texts(*l), (std::vector<std::string>{"Syllables", "Meet me at [12:30]"}));
+    EXPECT_EQ(Words(l->lines[0]), "1000:Syl|1200:la|1400:bles");
+    EXPECT_EQ(Words(l->lines[1]), "");
+}
+
+TEST(ParseLrc, WordTimingsMoveWithTheOffsetAndRepeatedLines)
+{
+    auto l = ParseLrc("[offset:+500]\n[00:10.00][00:30.00]<00:10.00>La <00:11.00>la\n");
+    ASSERT_TRUE(l);
+    ASSERT_EQ(Times(*l), (std::vector<int64_t>{9500, 29500}));
+    EXPECT_EQ(Words(l->lines[0]), "9500:La |10500:la");
+    EXPECT_EQ(Words(l->lines[1]), "29500:La |30500:la");
+}
+
+TEST(ParseLrc, WordsNeverGoBackInTime)
+{
+    auto l = ParseLrc("[00:01.00]<00:01.00>a <00:03.00>b <00:02.00>c\n");
+    ASSERT_TRUE(l);
+    EXPECT_EQ(Words(l->lines[0]), "1000:a |3000:b |3000:c");
+}
+
+TEST(LinesFromSylt, EntriesAreLinesOrWords)
+{
+    const auto lines = LinesFromSylt({{2000, "Second"}, {1000, " First "}, {3000, ""}});
+    EXPECT_EQ(Texts({true, lines, ""}), (std::vector<std::string>{"First", "Second", ""}));
+    EXPECT_EQ(Words(lines[0]), "");
+
+    // Line breaks at the start of a line, as the ID3 standard has them, or at the end
+    for (const auto &entries : {std::vector<LyricWord>{{1000, "Stran"}, {1200, "gers "}, {1500, "in"}, {2000, "\nThe "}, {2500, "night"}},
+                                std::vector<LyricWord>{{1000, "Stran"}, {1200, "gers "}, {1500, "in\r\n"}, {2000, "The "}, {2500, "night\n"}}})
+    {
+        const auto words = LinesFromSylt(entries);
+        EXPECT_EQ(Texts({true, words, ""}), (std::vector<std::string>{"Strangers in", "The night"}));
+        EXPECT_EQ(Times({true, words, ""}), (std::vector<int64_t>{1000, 2000}));
+        EXPECT_EQ(Words(words[0]), "1000:Stran|1200:gers |1500:in");
+        EXPECT_EQ(Words(words[1]), "2000:The |2500:night");
+    }
+
+    const auto gap = LinesFromSylt({{1000, "Words"}, {2000, "\n"}, {5000, "\nMore"}});
+    EXPECT_EQ(Texts({true, gap, ""}), (std::vector<std::string>{"Words", "", "More"}));
+    EXPECT_EQ(Times({true, gap, ""}), (std::vector<int64_t>{1000, 2000, 5000}));
+}
+
+TEST(LinesFromSylt, AStrayLineBreakDoesNotJoinTheLines)
+{
+    std::vector<LyricWord> entries(30, {1000, "a line of the song"});
+    entries.front().text = "a title\nand a line";
+    EXPECT_EQ(LinesFromSylt(entries).size(), 30u);
 }
 
 TEST(ParseLrc, PlainTextIsUnsynced)
@@ -170,6 +243,28 @@ TEST(CurrentLyricLine, UnsyncedOrEmptyLyricsHaveNoCurrentLine)
     EXPECT_EQ(CurrentLyricLine(Lyrics{}, 5000), -1);
 }
 
+TEST(CurrentLyricWord, FindsTheWordBeingSung)
+{
+    auto l = ParseLrc("[00:01.00]<00:01.50>a <00:02.00>b\n[00:03.00]c\n");
+    ASSERT_TRUE(l);
+    EXPECT_EQ(CurrentLyricWord(l->lines[0], 1499), -1);
+    EXPECT_EQ(CurrentLyricWord(l->lines[0], 1500), 0);
+    EXPECT_EQ(CurrentLyricWord(l->lines[0], 9000), 1);
+    EXPECT_EQ(CurrentLyricWord(l->lines[1], 9000), -1);
+}
+
+TEST(NextLyricTime, IsTheNextLineOrWord)
+{
+    auto l = ParseLrc("[00:01.00]<00:01.50>a <00:02.00>b <00:09.00>late\n[00:03.00]c\n");
+    ASSERT_TRUE(l);
+    EXPECT_EQ(NextLyricTime(*l, 0), 1000);
+    EXPECT_EQ(NextLyricTime(*l, 1000), 1500);
+    EXPECT_EQ(NextLyricTime(*l, 1500), 2000);
+    EXPECT_EQ(NextLyricTime(*l, 2000), 3000);
+    EXPECT_EQ(NextLyricTime(*l, 3000), std::nullopt);
+    EXPECT_EQ(NextLyricTime(*ParseLrc("just words\n"), 0), std::nullopt);
+}
+
 TEST(LoadLyrics, PrefersALrcFileNextToTheTrack)
 {
     TempDir dir;
@@ -200,6 +295,12 @@ TEST(LoadLyrics, MakesLyricsSafeToPrint)
     auto l = LoadLyrics(dir.file("song.wav"));
     ASSERT_TRUE(l);
     EXPECT_EQ(Texts(*l), (std::vector<std::string>{"[2Jcleared"}));
+
+    WriteFile(dir.file("song.lrc"), "[00:01.00]<00:01.00>a\x1B <00:02.00>b\x07\n");
+    l = LoadLyrics(dir.file("song.wav"));
+    ASSERT_TRUE(l);
+    EXPECT_EQ(Texts(*l), (std::vector<std::string>{"a b"}));
+    EXPECT_EQ(Words(l->lines[0]), "1000:a |2000:b");
 }
 
 TEST(LoadLyrics, NoneFound)

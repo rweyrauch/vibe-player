@@ -544,6 +544,8 @@ tui-player looks for lyrics in this order:
 
 Lyrics with LRC timestamps (`[01:23.45]`) follow the song: the current line is highlighted in the middle. Lyrics without timestamps scroll down at the pace of the song, and the panel says "not synced". Lyrics are not downloaded.
 
+If the words have their own times, they light up one by one as they are sung. tui-player reads word times from enhanced LRC (`[00:12.00]<00:12.00>When <00:12.40>the <00:12.65>truth`), from LRC with the word times in square brackets, and from SYLT frames that time each word or syllable.
+
 ## Playlist formats
 
 vibe-playlist writes playlists as plain text (the default) or M3U. The players read both the same way: one path per line, skipping blank lines and lines that start with `#`. Relative paths are relative to the playlist's folder, or to the current folder for a playlist read from stdin. Track details such as title and artist always come from the audio files' tags.

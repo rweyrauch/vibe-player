@@ -20,6 +20,18 @@ match the version in `CMakeLists.txt`.
   while you change it, and then goes on with the new playlist.
 - `library` and `ai-backend` in the settings file, so that vibe-playlist doesn't need
   `--library` and `--ai-backend` each time.
+- Lyrics in tui-player light up word by word, if the `.lrc` file or the tag has a time
+  for each word.
+
+### Changed
+
+- Synchronized lyrics in tui-player move on up to a tenth of a second sooner, right
+  when the next line starts.
+
+### Fixed
+
+- MP3 files whose synchronized lyrics tag times each word or syllable showed every one
+  of them on a line of its own.
 
 ## [1.3.0] - 2026-12-24
 
